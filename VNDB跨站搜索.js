@@ -12,7 +12,7 @@
 // @match        https://www.touchgal.top/*
 // @match        https://seiya-saiga.com/*
 // @match        https://www.seiya-saiga.com/*
-// @match        https://bbs.kfpromax.com/*
+// @match        https://bbs.99gal.com/*
 // @match        https://www.searchgal.top/*
 // @match        https://searchgal.top/*
 // @grant        none
@@ -91,7 +91,7 @@
         { key: '2dfan', name: '2DFan', group: 'guide', url: k => 'https://2dfan.com/subjects/search?keyword=' + enc(k) },
         { key: 'ai2', name: 'Ai2', group: 'guide', url: k => 'https://www.ai2.moe/search/?q=' + enc(k) },
         { key: 'moyu', name: 'Moyu', group: 'guide', url: k => 'https://www.moyu.moe/search?q=' + enc(k) },
-        { key: 'kf', name: '绯月', group: 'adult', url: k => 'https://bbs.kfpromax.com/index.php?search=' + enc(k) },
+        { key: 'kf', name: '绯月', group: 'adult', url: k => 'https://bbs.99gal.com/index.php?search=' + enc(k) },
         { key: 'kungal', name: '鲲galgame', group: 'adult', url: k => 'https://www.kungal.com/search?keywords=' + enc(k) },
         { key: 'animeshare', name: 'animeShare', group: 'adult', url: k => 'https://www.anime-sharing.com/search/3528560/?q=' + enc(k) + '&o=relevance' },
         { key: 'nyaa', name: 'nyaa', group: 'adult', url: k => 'https://nyaa.si/?f=0&c=0_0&q=' + enc(k) },

@@ -90,11 +90,11 @@ jobs:
               VERSION=$(node -p "require('./package.json').version")
             fi
           fi
-          # versionCode 由语义化版本推导，保证单调递增（1.0.4 -> 10004）
+          # 为第四段热修复版本预留编码（1.0.15.1 -> 1001501），与本地 Gradle 规则一致
           CODE=$(node -e "
             const v='$VERSION'.split('.').map(n=>parseInt(n,10)||0);
-            const [a=0,b=0,c=0]=v;
-            process.stdout.write(String(a*10000+b*100+c));
+            const [a=0,b=0,c=0,d=0]=v;
+            process.stdout.write(String(a*1000000+b*10000+c*100+d));
           ")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"

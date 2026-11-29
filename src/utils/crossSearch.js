@@ -38,7 +38,7 @@ const HOST = {
   f2d: _d('MmRmYW4uY29t'),
   ai2: _d('d3d3LmFpMi5tb2U='),
   moyu: _d('d3d3Lm1veXUubW9l'),
-  kf: _d('YmJzLmtmcHJvbWF4LmNvbQ=='),
+  kf: _d('YmJzLjk5Z2FsLmNvbQ=='),
   kungal: _d('d3d3Lmt1bmdhbC5jb20='),
   animeshare: _d('d3d3LmFuaW1lLXNoYXJpbmcuY29t'),
   nyaa: _d('bnlhYS5zaQ=='),
