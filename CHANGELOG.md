@@ -2,12 +2,11 @@
 
 本文件记录本 fork（[isTurn/vndbest](https://github.com/isTurn/vndbest)）相对上游的功能演进。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [1.0.15.1] - 2026-11-30
+## [1.0.16] - 2026-11-30
 
 ### 修复
 
 - **绯月网址更新**：跨站搜索改用 `https://bbs.99gal.com/`，同步用户脚本的链接与域名匹配
-- **四段版本号支持**：更新比较识别第四段热修复版本号，Android 安装版本编码同步调整
 
 ## [1.0.15] - 2026-11-27
 

@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 
-export const APP_VERSION = '1.0.15.1'
+export const APP_VERSION = '1.0.16'
 // 更新源：本仓库（完善者 isTurn 的 fork）。上游原仓库 Cyancat000/vndbest 不再发布新版。
 const RELEASE_REPO = 'isTurn/vndbest'
 const IGNORED_UPDATE_VERSION_KEY = 'vndb_ignored_update_version'
@@ -13,7 +13,7 @@ const latestReleaseBody = ref('')
 const latestDownloadUrl = ref('')
 
 function parseVersion(v) {
-  if (!v) return { major: 0, minor: 0, patch: 0, revision: 0, pre: '' }
+  if (!v) return { major: 0, minor: 0, patch: 0, pre: '' }
   const clean = v.replace(/^v/i, '')
   const [main, pre] = clean.split('-')
   const segments = main.split('.').map(Number)
@@ -21,7 +21,6 @@ function parseVersion(v) {
     major: segments[0] || 0,
     minor: segments[1] || 0,
     patch: segments[2] || 0,
-    revision: segments[3] || 0,
     pre: pre || ''
   }
 }
@@ -32,7 +31,6 @@ export function isNewer(a, b) {
   if (va.major !== vb.major) return va.major > vb.major
   if (va.minor !== vb.minor) return va.minor > vb.minor
   if (va.patch !== vb.patch) return va.patch > vb.patch
-  if (va.revision !== vb.revision) return va.revision > vb.revision
   if (va.pre && !vb.pre) return false
   if (!va.pre && vb.pre) return true
   return false
