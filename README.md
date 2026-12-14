@@ -238,6 +238,15 @@ python scripts/smoke-records-browser.py   # 统计页在 320–768 宽度下是�
 
 冒烟脚本按真实手机视口（430×932 @3x）跑，并会向 localStorage 播种一批固定的收藏与游玩记录，跑完不留痕迹。
 
+README 的界面截图也是脚本生成的，改动界面后可用同一条命令重跑全部 16 张：
+
+```bash
+python scripts/screenshot-readme.py            # 全部
+python scripts/screenshot-readme.py records    # 只重截指定页
+```
+
+需要先在 5188 端口起 dev server（`npm run dev -- --host 127.0.0.1 --port 5188 --strictPort`），完整流程与踩坑见 [`docs/screenshots/README.md`](docs/screenshots/README.md)。
+
 ### iOS
 
 ```bash
@@ -306,6 +315,8 @@ scripts/
 ├── test-loading-performance.mjs  加载性能检查
 ├── smoke-backup-browser.py     Playwright 备份导出 / 快照 / 覆盖恢复冒烟
 ├── smoke-records-browser.py    Playwright 统计页手机视口溢出检查
+├── screenshot-readme.py        Playwright 批量生成 README 截图
+├── screenshot-seed.json        截图用的固定播种数据
 └── vendor/                     第三方脚本固化（VNDBTranslatorLib）
 tests/                        单元测试（备份、收藏、首页仪表盘、作品详情）
 android/                        Capacitor Android 工程
