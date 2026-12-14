@@ -37,3 +37,6 @@ Thumbs.db
 # Capacitor build artifacts
 android/app/debug/
 android/app/release/
+
+# 截图脚本的临时产物（png 原图不入库，成品在 docs/screenshots/）
+.shots/

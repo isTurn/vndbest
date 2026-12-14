@@ -27,6 +27,16 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 | --- | --- |
 | ![](docs/screenshots/release-list.jpg) | ![](docs/screenshots/settings.jpg) |
 
+**1.1.0 新增页面**（本地收藏 / 游玩记录 / 关注 / 日历 / 离线 / 备份）：
+
+| 游玩统计 | 年度热力图与十佳 | 推荐榜单 |
+| --- | --- | --- |
+| ![](docs/screenshots/records.jpg) | ![](docs/screenshots/records-heat.jpg) | ![](docs/screenshots/discover.jpg) |
+
+| 发售日历 | 关注动态 | 数据备份 | 离线库 |
+| --- | --- | --- | --- |
+| ![](docs/screenshots/calendar.jpg) | ![](docs/screenshots/following.jpg) | ![](docs/screenshots/backup.jpg) | ![](docs/screenshots/offline.jpg) |
+
 ---
 
 ## 功能
@@ -63,6 +73,17 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 
 输入框下方还会展示**搜索历史**（最近 20 条，`vndb_search_history`），点一下即填入并重新搜索。
 
+### 以图搜作品
+
+「搜索」页的分类入口里有**以图搜作品**（`/browse/image`）：上传截图、插画或封面，直接识别出作品并跳到对应 VNDB 页面。提供两套识别服务，可在页面顶部切换：
+
+| 来源 | 返回 | 说明 |
+| --- | --- | --- |
+| **AnimeTrace** | 作品名 + 置信度 | 只给「图片 → 作品名」，随后用 VNDB 接口反查详情；WebView 的 `fetch` 连不上时自动退到 `CapacitorHttp` |
+| **SearchBox** | 角色 + VNDB 作品资料 | 一步返回「识别到的角色」与「VNDB 作品资料」两个结构化区块，信息量更大；限频较严（每 10 分钟 3 次、每天 20 次） |
+
+两套服务都在客户端直连，不需要额外的原生插件或代理。Android 上还可以从相册 / 其他应用**分享图片进 App**：原生 `ShareImagePlugin` 把图复制到缓存目录，`src/utils/sharedImage.js` 取出后直接送到识别页（事件推送 + 冷启动主动拉取两条路径互为保险）。
+
 ### 跨站搜索
 
 作品详情页内置 **38 个** Galgame 相关站点的跨站搜索，分四组：
@@ -75,6 +96,8 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 | **社区 / 18+**（9） | 绯月、鲲galgame、animeShare、nyaa、Sukebei、F95、eHentai、ExHentai、Hitomi |
 
 支持两种搜索模式：**按标题搜**（自动挑选最合适的标题，含别名 / 罗马音 / 中译）与**按 VN 编号搜**。TouchGal 在「内置浏览器」模式下会自动填入关键词并触发搜索；SearchGal 的 `?s=` 只会填框不会自动搜，应用会补一次回车（`src/utils/siteSearchInject.js`），稻荷迁到 `inarigal.com` 后 `?search=` 直接出结果页。v2.8.0 新增的 Nysoure / GalZY / SakuGAL 都支持 URL 直接带关键词，不需要注入。
+
+**论坛类站点**（绯月 `bbs.99gal.com` 等）按 User-Agent 返回两套页面：移动 UA 拿到的是没有搜索框、也不消费 `?search=` 的移动皮肤，所以从跨站搜索点进去只会看到「移动版页面 + 关键词没填」。`src/utils/forumSearch.js` 改为**用桌面 UA 打开**（交给 `@capgo/inappbrowser` 的 `headers['User-Agent']`，原生层设成 WebView 自己的 UA，站内翻页也保持桌面版），再注入关键词并触发搜索。填词时机由 `src/utils/searchBrowserSession.js` 控制——文档一可用就注入，不等图片加载完。
 
 ### 内置浏览器
 
@@ -89,13 +112,13 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 
 ### 收藏、记录与统计
 
-- **本地收藏**：作品按想玩 / 游玩中 / 已完成 / 搁置 / 放弃 / 神作分组，可建自定义文件夹。评分、笔记、开始与完成日期都存在本机，不登录也能用；数据按账号隔离，切换账号不会串数据
+- **本地收藏**：作品按想玩 / 游玩中 / 已完成 / 搁置 / 放弃 / 神作分组，可建自定义文件夹。评分、笔记、开始与完成日期都存在本机，不登录也能用；数据按账号隔离，切换账号不会串数据。未登录时也能完整使用，登录后可与 VNDB 账号双向同步
 - **收藏编辑**：详情页直接改状态、标签、评分、笔记与日期；列表页支持批量改标签与状态、批量移动到文件夹、导出 JSON
-- **游玩记录**（`/vn/:id` 内嵌）：按路线记录通关、按天记录游玩时长，内置计时器可开始 / 暂停 / 结束，也能手动补录
-- **年度统计**（`/records`）：月度通关数、作品数、评分数与总时长，评分分布、全年活跃热力图、年度十佳，并可把十佳导出成长图
-- **关注动态**（`/following`）：关注会社、声优、编剧画师，按时间聚合新作与汉化；支持未读 / 已读 / 忽略与来源筛选，订阅关系同样按账号隔离
-- **发售日历**（`/calendar`）：月历浏览即将发售与已发售作品，可给单部作品设提醒，日历能导出为 `.ics` 订阅到系统日历
-- **离线库**（`/offline`）：单部作品可缓存到本机，断网时仍能看基本信息与已缓存页面
+- **游玩记录**（`/vn/:id` 内嵌）：按路线记录通关、按天记录游玩时长，内置计时器可开始 / 暂停 / 结束，也能手动补录。数据落在 `vndb_play_log`，校验较严（每条路线要有 `score`，每天要有 `note`），格式不对会直接拒绝写入而不是静默丢数据
+- **年度统计**（`/records`）：月度通关数、作品数、评分数与总时长四项概览，加评分分布（按整数部分分组，标出均分）、全年活跃热力图（87 天窗口，色阶从「少」到「多」）、年度十佳三个区块。年度十佳可**导出成长图**分享。通关按结束日或全路线完成日统计，无日期的通关只计入总数；时长优先取每日日志，没有则按通关年计入个人时长投票
+- **关注动态**（`/following`）：关注会社、声优、编剧画师，按时间聚合新作与汉化；支持未读 / 已读 / 忽略与来源筛选，订阅关系同样按账号隔离。未读数量会显示在首页功能导航的角标上
+- **发售日历**（`/calendar`）：月视图 / 列表 / 日期待定 / 我的提醒四视图；可按语言、平台筛选，或隐藏补丁与体验版；可给单部作品设提醒，也能把本地收藏的角色生日与作品发售周年一起显示。日历能导出为 `.ics` 订阅到系统日历
+- **离线库**（`/offline`）：单部作品可缓存到本机，断网时仍能看基本信息与已缓存页面。缓存走 IndexedDB（`vndbest.library`），封面在原生端用 `CapacitorHttp` 取，隐私设置为「隐藏」时不缓存封面
 
 ### 搜索与发现增强
 
@@ -110,15 +133,16 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 
 ### 数据备份
 
-- **备份与恢复**（`/backup`）：把全部本地数据导出为 JSON；支持合并导入（保留本机独有数据）与覆盖导入（完全还原），导入前校验格式与 5 MB 上限
-- **本地回滚快照**：手动导出、合并、覆盖前都会在 IndexedDB 里留一份快照，保留最近 5 份，出问题可回滚
+- **备份与恢复**（`/backup`）：把全部本地数据导出为 JSON；支持合并导入（保留本机独有数据）与覆盖导入（完全还原），导入前校验格式与 5 MB 上限。导出前也会先按同一套规则自检，避免出现「导出成功、导入却被拒」
+- **本地回滚快照**：手动导出、合并、覆盖前都会在 IndexedDB 里留一份快照，保留最近 5 份，出问题可回滚。覆盖导入时若玩计时器还在跑会直接拦下，写入前再比对一次数据指纹，中途被改动就中止
+- **不导出的内容**：API Token、登录凭据、网络缓存、封面图片一律不进备份包，换机恢复后需要重新登录
 - **更新检查**：启动时检查新版本并提示，可跳转发布页
 
 ### 其他
 
 - **中 / 英 / 日** 三语言界面，VN 标签与角色特征均有中文化词典（**6000+ 条**：标签 3088 + 特征 3237）
 - **深浅色主题**、可自定义背景图、可自定义标题显示顺序（原文 / 罗马音 / 中译）
-- **隐私与过滤**：18+ 内容、截图过滤、剧透等级
+- **隐私与过滤**：18+ 内容、截图过滤（按卡片列表 / 详情页 / 截图三处分别设「完全显示 / 规避封面 / 规避卡片 / 完全屏蔽卡片」或「屏蔽截图」）、剧透等级
 - **本地收藏**与 VNDB 账号同步（API Token 登录）
 - **游玩时长投票**：本地弹窗填写，直接同步到 VNDB；打开前先读取你已有的投票记录回填，另有「大家的投票」页签可看其他人的时长、速度与备注。设置页提供「刷新我的游玩时长」，一次性把 VNDB 上的记录同步到本地
 - **图片加载优化**：缩略图优先 + 6 并发预热队列 + 缩略图 404 自动回退原图 + 15s 超时兜底
@@ -126,6 +150,7 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 - **搜索历史**：「搜索」页记住最近 20 条关键词，可单条删除或一键清空
 - **版本封面回退**：release 自己没有封面时（免费 / 补丁 / 同人作品），自动改用关联作品的封面，不再只显示占位图标
 - **跳转设置**：跨站搜索与版本外链的浏览器打开方式分别配置
+- **橡皮筋回弹**：Android WebView 的 overscroll stretch 作用在视口层面，会把底部 TabBar 一起拉扯变形，所以视口级回弹全部关掉，改成在滚动容器上自己实现（`src/utils/elasticScroll.js`），只位移内容层，TabBar 不受影响
 - **离线提示**、返回键双击退出、错误态与重试、加载骨架屏
 
 ### 隐私
@@ -137,9 +162,11 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 | `api.vndb.org` | 浏览作品、角色、版本等数据；登录后同步收藏与时长投票 |
 | `t.vndb.org` | 加载封面与立绘图片 |
 | `workers.hekinyan.vip/v1/translate` | **仅在你主动点击「翻译」按钮时**，把该段日文简介发去机器翻译 |
+| `api.animetrace.com` | **仅在你主动用「以图搜作品」时**，把选中的图片发去识别 |
+| `api.searchbox.club` | 同上，选择 SearchBox 作为识别来源时 |
 | 跨站搜索目标站点 | 仅在你点击对应站点时打开 |
 
-**没有**任何埋点、崩溃上报或匿名统计。此前的启动上报（`workers.hekinyan.vip/v1/active`）已在 1.0.5 开发分支中移除，`vndb_install_id` / `vndb_active_report_date` 也不再写入本地存储。
+**没有**任何埋点、崩溃上报或匿名统计。此前的启动上报（`workers.hekinyan.vip/v1/active`）已在 1.0.5 开发分支中移除，`vndb_install_id` / `vndb_active_report_date` 也不再写入本地存储。备份包不含 Token、登录凭据与网络缓存。
 
 ---
 
@@ -184,7 +211,7 @@ cd android && ./gradlew assembleDebug
 
 产物位于 `android/app/build/outputs/apk/debug/app-debug.apk`。
 
-> **注意**：`npx cap sync android` 不可省略。它会生成 `capacitor.plugins.json` 并注册原生插件（`CookieKeeper`、`InAppBrowser`），手工拷贝 `dist/` 到 `android/app/src/main/assets/public/` 会导致插件未注册、相关功能失效。
+> **注意**：`npx cap sync android` 不可省略。它会生成 `capacitor.plugins.json` 并注册原生插件（`CookieKeeper`、`InAppBrowser`、`ExternalBrowser`、`VndbestDocuments`、`PhotoGallery`、`ShareImage`），手工拷贝 `dist/` 到 `android/app/src/main/assets/public/` 会导致插件未注册，相关功能（登录态、外链、保存文件、分享收图）全部失效。`postinstall` 还会自动跑 `scripts/patch-inappbrowser.cjs` 给 `@capgo/inappbrowser` 打补丁（工具栏按钮、下载接管），换依赖版本后要重新确认补丁仍能应用。
 
 ### 构建 release 包
 
@@ -195,6 +222,21 @@ cd android && ./gradlew assembleRelease
 ```
 
 release 变体开启了 `minifyEnabled` + `shrinkResources`，依赖 `android/app/proguard-rules.pro` 里的 Capacitor 反射 keep 规则。**修改插件的反射用法后务必回归测试**，否则 R8 可能裁掉运行时才用到的类。
+
+### 测试
+
+单元测试与浏览器冒烟都不需要额外的配置文件：
+
+```bash
+# 单元 + 回归（备份、收藏、首页仪表盘、作品详情、日历、关注）
+node --test --test-reporter=spec tests/*.test.* scripts/test-*.mjs
+
+# 浏览器冒烟（需要先起 dev server，另需 pip install playwright && playwright install chromium）
+python scripts/smoke-backup-browser.py    # 备份导出 / 快照 / 覆盖恢复 / 回滚
+python scripts/smoke-records-browser.py   # 统计页在 320–768 宽度下是否横向溢出
+```
+
+冒烟脚本按真实手机视口（430×932 @3x）跑，并会向 localStorage 播种一批固定的收藏与游玩记录，跑完不留痕迹。
 
 ### iOS
 
@@ -212,35 +254,65 @@ npx cap open ios
 ```
 src/
 ├── api/vndb.js              VNDB Kana API 封装（超时、429 限流、错误映射）
-├── components/              可复用组件（列表、筛选面板、骨架屏、错误态、年龄标识…）
-├── composables/             组合式函数（主题、隐私、收藏、图片加载、剪贴板、已保存搜索、搜索历史、最近浏览、收藏状态…）
+├── components/              可复用组件（列表、筛选面板、骨架屏、错误态、年龄标识、
+│                            离线按钮、游玩记录、系列关系图、版本比较、功能导航…）
+├── composables/             组合式函数（主题、隐私、收藏、关注、图片加载、剪贴板、
+│                            已保存搜索、搜索历史、最近浏览、收藏状态、游玩记录…）
 ├── i18n/locales/            中 / 英 / 日 语言包 + 标签与特征词典
 ├── icons/                   Iconify 图标注册与名称映射
-├── pages/                   页面（仪表盘、搜索、详情、设置…）
+├── pages/                   页面（仪表盘、搜索、详情、设置 + 六个 1.1.0 新页面）
 ├── router/                  路由（hash 模式）
 └── utils/
     ├── crossSearch.js       跨站搜索站点表与链接构造
+    ├── forumSearch.js       论坛站点改桌面 UA + 自动填词（绯月等）
+    ├── searchBrowserSession.js  填词会话：文档一可用就注入，不等图片
     ├── linkOpener.js        外链打开策略（内置 / 系统浏览器 + 全局拦截）
     ├── touchgalSearch.js    TouchGal 自动填词注入脚本
     ├── redirectSkip.js      TouchGal 外链过渡页自动跳过
     ├── siteSearchInject.js  SearchGal 自动补一次回车
     ├── inAppBrowserTools.js 内置浏览器工具栏（外部浏览器按钮）
     ├── vndbTranslator.js    中文化脚本注入
+    ├── imageSearch.js       AnimeTrace 以图搜作品（图 → 作品名 → VNDB 反查）
+    ├── searchboxSearch.js   SearchBox 以图搜（一步返回角色 + VNDB 资料）
+    ├── sharedImage.js       接收其他应用分享进来的图片
     ├── imagePrefetch.js     图片预热队列
     ├── releaseImage.js      版本封面回退到关联作品
     ├── cacheManager.js      内存 + IndexedDB 两级缓存
+    ├── localArchive.js      离线库与回滚快照（IndexedDB）
+    ├── offline.js           单部作品的离线缓存与封面抓取
+    ├── backup.js            备份导出 / 合并导入 / 覆盖恢复与校验
+    ├── saveFile.js          保存文件（Android 走系统「新建文档」）
+    ├── collection.js        本地收藏条目归一化
+    ├── playReport.js        年度统计聚合（月柱、评分分布、热力图、十佳）
+    ├── following.js         关注订阅与动态聚合
+    ├── calendar.js          发售日历、提醒与 ICS 导出
+    ├── recommend.js         推荐榜单打分
+    ├── advancedFilters.js   高级筛选条件构造
+    ├── homeLayout.js        首页模块排序与开关
+    ├── homeSearch.js        首页搜索卡片
+    ├── elasticScroll.js     滚动容器上的橡皮筋回弹
     ├── lengthVote.js        游玩时长投票
     ├── vnStats.js           评分分布抓取（隐藏 WebView 解析 vndb.org）
     ├── producerInfo.js      会社关联会社抓取（同上）
     ├── cookieKeeper.js      登录态持久化
     ├── errorMessage.js      API 错误消息本地化
+    ├── vndbLink.js          vndb.org 链接识别
     └── ulistLabels.js       收藏标签本地化
 scripts/
 ├── build-vndb-translator.cjs   生成 public/vndb-translator.js
+├── patch-inappbrowser.cjs      @capgo/inappbrowser 补丁（postinstall 自动执行）
+├── test-calendar.mjs           日历回归（node --test）
+├── test-following.mjs          关注动态回归
+├── test-loading-performance.mjs  加载性能检查
+├── smoke-backup-browser.py     Playwright 备份导出 / 快照 / 覆盖恢复冒烟
+├── smoke-records-browser.py    Playwright 统计页手机视口溢出检查
 └── vendor/                     第三方脚本固化（VNDBTranslatorLib）
+tests/                        单元测试（备份、收藏、首页仪表盘、作品详情）
 android/                        Capacitor Android 工程
 docs/
 ├── vndb-api-kana.md            VNDB Kana API 中文参考
+├── release-notes/              每个版本的发布说明
+├── style/NotionStyle.vue       Notion 风格界面参考稿
 └── screenshots/                README 截图
 ```
 
@@ -264,6 +336,12 @@ git push origin v1.0.6
 3. `npx cap sync android` 注册原生插件并校验插件清单
 4. 构建 APK（release 变体）
 5. 上传为 Action artifact；打 tag 时额外创建 GitHub Release
+
+发布说明写在 `docs/release-notes/<版本>.md`。改完推到 `main` 会触发 `sync-release-notes.yml`，只把**这次改动到的**那几个版本的正文同步到已有 Release，不重新构建 APK（避免悄悄换掉用户已下载的包资产）。
+
+```bash
+docs/release-notes/1.1.0.md   # 手动 workflow_dispatch 可只同步指定 tag
+```
 
 ---
 
