@@ -23,6 +23,9 @@ const { preloadStatuses, getStatusLabels, getStatusVote } = useUlistStatus()
 const labelText = (lbl) => getLabelName(lbl?.id, lbl?.label, t)
 
 const props = defineProps({
+  editable: Boolean,
+  selecting: Boolean,
+  selectedIds: { type: Set, default: () => new Set() },
   items: {
     type: Array,
     required: true
@@ -116,7 +119,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['loadMore', 'sortChange', 'reverseChange', 'retry'])
+const emit = defineEmits(['loadMore', 'sortChange', 'reverseChange', 'retry', 'edit', 'toggle'])
 
 const router = useRouter()
 const { t, te } = useI18n()
@@ -217,8 +220,44 @@ function formatDate(timestamp) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-// 统一项点击处理
+defineExpose({ displayItems })
+
+let press, suppressClick
+function stopPress() {
+  if (press) clearTimeout(press.timer)
+  press = null
+}
+function startPress(event, item) {
+  stopPress()
+  suppressClick = null
+  if (!props.editable || props.selecting || event.button !== 0 || event.isPrimary === false) return
+  const timer = setTimeout(() => {
+    if (!props.selecting && props.editable) {
+      suppressClick = { id: item.id, expires: Date.now() + 800 }
+      emit('edit', item)
+    }
+    stopPress()
+  }, 520)
+  press = { timer, x: event.clientX, y: event.clientY }
+}
+function movePress(event) {
+  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) stopPress()
+}
+function itemBindings(item) {
+  if (!props.editable) return {}
+  return {
+    class: ['select-none', props.selectedIds.has(item.id) && 'ring-2 ring-inset ring-sky-500'],
+    onPointerdown: e => startPress(e, item), onPointermove: movePress,
+    onPointerup: stopPress, onPointerleave: stopPress, onPointercancel: stopPress,
+    onContextmenu: e => e.preventDefault(), onDragstart: e => e.preventDefault()
+  }
+}
+onUnmounted(stopPress)
+
 function handleItemClick(item) {
+  if (suppressClick?.id === item.id && Date.now() <= suppressClick.expires) { suppressClick = null; return }
+  suppressClick = null
+  if (props.selecting) { emit('toggle', item); return }
   const id = item.vn?.id || item.id
   if (!id) return
   router.push(`/vn/${id}`)
@@ -300,7 +339,7 @@ function getOlang(item) { return item.vn?.olang || item.olang || '' }
 function getRating(item) { return item.vn?.rating || item.rating || null }
 // 自己的评分：收藏列表条目自带 vote；其它列表从收藏状态缓存里取（登录后自动批量拉取）
 function getUserVote(item) {
-  if (item.vote) return item.vote
+  if (item.vote || Array.isArray(item.labels)) return item.vote ?? null
   return getStatusVote(item?.id || item?.vn?.id)
 }
 // 卡片的点击目标是 VN 详情页，id 要为 vN 形式
@@ -411,7 +450,7 @@ watch(
   () => props.items,
   (list) => {
     if (!Array.isArray(list) || !list.length) return
-    const ids = list.map((it) => it?.id || it?.vn?.id).filter(Boolean)
+    const ids = list.filter(it => !Array.isArray(it?.labels)).map(it => it?.id || it?.vn?.id).filter(Boolean)
     if (ids.length) preloadStatuses(ids)
     // 游玩时长存在本地缓存里，登录后后台批量拉一次（6 小时冷却），拉完自动重渲染
     if (localStorage.getItem('vndb_api_token')) ensureAllMyLengthVotes().catch(() => {})
@@ -531,6 +570,7 @@ function toggleReverse() {
           v-for="item in displayItems"
           :key="item.id"
           class="relative flex items-stretch gap-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer overflow-hidden p-2"
+          v-bind="itemBindings(item)"
           @click="handleItemClick(item)"
         >
           <!-- 封面：比卡片小一圈，四周留出白，四角保持圆角 -->
@@ -586,6 +626,13 @@ function toggleReverse() {
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2 overflow-hidden">
                     <span class="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(item) }}</span>
+              <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
+                :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
+                @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
+                <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
+                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+              </button>
                     <span
                       v-if="getBadge(item)"
                       class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0"
@@ -615,6 +662,7 @@ function toggleReverse() {
                 </div>
                 <span v-if="item.lastmod" class="text-[10px] text-neutral-400 dark:text-neutral-500 shrink-0 mt-0.5">{{ formatDate(item.lastmod) }}</span>
               </div>
+              <slot name="reason" :item="item" />
               <span v-if="getAltTitle(item)" class="text-[10px] text-neutral-400 dark:text-neutral-500 block truncate leading-none">
                 {{ getAltTitle(item) }}
               </span>
@@ -686,7 +734,8 @@ function toggleReverse() {
             v-for="item in col"
             :key="item.id"
             class="relative rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer"
-            @click="handleItemClick(item)"
+            v-bind="itemBindings(item)"
+          @click="handleItemClick(item)"
           >
             <div class="relative">
               <template v-if="isIconPlaceholder(item)">
@@ -732,6 +781,14 @@ function toggleReverse() {
             </div>
             <div class="p-3 space-y-1.5">
               <span class="text-xs font-semibold text-neutral-900 dark:text-neutral-100 block line-clamp-2 leading-tight">{{ getTitle(item) }}</span>
+              <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
+                :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
+                @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
+                <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
+                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+              </button>
+              <slot name="reason" :item="item" />
               <span v-if="getAltTitle(item)" class="text-[10px] text-neutral-400 dark:text-neutral-500 block line-clamp-1 leading-tight">{{ getAltTitle(item) }}</span>
               <div v-if="getBadge(item) || getStatusLabel(item) || getPlayTime(item)" class="flex flex-wrap gap-1">
                 <span
@@ -782,11 +839,19 @@ function toggleReverse() {
           v-for="item in displayItems"
           :key="item.id"
           class="px-4 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-4"
+          v-bind="itemBindings(item)"
           @click="handleItemClick(item)"
         >
           <div class="flex flex-col gap-0.5 min-w-0 flex-1">
             <div class="flex items-center gap-2 overflow-hidden">
               <span class="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(item) }}</span>
+              <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
+                :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
+                @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
+                <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
+                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+              </button>
               <span
                 v-if="getBadge(item)"
                 class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0 scale-90 origin-left"
@@ -813,6 +878,7 @@ function toggleReverse() {
                 {{ labelText(getStatusLabel(item)) }}
               </span>
             </div>
+            <slot name="reason" :item="item" />
             <span v-if="getAltTitle(item)" class="text-[11px] text-neutral-400 dark:text-neutral-500 truncate">{{ getAltTitle(item) }}</span>
           </div>
           <div v-if="getRating(item) || getUserVote(item) || getPlayTime(item)" class="flex items-center gap-1.5 shrink-0">

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import FollowButton from '@/components/FollowButton.vue'
 import { getStaffDetail, getVnListByStaff } from '@/api/vndb'
 import VnList from '@/components/VnList.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -153,6 +154,7 @@ const sortOptions = [
     :subtitle="String(staffId)"
   >
     <template #actions>
+      <FollowButton v-if="staff?.id && !isStaffLoading" type="staff" :item="staff" compact />
       <button
         v-if="staff"
         type="button"

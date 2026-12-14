@@ -1,1185 +1,324 @@
 <script setup>
 defineOptions({ name: 'Home' })
-
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import { IonPage, IonContent, IonImg, IonSpinner, onIonViewWillEnter } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import FeatureNav from '@/components/FeatureNav.vue'
+import HomeLayout from '@/components/HomeLayout.vue'
+import HomeFeed from '@/components/HomeFeed.vue'
+import HomeSearchManager from '@/components/HomeSearchManager.vue'
+import UpdateDialog from '@/components/UpdateDialog.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
-import { PLACEHOLDER_ICONS } from '@/icons/icon-names'
-import { getStats, getReleaseList, getRandomVn, getVnList, getCharacterList, getProducerList, getStaffList } from '@/api/vndb'
+import { getStats, getReleaseList, getRandomVn, getVnList, getCharacterList, getProducerList, getStaffList, getTagList, getTraitList, searchTags, searchTraits } from '@/api/vndb'
+import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
+import { useRecentViews } from '@/composables/useRecentViews'
 import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
-import { useSavedSearches, SEARCH_TYPE_MAP, DEFAULT_LATEST_CHINESE_ID } from '@/composables/useSavedSearches'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { useTranslation } from '@/composables/useTranslation'
 import { useImageLoader } from '@/composables/useImageLoader'
-import { prefetchFromItems } from '@/utils/imagePrefetch'
-import { getReleaseImage, getReleaseImageUrl } from '@/utils/releaseImage'
 import { useToast } from '@/composables/useToast'
 import { useAppUpdate } from '@/composables/useAppUpdate'
-import { useRecentViews } from '@/composables/useRecentViews'
-import UpdateDialog from '@/components/UpdateDialog.vue'
+import { getReleaseImage, getReleaseImageUrl } from '@/utils/releaseImage'
+import { prefetchFromItems } from '@/utils/imagePrefetch'
+import { buildSavedSearchQuery } from '@/utils/homeSearch'
+import { readHomeLayout, visibleSearches, homeModules } from '@/utils/homeLayout'
+import { dashboardMessages } from '@/i18n/homeDashboard'
 
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const { t: label } = useI18n({ useScope: 'local', messages: dashboardMessages })
 const { showToast } = useToast()
 const { getCardAction } = usePrivacy()
-const { list: savedSearches, remove: removeSavedSearch } = useSavedSearches()
-const { list: recentViews, isEmpty: recentEmpty, clear: clearRecentViews, toPath: recentViewPath } = useRecentViews()
-const imageLoader = useImageLoader()
-const {
-  updateState,
-  latestVersion,
-  latestReleaseDate,
-  latestReleaseBody,
-  latestDownloadUrl,
-  ignoredVersion,
-  setIgnoredVersion,
-  checkForUpdate
-} = useAppUpdate()
-
-const showUpdateModal = ref(false)
-
-const stats = ref(null)
-const justReleased = ref([])
-const upcomingReleases = ref([])
-const todayBirthdays = ref([])
-const tomorrowBirthdays = ref([])
-
-const loading = ref(true)
-const loadingSections = ref({
-  stats: true,
-  releases: true,
-  random: true,
-  birthday: true,
-  tomorrowBirthday: true
+const { list: searches } = useSavedSearches()
+const { list: recent, isEmpty: recentEmpty, clear, toPath } = useRecentViews()
+const { reverseLookupTagName, reverseLookupTraitName, translateTagName, translateTraitName } = useTranslation()
+const images = useImageLoader()
+const { latestVersion, latestReleaseDate, latestReleaseBody, latestDownloadUrl, ignoredVersion, setIgnoredVersion, checkForUpdate } = useAppUpdate()
+const showUpdate = ref(false)
+const manager = ref(false)
+const layout = ref(readHomeLayout())
+const active = computed(() => layout.value.filter(row => row.enabled && !(row.id === 'recent' && recentEmpty.value)))
+const previews = computed(() => visibleSearches(active.value, searches.value.filter(item => item.showOnHome !== false)))
+const randomLoading = ref(false)
+const sections = ref({})
+const cache = { cache: { persistent: true, ttl: 300000 } }
+const releases = ['released', 'upcoming']
+const routes = { vn: 'vn', releases: 'release', characters: 'character', producers: 'producer', staff: 'staff', tags: 'tag', traits: 'trait' }
+const loaders = { vn: getVnList, releases: getReleaseList, characters: getCharacterList, producers: getProducerList, staff: getStaffList, tags: getTagList, traits: getTraitList }
+const today = ref(new Date())
+const login = ref(false)
+const localDay = computed(() => {
+  const d = today.value
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 })
-
-const savedSearchResults = ref({})
-const savedSearchLoading = ref({})
-// Keep public homepage data across app restarts without making it long-lived.
-const HOME_CACHE_OPTIONS = { cache: { persistent: true, ttl: 5 * 60 * 1000 } }
-
-function getTodayStr() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-function buildFiltersFromSaved(item) {
-  const f = item.filters || {}
-  const filters = []
-  let sort = 'id'
-  let reverse = false
-
-  switch (item.type) {
-    case 'releases': {
-      if (f.query) filters.push(['search', '=', f.query])
-      if (f.selectedLang && f.selectedLang !== 'all') filters.push(['lang', '=', f.selectedLang])
-      if (f.selectedPlatform && f.selectedPlatform !== 'all') filters.push(['platform', '=', f.selectedPlatform])
-      if (f.selectedMinAge && f.selectedMinAge !== 'all') filters.push(['minage', '=', parseInt(f.selectedMinAge)])
-      if (f.selectedPatch === 'yes') filters.push(['patch', '=', 1])
-      else if (f.selectedPatch === 'no') filters.push(['patch', '!=', 1])
-      if (f.selectedOfficial === 'yes') filters.push(['official', '=', 1])
-      else if (f.selectedOfficial === 'no') filters.push(['official', '!=', 1])
-      if (f.selectedFreeware === 'yes') filters.push(['freeware', '=', 1])
-      else if (f.selectedFreeware === 'no') filters.push(['freeware', '!=', 1])
-      if (f.selectedVoiced && f.selectedVoiced !== 'all') filters.push(['voiced', '=', parseInt(f.selectedVoiced)])
-      if (f.selectedEngine && f.selectedEngine !== 'all') filters.push(['engine', '=', f.selectedEngine])
-      if (f.selectedDateFrom) {
-        const dateFrom = f.selectedDateFrom === 'today' ? getTodayStr() : f.selectedDateFrom
-        filters.push(['released', '>=', dateFrom.replace(/-/g, '')])
-      }
-      if (f.selectedDateTo) {
-        const dateTo = f.selectedDateTo === 'today' ? getTodayStr() : f.selectedDateTo
-        filters.push(['released', '<=', dateTo.replace(/-/g, '')])
-      }
-      sort = f.sortBy || 'released'
-      reverse = f.reverse !== undefined ? f.reverse : true
-      break
-    }
-    case 'vn': {
-      if (f.query) filters.push(['search', '=', f.query])
-      if (f.selectedLang && f.selectedLang !== 'all') filters.push(['lang', '=', f.selectedLang])
-      if (f.selectedPlatform && f.selectedPlatform !== 'all') filters.push(['platform', '=', f.selectedPlatform])
-      if (f.selectedTags && f.selectedTags.length > 0) {
-        if (f.selectedTags.length === 1) {
-          filters.push(['tag', '=', f.selectedTags[0].id])
-        } else {
-          filters.push(['or', ...f.selectedTags.map(t => ['tag', '=', t.id])])
-        }
-      }
-      if (f.selectedOrigLang && f.selectedOrigLang !== 'all') filters.push(['olang', '=', f.selectedOrigLang])
-      if (f.selectedLength && f.selectedLength !== 'all') filters.push(['length', '=', parseInt(f.selectedLength)])
-      if (f.selectedDevStatus && f.selectedDevStatus !== 'all') filters.push(['devstatus', '=', parseInt(f.selectedDevStatus)])
-      if (f.selectedHasScreenshot === 'yes') filters.push(['has_screenshot', '=', 1])
-      else if (f.selectedHasScreenshot === 'no') filters.push(['has_screenshot', '!=', 1])
-      if (f.selectedRatingRange) {
-        const [min, max] = f.selectedRatingRange
-        if (min > 0) filters.push(['rating', '>=', min])
-        if (max < 100) filters.push(['rating', '<=', max])
-      }
-      if (f.selectedDateFrom) {
-        const dateFrom = f.selectedDateFrom === 'today' ? getTodayStr() : f.selectedDateFrom
-        filters.push(['released', '>=', dateFrom.replace(/-/g, '')])
-      }
-      if (f.selectedDateTo) {
-        const dateTo = f.selectedDateTo === 'today' ? getTodayStr() : f.selectedDateTo
-        filters.push(['released', '<=', dateTo.replace(/-/g, '')])
-      }
-      sort = f.sortBy || (f.query ? 'searchrank' : 'rating')
-      reverse = f.reverse !== undefined ? f.reverse : false
-      break
-    }
-    case 'characters': {
-      if (f.query) filters.push(['search', '=', f.query])
-      if (f.selectedTraits && f.selectedTraits.length > 0) {
-        if (f.selectedTraits.length === 1) {
-          filters.push(['trait', '=', f.selectedTraits[0].id])
-        } else {
-          filters.push(['or', ...f.selectedTraits.map(t => ['trait', '=', t.id])])
-        }
-      }
-      if (f.selectedSex && f.selectedSex !== 'all') filters.push(['sex', '=', f.selectedSex])
-      if (f.selectedBloodType && f.selectedBloodType !== 'all') filters.push(['blood_type', '=', f.selectedBloodType])
-      if (f.selectedRole && f.selectedRole !== 'all') filters.push(['role', '=', f.selectedRole])
-      sort = f.query ? 'searchrank' : 'id'
-      break
-    }
-    case 'producers': {
-      if (f.query) filters.push(['search', '=', f.query])
-      if (f.selectedLang && f.selectedLang !== 'all') filters.push(['lang', '=', f.selectedLang])
-      if (f.selectedType && f.selectedType !== 'all') filters.push(['type', '=', f.selectedType])
-      sort = f.query ? 'searchrank' : 'id'
-      break
-    }
-    case 'staff': {
-      if (f.query) filters.push(['search', '=', f.query])
-      filters.push(['ismain', '=', 1])
-      if (f.selectedLang && f.selectedLang !== 'all') filters.push(['lang', '=', f.selectedLang])
-      if (f.selectedGender && f.selectedGender !== 'all') filters.push(['gender', '=', f.selectedGender])
-      if (f.selectedRole && f.selectedRole !== 'all') filters.push(['role', '=', f.selectedRole])
-      sort = f.query ? 'searchrank' : 'id'
-      break
-    }
-  }
-
-  const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters[0] || [])
-  return { filters: finalFilters, sort, reverse }
-}
-
-async function fetchSavedSearchResults() {
-  const searches = displayedSavedSearches.value
-  if (!searches.length) return
-
-  // Start every card in its loading state, but limit API concurrency so a slow
-  // saved search does not block all the cards after it or flood the endpoint.
-  for (const search of searches) savedSearchLoading.value[search.id] = true
-  let nextIndex = 0
-  const loadNext = async () => {
-    while (nextIndex < searches.length) {
-      const search = searches[nextIndex++]
-      await loadSavedSearch(search)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(2, searches.length) }, loadNext))
-}
-
-async function loadSavedSearch(search, requestOptions = HOME_CACHE_OPTIONS) {
-  try {
-    const { filters: apiFilters, sort, reverse } = buildFiltersFromSaved(search)
-    const params = { results: 5, sort, reverse }
-    const loaders = {
-      releases: getReleaseList,
-      vn: getVnList,
-      characters: getCharacterList,
-      producers: getProducerList,
-      staff: getStaffList
-    }
-    const res = await loaders[search.type]?.(apiFilters, params, requestOptions)
-    savedSearchResults.value[search.id] = res?.results || []
-  } catch (err) {
-    console.error(`获取搜索结果失败 [${search.name}]:`, err)
-    savedSearchResults.value[search.id] = []
-  } finally {
-    savedSearchLoading.value[search.id] = false
-  }
-}
-
-function getResultDisplay(search, item) {
-  const type = search.type
-  if (type === 'releases') {
-    return {
-      image: getReleaseImageUrl(item),
-      title: item.alttitle || item.title,
-      subtitle: item.released || '',
-      badges: (item.languages || []).slice(0, 2).map(l => typeof l === 'string' ? l : l.lang),
-      blur: shouldBlurReleaseCover(item),
-      placeholderIcon: PLACEHOLDER_ICONS.releases
-    }
-  }
-  if (type === 'vn') {
-    const nsfwLevel = item?.image?.sexual?.[0] || 0
-    const action = getCardAction('vn', nsfwLevel)
-    return {
-      image: item.image?.thumbnail || item.image?.url || null,
-      title: item.alttitle || item.title,
-      subtitle: item.released || '',
-      badges: (item.languages || []).slice(0, 2).map(l => typeof l === 'string' ? l : l.lang),
-      blur: action === 'blur' || action === 'blur_card',
-      placeholderIcon: PLACEHOLDER_ICONS.vn
-    }
-  }
-  if (type === 'characters') {
-    return {
-      image: item.image?.url || null,
-      title: item.name,
-      subtitle: item.role || '',
-      badges: [],
-      blur: false,
-      placeholderIcon: PLACEHOLDER_ICONS.characters
-    }
-  }
-  if (type === 'producers') {
-    return {
-      image: null,
-      title: item.name,
-      subtitle: item.type || '',
-      badges: (item.languages || []).slice(0, 2).map(l => typeof l === 'string' ? l : l.lang),
-      blur: false,
-      placeholderIcon: PLACEHOLDER_ICONS.producers
-    }
-  }
-  if (type === 'staff') {
-    return {
-      image: null,
-      title: item.name,
-      subtitle: item.langs?.[0] || '',
-      badges: [],
-      blur: false,
-      placeholderIcon: PLACEHOLDER_ICONS.staff
-    }
-  }
-  return { image: null, title: '', subtitle: '', badges: [], blur: false, placeholderIcon: PLACEHOLDER_ICONS.fallback }
-}
-
-function handleSavedSearchItemClick(search, item) {
-  const routes = {
-    releases: '/release/',
-    vn: '/vn/',
-    characters: '/character/',
-    producers: '/producer/',
-    staff: '/staff/'
-  }
-  const prefix = routes[search.type]
-  if (prefix) {
-    router.push(`${prefix}${item.id}`)
-  }
-}
-
-// 计算今日和明日的 [month, day]
-function getBirthdayParams(offsetDays = 0) {
-  const d = new Date()
-  d.setDate(d.getDate() + offsetDays)
+const birthdays = computed(() => [0, 1].map(offset => {
+  const d = new Date(today.value)
+  d.setDate(d.getDate() + offset)
   return [d.getMonth() + 1, d.getDate()]
+}))
+function syncContext() {
+  today.value = new Date()
+  login.value = Boolean(localStorage.getItem('vndb_api_token')?.trim())
 }
+syncContext()
+onIonViewWillEnter(syncContext)
 
-// 角色去重：按原名优先、名称次之去重
-function deduplicateCharacters(chars) {
-  const seen = new Map()
-  for (const char of chars) {
-    const key = char.original || char.name
-    if (!seen.has(key)) {
-      seen.set(key, char)
-    }
+// Only enabled rows produce work. The signature changes when conditions or counts change,
+// but moving a row or renaming a search preserves its results.
+const jobs = computed(() => {
+  const tasks = []
+  for (const { id, count } of active.value) {
+    if (id === 'recent') continue
+    if (id === 'birthday') {
+      birthdays.value.forEach((date, index) => tasks.push({ key: `day${index}`, id, date, count }))
+    } else if (id === 'saved') {
+      for (const { id: key, type, filters } of previews.value) {
+        const personal = type === 'vn' && !!(filters?.hideCompleted || filters?.hideBlacklist)
+        tasks.push({ key, id, type, filters, count, personal, loggedIn: personal && login.value, date: localDay.value, locale: locale.value })
+      }
+    } else tasks.push({ key: id, id, count, date: localDay.value })
   }
-  return Array.from(seen.values())
-}
-
-onMounted(async () => {
-  const today = new Date().toISOString().split('T')[0]
-
-  getStats(HOME_CACHE_OPTIONS).then(res => {
-    stats.value = res
-    loadingSections.value.stats = false
-  }).catch(err => {
-    console.error('获取统计数据失败:', err)
-    loadingSections.value.stats = false
-  })
-
-  // 刚刚发布：按发售日倒序取今天及以前
-  getReleaseList(['released', '<=', today], { sort: 'released', reverse: true, results: 5 }, HOME_CACHE_OPTIONS)
-    .then(res => {
-      justReleased.value = res.results
-      prefetchFromItems(res.results, it => getReleaseImageUrl(it), 5, { priority: true })
-      loadingSections.value.releases = false
-    }).catch(err => {
-      console.error('获取刚刚发布失败:', err)
-      loadingSections.value.releases = false
-    })
-
-  // 即将发布：按发售日正序取今天以后
-  getReleaseList(['released', '>', today], { sort: 'released', reverse: false, results: 5 }, HOME_CACHE_OPTIONS)
-    .then(res => {
-      upcomingReleases.value = res.results
-      prefetchFromItems(res.results, it => getReleaseImageUrl(it), 5)
-    }).catch(err => {
-      console.error('获取即将发布失败:', err)
-    })
-
-  const [todayMonth, todayDay] = getBirthdayParams(0)
-  const [tomorrowMonth, tomorrowDay] = getBirthdayParams(1)
-
-  getCharacterList(['birthday', '=', [todayMonth, todayDay]], { sort: 'name', results: 50 }, HOME_CACHE_OPTIONS)
-    .then(res => {
-      todayBirthdays.value = deduplicateCharacters(res.results || [])
-      prefetchFromItems(todayBirthdays.value, it => it.image?.url, 10, { priority: true })
-    }).catch(err => {
-      console.error('获取今日生日角色失败:', err)
-    }).finally(() => {
-      loadingSections.value.birthday = false
-    })
-
-  getCharacterList(['birthday', '=', [tomorrowMonth, tomorrowDay]], { sort: 'name', results: 50 }, HOME_CACHE_OPTIONS)
-    .then(res => {
-      tomorrowBirthdays.value = deduplicateCharacters(res.results || [])
-      prefetchFromItems(tomorrowBirthdays.value, it => it.image?.url, 8)
-    }).catch(err => {
-      console.error('获取明日生日角色失败:', err)
-    }).finally(() => {
-      loadingSections.value.tomorrowBirthday = false
-    })
-
-  fetchSavedSearchResults()
-
-  checkForUpdate().then((res) => {
-    if (res?.hasUpdate && res.version && res.version !== ignoredVersion.value) {
-      showUpdateModal.value = true
-    }
-  }).catch((err) => {
-    console.error('自动检查更新异常:', err)
-  })
-
-  loadingSections.value.random = false
-  loading.value = false
+  return tasks
 })
-
-async function handleRandomClick() {
-  if (loadingSections.value.random) return
-  loadingSections.value.random = true
+const queue = []
+let loading = 0
+let disposed = false
+function pump() {
+  while (!disposed && queue.length && loading < 2) {
+    const { job, state } = queue.shift()
+    if (sections.value[job.key] !== state) continue
+    loading++
+    load(job, state).finally(() => { loading--; pump() })
+  }
+}
+function enqueue(job, force = false) {
+  const signature = JSON.stringify(job)
+  if (!force && sections.value[job.key]?.signature === signature) return
+  sections.value[job.key] = { signature, loading: true, items: [], error: '', force }
+  const state = sections.value[job.key]
+  if (job.id === 'saved') queue.push({ job, state })
+  else load(job, state)
+}
+watch(jobs, tasks => {
+  const keys = new Set(tasks.map(task => task.key))
+  for (const key of Object.keys(sections.value)) if (!keys.has(key)) delete sections.value[key]
+  for (const task of tasks) enqueue(task)
+  pump()
+}, { immediate: true, deep: true })
+onUnmounted(() => { disposed = true; queue.length = 0 })
+function retry(key) {
+  const job = jobs.value.find(task => task.key === key)
+  if (job && !sections.value[key]?.loading) { enqueue(job, true); pump() }
+}
+async function load(job, state) {
+  const { id, key, count, date, type, filters, personal, loggedIn } = job
+  const options = personal ? { cache: false } : { ...cache, forceReload: state.force }
   try {
-    const maxId = stats.value?.vn || 45000
-    const res = await getRandomVn({ results: 1, maxId })
-    if (res.results && res.results.length > 0) {
-      router.push(`/vn/${res.results[0].id}`)
+    if (personal && !loggedIn) { state.error = 'login'; return }
+    if (id === 'stats') {
+      state.stats = await getStats(options)
+      if (!state.stats) state.error = 'failed'
+      return
     }
-  } catch (err) {
-    console.error('随机作品跳转失败:', err)
+    let res
+    if (id === 'birthday') {
+      res = await getCharacterList(['birthday', '=', date], { sort: 'name', results: count }, options)
+    } else if (releases.includes(id)) {
+      const past = id === 'released'
+      res = await getReleaseList(['released', past ? '<=' : '>', date], { sort: 'released', reverse: past, results: count }, options)
+    } else {
+      const query = buildSavedSearchQuery({ type, filters })
+      const term = query.query?.trim()
+      if (type === 'tags' && term) res = await searchTags(reverseLookupTagName(term), { results: count })
+      else if (type === 'traits' && term) res = await searchTraits(reverseLookupTraitName(term), { results: count })
+      else res = await loaders[type](query.filters, { results: count, sort: query.sort, reverse: query.reverse }, options)
+    }
+    if (disposed || sections.value[key] !== state) return
+    if (!Array.isArray(res?.results)) { state.error = 'failed'; return }
+    let items = res.results.slice(0, count)
+    if (id === 'birthday') items = [...new Map(items.map(item => [item.original || item.name || item.id, item])).values()]
+    state.items = items
+    if (id !== 'saved') prefetchFromItems(items, item => {
+      const image = id === 'birthday' ? item.image : getReleaseImage(item)
+      if (getCardAction(id === 'birthday' ? 'vn' : 'release', getImageNsfwLevel(image)) !== 'show') return null
+      return image?.thumbnail || image?.url
+    }, Math.min(count, 10))
+  } catch {
+    state.error = 'failed'
   } finally {
-    loadingSections.value.random = false
+    state.loading = false
   }
 }
 
-function handleReleaseClick(release) {
-  router.push(`/release/${release.id}`)
+function recentCards(count) {
+  return recent.value.flatMap(item => {
+    if (!item.image) return [item]
+    const action = item.sexual == null ? 'blur' : getCardAction(item.type === 'release' ? 'release' : 'vn', getImageNsfwLevel(item))
+    if (action === 'hide') return []
+    return [action === 'show' ? item : { ...item, image: '', masked: true, title: action === 'blur_card' ? item.id : item.title }]
+  }).slice(0, count)
 }
-
-function handleCharacterClick(character) {
-  router.push(`/character/${character.id}`)
+function birthdayCards(items) {
+  return items.flatMap(item => {
+    const action = getCardAction('vn', getImageNsfwLevel(item.image))
+    if (action === 'hide') return []
+    if (action === 'blur_card') return [{ id: item.id, name: item.id, image: null, masked: true }]
+    return [action === 'show' ? item : { ...item, image: null, masked: true }]
+  })
 }
-
-// 「最近浏览」卡片类型图标（无封面时用作占位）
-const RECENT_TYPE_ICONS = {
-  vn: 'lucide:book-open',
-  character: 'lucide:user-round',
-  release: 'lucide:package',
-  producer: 'lucide:building-2',
-  staff: 'lucide:users-round'
+function display(type, item) {
+  const release = type === 'releases'
+  const image = release ? getReleaseImage(item) : item.image
+  const action = release || type === 'vn' ? getCardAction(release ? 'release' : 'vn', getImageNsfwLevel(image)) : 'show'
+  const name = type === 'tags' ? translateTagName(item.name) : type === 'traits' ? translateTraitName(item.name) : item.name
+  return {
+    id: item.id, title: item.alttitle || item.title || name || item.id,
+    subtitle: item.released || item.type || item.role || item.group_name,
+    langs: (item.languages || []).map(l => l.lang || l).slice(0, 3), action,
+    image: release ? getReleaseImageUrl(item) : image?.thumbnail || image?.url
+  }
 }
-
-function openRecentView(item) {
-  router.push(recentViewPath(item))
-}
-
-function clearRecentViewsConfirm() {
-  clearRecentViews()
-  showToast(t('home.recent_cleared'), 'info')
-}
-
-function navigateToBirthdaySearch(month, day) {
-  router.push({ path: '/browse/characters', query: { birthday: `${month},${day}` } })
-}
-
-// 隐私过滤：获取 release 封面的 NSFW 等级
-function getReleaseCoverNsfwLevel(item) {
-  const img = getReleaseImage(item)
-  if (!img) return 0
-  return getImageNsfwLevel(img)
-}
-
-/** release 是否有可展示的封面（含回退到关联作品封面） */
-function hasReleaseCover(item) {
-  return Boolean(getReleaseImageUrl(item))
-}
-
-/** release 展示图 URL（缩略图优先） */
-function releaseCoverUrl(item) {
-  return getReleaseImageUrl(item) || ''
-}
-
-// 隐私过滤：判断 release 卡片是否需要模糊
-function shouldBlurReleaseCover(item) {
-  const action = getCardAction('release', getReleaseCoverNsfwLevel(item))
-  return action === 'blur' || action === 'blur_card'
-}
-
-// 隐私过滤：判断 release 卡片是否隐藏
-function isReleaseHidden(item) {
-  const action = getCardAction('release', getReleaseCoverNsfwLevel(item))
-  return action === 'hide'
-}
-
-const filteredJustReleased = computed(() => {
-  return justReleased.value.filter(item => !isReleaseHidden(item))
+const cards = computed(() => {
+  const result = {}
+  for (const job of jobs.value) {
+    if (job.id === 'birthday' || job.id === 'stats') continue
+    const type = job.type || 'releases'
+    result[job.key] = (sections.value[job.key]?.items || []).map(item => display(type, item)).filter(item => item.action !== 'hide')
+  }
+  return result
 })
-
-const filteredUpcomingReleases = computed(() => {
-  return upcomingReleases.value.filter(item => !isReleaseHidden(item))
+function groups(id) {
+  if (id === 'saved') return previews.value.map(search => ({
+    key: search.id, type: search.type, title: search.nameKey ? t(search.nameKey) : search.name,
+    path: { path: SEARCH_TYPE_MAP[search.type].path, query: { savedId: search.id } }, pinned: search.pinned
+  }))
+  return [{ key: id, type: 'releases', title: t(homeModules[id].title), path: id === 'released' ? '/browse/releases?dateTo=today' : '/browse/releases?dateFrom=today&sort=released&reverse=0' }]
+}
+async function randomVn() {
+  randomLoading.value = true
+  try {
+    const res = await getRandomVn({ results: 1, maxId: sections.value.stats?.stats?.vn || 45000 })
+    if (res.results?.length) router.push(`/vn/${res.results[0].id}`)
+    else showToast(t('home.no_results'), 'info')
+  } catch { showToast(label('failed'), 'error') }
+  finally { randomLoading.value = false }
+}
+onMounted(() => {
+  checkForUpdate().then(res => {
+    showUpdate.value = !!(res?.hasUpdate && res.version && res.version !== ignoredVersion.value)
+  }).catch(err => console.error(err))
 })
-
-const showBottomSheet = ref(false)
-const bottomSheetSearch = ref(null)
-
-const showDeleteConfirm = ref(false)
-const deleteConfirmSearch = ref(null)
-
-async function refreshSingleSearch(search) {
-  savedSearchLoading.value[search.id] = true
-  await loadSavedSearch(search, { ...HOME_CACHE_OPTIONS, forceReload: true })
-}
-
-function openMoreActions(search) {
-  bottomSheetSearch.value = search
-  showBottomSheet.value = true
-}
-
-function closeBottomSheet() {
-  showBottomSheet.value = false
-}
-
-async function handleBottomSheetAction(action) {
-  const search = bottomSheetSearch.value
-  showBottomSheet.value = false
-
-  if (search && action === 'viewAll') {
-    navigateToSavedSearch(search)
-  } else if (search && action === 'delete') {
-    deleteConfirmSearch.value = search
-    showDeleteConfirm.value = true
-  }
-
-  bottomSheetSearch.value = null
-}
-
-function closeDeleteConfirm() {
-  showDeleteConfirm.value = false
-  deleteConfirmSearch.value = null
-}
-
-function confirmDelete() {
-  const search = deleteConfirmSearch.value
-  if (search) {
-    removeSavedSearch(search.id)
-    delete savedSearchLoading.value[search.id]
-    delete savedSearchResults.value[search.id]
-  }
-  closeDeleteConfirm()
-}
-
-function handleUpdateConfirm(options) {
-  if (options?.ignore && latestVersion.value) {
-    setIgnoredVersion(latestVersion.value)
-  }
-  showUpdateModal.value = false
-}
-
-function handleUpdateCancel(options) {
-  if (options?.ignore && latestVersion.value) {
-    setIgnoredVersion(latestVersion.value)
-  }
-  showUpdateModal.value = false
-  showToast(t('update.manual_check_tip'), 'info', 3000)
-}
-
-const displayedSavedSearches = computed(() => {
-  return savedSearches.value.slice(0, 5)
-})
-
-function navigateToSavedSearch(item) {
-  const typeInfo = SEARCH_TYPE_MAP[item.type]
-  if (typeInfo) {
-    router.push(`${typeInfo.path}?savedId=${item.id}`)
-  }
-}
-
-function getFilterSummary(item) {
-  const parts = []
-  const f = item.filters || {}
-  if (f.query) parts.push(f.query)
-  if (f.selectedLang) {
-    const langMap = { 'ja': t('metadata.lang.ja'), 'en': t('metadata.lang.en'), 'zh-Hans': t('metadata.lang.zh-Hans'), 'zh-Hant': t('metadata.lang.zh-Hant'), 'ko': t('metadata.lang.ko') }
-    parts.push(langMap[f.selectedLang] || f.selectedLang)
-  }
-  if (f.sortBy === 'released') parts.push(t('saved_search.latest_release'))
-  if (f.reverse === false) parts.push(t('saved_search.earliest_release'))
-  if (f.selectedDateTo === 'today') parts.push(t('saved_search.before_today'))
-  else if (f.selectedDateTo) parts.push(t('saved_search.before_date', { date: f.selectedDateTo }))
-  if (f.selectedOfficial === 'no') parts.push(t('release.official_no'))
-  if (f.selectedOfficial === 'yes') parts.push(t('release.official_yes'))
-  return parts.join(' · ')
+function closeUpdate(options) {
+  if (options?.ignore && latestVersion.value) setIgnoredVersion(latestVersion.value)
+  showUpdate.value = false
 }
 </script>
 
 <template>
   <ion-page>
-  <AppHeader mode="page" icon="lucide:home" :title="t('home.title')" :subtitle="t('home.subtitle')" />
-  <ion-content>
-  <div class="page-container pb-24 space-y-6">
-
-    <div class="flex items-stretch gap-2">
-      <div class="h-12 min-w-0 flex-1 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-1.5 shadow-xs">
-        <div class="flex h-full items-center gap-3">
-          <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2 shrink-0 whitespace-nowrap">
-            <Icon icon="lucide:info" class="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
-            <span>{{ t('home.stats_short', '平台数据') }}</span>
-          </h2>
-
-          <div v-if="loadingSections.stats" class="ml-auto grid grid-cols-2 gap-0.5 min-w-0">
-            <div v-for="i in 4" :key="i" class="animate-pulse rounded-md bg-neutral-100 dark:bg-neutral-800 h-[15px]"></div>
-          </div>
-
-          <div v-else-if="stats" class="ml-auto grid grid-cols-2 gap-0.5 min-w-0">
-            <div class="flex items-baseline justify-between gap-1 rounded-md bg-neutral-50 dark:bg-neutral-800/50 px-1.5 py-0.5 min-w-0">
-              <span class="truncate text-[10px] leading-none text-neutral-500 dark:text-neutral-400">{{ t('home.vn') }}</span>
-              <span class="shrink-0 text-[11px] font-bold leading-none text-neutral-950 dark:text-neutral-50 tabular-nums">{{ stats.vn?.toLocaleString() || '0' }}</span>
-            </div>
-            <div class="flex items-baseline justify-between gap-1 rounded-md bg-neutral-50 dark:bg-neutral-800/50 px-1.5 py-0.5 min-w-0">
-              <span class="truncate text-[10px] leading-none text-neutral-500 dark:text-neutral-400">{{ t('home.releases') }}</span>
-              <span class="shrink-0 text-[11px] font-bold leading-none text-neutral-950 dark:text-neutral-50 tabular-nums">{{ stats.releases?.toLocaleString() || '0' }}</span>
-            </div>
-            <div class="flex items-baseline justify-between gap-1 rounded-md bg-neutral-50 dark:bg-neutral-800/50 px-1.5 py-0.5 min-w-0">
-              <span class="truncate text-[10px] leading-none text-neutral-500 dark:text-neutral-400">{{ t('home.producers') }}</span>
-              <span class="shrink-0 text-[11px] font-bold leading-none text-neutral-950 dark:text-neutral-50 tabular-nums">{{ stats.producers?.toLocaleString() || '0' }}</span>
-            </div>
-            <div class="flex items-baseline justify-between gap-1 rounded-md bg-neutral-50 dark:bg-neutral-800/50 px-1.5 py-0.5 min-w-0">
-              <span class="truncate text-[10px] leading-none text-neutral-500 dark:text-neutral-400">{{ t('home.staff') }}</span>
-              <span class="shrink-0 text-[11px] font-bold leading-none text-neutral-950 dark:text-neutral-50 tabular-nums">{{ stats.staff?.toLocaleString() || '0' }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <button
-        @click="handleRandomClick"
-        :disabled="loadingSections.random"
-        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-purple-600 dark:text-purple-400 transition hover:bg-purple-50 dark:hover:bg-purple-900/20 active:bg-purple-100 dark:active:bg-purple-900/40 shadow-xs cursor-pointer disabled:opacity-50"
-        :aria-label="t('home.random_vn')"
-      >
-        <Icon :icon="loadingSections.random ? 'eos-icons:loading' : 'lucide:dices'" class="h-5 w-5" />
-      </button>
-    </div>
-
-    <!-- 最近浏览：横向卡片条，点卡片回到对应详情页 -->
-    <div v-if="!recentEmpty" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
-          <Icon icon="lucide:history" class="h-4 w-4 text-sky-500" />
-          {{ t('home.recent_views') }}
-          <span class="text-[10px] font-normal text-neutral-400 dark:text-neutral-500 tabular-nums">{{ recentViews.length }}</span>
-        </h2>
-        <button
-          @click="clearRecentViewsConfirm"
-          class="flex items-center gap-1 text-[10px] text-neutral-400 hover:text-red-500 dark:text-neutral-500 dark:hover:text-red-400 transition"
-        >
-          <Icon icon="lucide:trash-2" class="h-3 w-3" />
-          {{ t('common.clear') }}
-        </button>
-      </div>
-
-      <div class="flex gap-3 overflow-x-auto pb-1 -mb-1">
-        <button
-          v-for="item in recentViews"
-          :key="`${item.type}-${item.id}`"
-          @click="openRecentView(item)"
-          class="w-[84px] shrink-0 text-left group"
-        >
-          <div class="relative aspect-[3/4] w-full overflow-hidden rounded-lg border border-neutral-200/60 dark:border-neutral-700/60 bg-neutral-100 dark:bg-neutral-800">
-            <ion-img
-              v-if="item.image"
-              :key="`rv-${item.type}-${item.id}`"
-              :src="imageLoader.resolveSrc(`rv-${item.type}-${item.id}`, item.image)"
-              :alt="item.title || 'cover'"
-              class="h-full w-full object-cover"
-              @ionImgWillLoad="imageLoader.onWillLoad(`rv-${item.type}-${item.id}`)"
-              @ionImgDidLoad="imageLoader.onLoad(`rv-${item.type}-${item.id}`)"
-              @ionError="imageLoader.onError(`rv-${item.type}-${item.id}`)"
-            />
-            <div v-else class="absolute inset-0 flex items-center justify-center">
-              <Icon :icon="RECENT_TYPE_ICONS[item.type] || 'lucide:file-text'" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            </div>
-            <span
-              v-if="item.type !== 'vn'"
-              class="absolute left-1 top-1 rounded bg-black/55 px-1 py-0.5 text-[8px] leading-none text-white backdrop-blur-sm"
-            >
-              {{ t(`home.recent_type_${item.type}`) }}
-            </span>
-          </div>
-          <div class="mt-1 line-clamp-2 text-[11px] leading-tight font-medium text-neutral-700 dark:text-neutral-300 group-hover:text-neutral-950 dark:group-hover:text-neutral-100">
-            {{ item.title || item.id }}
-          </div>
-        </button>
-      </div>
-    </div>
-
-    <!-- 角色生日板块 -->
-    <div v-if="todayBirthdays.length > 0 || tomorrowBirthdays.length > 0 || loadingSections.birthday || loadingSections.tomorrowBirthday" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs">
-      <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
-        <Icon icon="lucide:cake" class="h-4 w-4 text-pink-500" />
-        {{ t('home.birthday') }}
-      </h2>
-      <p class="text-[11px] text-neutral-400 dark:text-neutral-500 mt-1 mb-3">ヾ(✿ﾟ▽ﾟ)ノ {{ t('home.birthday_greeting') }}</p>
-
-      <div v-if="loadingSections.birthday" class="space-y-3">
-        <div class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('home.birthday_today') }}</div>
-        <div class="flex gap-2 overflow-x-auto pb-1">
-          <div v-for="i in 4" :key="i" class="animate-pulse shrink-0 w-16 text-center">
-            <div class="w-12 h-12 mx-auto rounded-xl bg-neutral-100 dark:bg-neutral-800 mb-1"></div>
-            <div class="h-2.5 w-10 mx-auto rounded bg-neutral-100 dark:bg-neutral-800"></div>
-          </div>
-        </div>
-      </div>
-
-      <template v-else>
-        <!-- 今日生日 -->
-        <div class="mb-3">
-          <div class="flex items-center justify-between mb-2">
-            <div class="text-xs font-medium text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
-              <span class="inline-block w-1.5 h-1.5 rounded-full bg-pink-400"></span>
-              {{ t('home.birthday_today') }}
-              <span class="text-neutral-400 dark:text-neutral-500 font-normal">({{ todayBirthdays.length }})</span>
-            </div>
-            <button
-              v-if="todayBirthdays.length > 0"
-              @click="navigateToBirthdaySearch(...getBirthdayParams(0))"
-              class="text-[10px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition"
-            >
-              {{ t('home.view_all') }}
-            </button>
-          </div>
-
-          <div v-if="todayBirthdays.length === 0" class="text-[11px] text-neutral-400 dark:text-neutral-500 py-1">
-            {{ t('home.no_birthday') }}
-          </div>
-          <div v-else class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            <div
-              v-for="char in todayBirthdays.slice(0, 10)"
-              :key="char.id"
-              @click="handleCharacterClick(char)"
-              class="shrink-0 w-16 text-center cursor-pointer group"
-            >
-              <div class="w-12 h-12 mx-auto rounded-xl bg-neutral-100 dark:bg-neutral-800 overflow-hidden border-2 border-pink-200 dark:border-pink-800 mb-1 relative">
-                <ion-img
-                  v-if="char.image?.url"
-                  :key="`bt-${char.id}-${imageLoader.getRetryCount('bt-' + char.id)}`"
-                  :src="char.image.url"
-                  :alt="char.name || ''"
-                  class="h-full w-full object-cover transition-opacity duration-500"
-                  :class="{ 'opacity-0': !imageLoader.isSuccess('bt-' + char.id) }"
-                  @ionImgWillLoad="imageLoader.onWillLoad('bt-' + char.id)"
-                  @ionImgDidLoad="imageLoader.onLoad('bt-' + char.id)"
-                  @ionError="imageLoader.onError('bt-' + char.id)"
-                />
-                <ion-spinner
-                  v-if="char.image?.url && imageLoader.isLoading('bt-' + char.id)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400"
-                  style="width: 14px; height: 14px;"
-                />
-                <div
-                  v-if="char.image?.url && imageLoader.isError('bt-' + char.id)"
-                  @click.stop="imageLoader.retry('bt-' + char.id)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                </div>
-                <div v-if="!char.image?.url" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-                  <Icon icon="lucide:user" class="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
-                </div>
-              </div>
-              <div class="text-[10px] font-medium text-neutral-700 dark:text-neutral-300 truncate group-hover:text-neutral-950 dark:group-hover:text-neutral-100">{{ char.original || char.name }}</div>
-              <div v-if="char.birthday" class="text-[9px] text-neutral-400 dark:text-neutral-500">{{ t('character.birthday_short', { month: char.birthday[0], day: char.birthday[1] }) }}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 明日生日 -->
-        <div>
-          <div class="flex items-center justify-between mb-2">
-            <div class="text-xs font-medium text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
-              <span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-              {{ t('home.birthday_tomorrow') }}
-              <span class="text-neutral-400 dark:text-neutral-500 font-normal">({{ tomorrowBirthdays.length }})</span>
-            </div>
-            <button
-              v-if="tomorrowBirthdays.length > 0"
-              @click="navigateToBirthdaySearch(...getBirthdayParams(1))"
-              class="text-[10px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition"
-            >
-              {{ t('home.view_all') }}
-            </button>
-          </div>
-
-          <div v-if="loadingSections.tomorrowBirthday" class="flex gap-2 overflow-x-auto pb-1">
-            <div v-for="i in 4" :key="i" class="animate-pulse shrink-0 w-16 text-center">
-              <div class="w-12 h-12 mx-auto rounded-xl bg-neutral-100 dark:bg-neutral-800 mb-1"></div>
-              <div class="h-2.5 w-10 mx-auto rounded bg-neutral-100 dark:bg-neutral-800"></div>
-            </div>
-          </div>
-          <div v-else-if="tomorrowBirthdays.length === 0" class="text-[11px] text-neutral-400 dark:text-neutral-500 py-1">
-            {{ t('home.no_birthday') }}
-          </div>
-          <div v-else class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            <div
-              v-for="char in tomorrowBirthdays.slice(0, 10)"
-              :key="char.id"
-              @click="handleCharacterClick(char)"
-              class="shrink-0 w-16 text-center cursor-pointer group"
-            >
-              <div class="w-12 h-12 mx-auto rounded-xl bg-neutral-100 dark:bg-neutral-800 overflow-hidden border-2 border-blue-200 dark:border-blue-800 mb-1 relative">
-                <ion-img
-                  v-if="char.image?.url"
-                  :key="`btt-${char.id}-${imageLoader.getRetryCount('btt-' + char.id)}`"
-                  :src="char.image.url"
-                  :alt="char.name || ''"
-                  class="h-full w-full object-cover transition-opacity duration-500"
-                  :class="{ 'opacity-0': !imageLoader.isSuccess('btt-' + char.id) }"
-                  @ionImgWillLoad="imageLoader.onWillLoad('btt-' + char.id)"
-                  @ionImgDidLoad="imageLoader.onLoad('btt-' + char.id)"
-                  @ionError="imageLoader.onError('btt-' + char.id)"
-                />
-                <ion-spinner
-                  v-if="char.image?.url && imageLoader.isLoading('btt-' + char.id)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400"
-                  style="width: 14px; height: 14px;"
-                />
-                <div
-                  v-if="char.image?.url && imageLoader.isError('btt-' + char.id)"
-                  @click.stop="imageLoader.retry('btt-' + char.id)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                </div>
-                <div v-if="!char.image?.url" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-                  <Icon icon="lucide:user" class="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
-                </div>
-              </div>
-              <div class="text-[10px] font-medium text-neutral-700 dark:text-neutral-300 truncate group-hover:text-neutral-950 dark:group-hover:text-neutral-100">{{ char.original || char.name }}</div>
-              <div v-if="char.birthday" class="text-[9px] text-neutral-400 dark:text-neutral-500">{{ t('character.birthday_short', { month: char.birthday[0], day: char.birthday[1] }) }}</div>
-            </div>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <!-- 刚刚发布 & 即将发布 -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <!-- 刚刚发布 -->
-      <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
-            <Icon icon="lucide:calendar-check" class="h-4 w-4 text-emerald-500" />
-            {{ t('home.just_released') }}
-          </h2>
-          <button @click="router.push('/browse/releases?dateTo=today')" class="text-[10px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition">
-            {{ t('home.view_all') }}
+    <AppHeader mode="page" icon="lucide:home" :title="t('home.title')" :subtitle="t('home.subtitle')" />
+    <ion-content>
+      <div class="page-container pb-24 space-y-4">
+        <FeatureNav />
+        <div class="flex flex-wrap items-center justify-between gap-2 text-neutral-700 dark:text-neutral-300">
+          <button class="flex items-center gap-1.5 py-2 text-xs font-medium" @click="manager = true">
+            <Icon icon="lucide:bookmark" class="size-4" />{{ label('manage') }} ({{ searches.length }})
           </button>
+          <HomeLayout v-model="layout" />
         </div>
-        
-        <div v-if="loadingSections.releases" class="space-y-2">
-          <div v-for="i in 3" :key="i" class="animate-pulse h-12 rounded-lg bg-neutral-50 dark:bg-neutral-800"></div>
-        </div>
-        <div v-else class="space-y-2">
-          <div
-            v-for="item in filteredJustReleased"
-            :key="item.id"
-            @click="handleReleaseClick(item)"
-            class="flex items-center gap-3 p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer group"
-          >
-            <div class="h-10 w-8 rounded bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 border border-neutral-200/50 dark:border-neutral-700/50 relative">
-              <ion-img
-                v-if="hasReleaseCover(item)"
-                :key="`jr-${item.id}-${imageLoader.getRetryCount(`jr-${item.id}`)}`"
-                :src="imageLoader.resolveSrc(`jr-${item.id}`, releaseCoverUrl(item))"
-                :alt="item.title || 'cover'"
-                class="h-full w-full object-cover transition-opacity duration-500"
-                :class="{ 'blur-md': shouldBlurReleaseCover(item), 'opacity-0': !imageLoader.isSuccess(`jr-${item.id}`) }"
-                @ionImgWillLoad="imageLoader.onWillLoad(`jr-${item.id}`)"
-                @ionImgDidLoad="imageLoader.onLoad(`jr-${item.id}`)"
-                @ionError="imageLoader.onError(`jr-${item.id}`)"
-              />
-              <ion-spinner
-                v-if="hasReleaseCover(item) && imageLoader.isLoading(`jr-${item.id}`)"
-                name="crescent"
-                class="absolute inset-0 m-auto z-10 text-neutral-400"
-                style="width: 16px; height: 16px;"
-              />
-              <div
-                v-if="hasReleaseCover(item) && imageLoader.isError(`jr-${item.id}`)"
-                @click.stop="imageLoader.retry(`jr-${item.id}`)"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
+        <HomeSearchManager :open="manager" @close="manager = false" />
+        <p v-if="!active.length" class="text-sm text-neutral-500">{{ label('noLayout') }}</p>
+        <HomeFeed :layout="active">
+          <template #stats>
+            <div class="panel flex items-center gap-3">
+              <h2>{{ t('home.stats_short') }}</h2>
+              <ion-spinner v-if="sections.stats?.loading" class="size-5" />
+              <button v-else-if="sections.stats?.error" class="failure" @click="retry('stats')">{{ label('failed') }} · {{ t('common.retry') }}</button>
+              <div v-else class="grid flex-1 grid-cols-2 gap-1 text-[10px]">
+                <div v-for="field in ['vn','releases','producers','staff']" :key="field" class="flex flex-wrap justify-between gap-1 rounded bg-neutral-100 dark:bg-neutral-800 px-1">
+                  <span>{{ t(`home.${field}`) }}</span><b>{{ sections.stats?.stats?.[field]?.toLocaleString() || '0' }}</b>
+                </div>
               </div>
-              <div v-if="!hasReleaseCover(item) || shouldBlurReleaseCover(item)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 pointer-events-none">
-                <Icon :icon="shouldBlurReleaseCover(item) ? 'lucide:eye-off' : 'lucide:package'" class="h-4 w-4" :class="shouldBlurReleaseCover(item) ? 'text-neutral-400' : 'text-neutral-300 dark:text-neutral-600'" />
+              <button class="ml-auto p-1 text-purple-500" :disabled="randomLoading" :aria-label="t('home.random_vn')" @click="randomVn"><Icon :icon="randomLoading ? 'eos-icons:loading' : 'lucide:dices'" class="size-6" /></button>
+            </div>
+          </template>
+          <template #recent="{ section }">
+            <div class="panel">
+              <header><h2>{{ t('home.recent_views') }} ({{ recent.length }})</h2><button @click="clear(); showToast(t('home.recent_cleared'), 'info')">{{ t('common.clear') }}</button></header>
+              <div class="flex gap-3 overflow-x-auto">
+                <button v-for="item in recentCards(section.count)" :key="item.type + item.id" class="w-20 shrink-0 text-left" @click="router.push(toPath(item))">
+                  <div class="relative aspect-[3/4] rounded-lg bg-neutral-100 dark:bg-neutral-800 overflow-hidden grid place-items-center">
+                    <ion-img v-if="item.image" :src="item.image" :alt="item.title" class="size-full object-cover" />
+                    <Icon v-else :icon="item.masked ? 'lucide:eye-off' : 'lucide:file-text'" class="size-6" />
+                    <span class="absolute left-1 top-1 bg-black/60 text-white text-[9px] rounded px-1">{{ t(`home.recent_type_${item.type}`) }}</span>
+                  </div>
+                  <span class="mt-1 line-clamp-2 text-[11px]">{{ item.title || item.id }}</span>
+                </button>
               </div>
             </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium text-neutral-800 dark:text-neutral-200 truncate group-hover:text-neutral-950 dark:group-hover:text-neutral-100">{{ item.alttitle || item.title }}</div>
-              <div class="flex items-center gap-2">
-                <div class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ item.released }}</div>
-                <div class="flex flex-wrap gap-1">
-                  <span v-for="lang in item.languages" :key="lang.lang" class="inline-flex items-center gap-1 text-[8px] px-1 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                    <LanguageFlag :lang="lang.lang" class="h-2 w-2" />
-                    {{ t(`settings.lang_names.${lang.lang}`, lang.lang) }}
+          </template>
+          <template #birthday>
+            <div class="panel">
+              <h2 class="flex items-center gap-2"><Icon icon="lucide:cake" class="size-4 text-pink-500" />{{ t('home.birthday') }}</h2>
+              <p v-if="sections.day0?.items.length" class="text-xs text-neutral-500">{{ t('home.birthday_greeting') }}</p>
+              <div v-for="(date, i) in birthdays" :key="i" class="mt-3">
+                <header><b>{{ t(i ? 'home.birthday_tomorrow' : 'home.birthday_today') }} ({{ date.join('/') }})</b>
+                  <button @click="router.push({ path: '/browse/characters', query: { birthday: date.join(',') } })">{{ t('home.view_all') }}</button>
+                </header>
+                <ion-spinner v-if="sections[`day${i}`]?.loading" class="size-5" />
+                <button v-else-if="sections[`day${i}`]?.error" class="failure" @click="retry(`day${i}`)">{{ label('failed') }} · {{ t('common.retry') }}</button>
+                <p v-else-if="!sections[`day${i}`]?.items.length" class="text-xs text-neutral-500">{{ t('home.no_birthday') }}</p>
+                <div v-else class="flex gap-2 overflow-x-auto">
+                  <button v-for="char in birthdayCards(sections[`day${i}`].items)" :key="char.id" class="w-16 shrink-0 text-center" @click="router.push(`/character/${char.id}`)">
+                    <div class="mx-auto size-12 rounded-xl border-2 overflow-hidden grid place-items-center" :class="i ? 'border-blue-300' : 'border-pink-300'">
+                      <ion-img v-if="char.image?.url" :src="char.image.url" :alt="char.name" class="size-full object-cover" />
+                      <Icon v-else :icon="char.masked ? 'lucide:eye-off' : 'lucide:user'" />
+                    </div>
+                    <div class="mt-1 truncate text-[10px]">{{ char.masked ? char.id : (char.original || char.name) }}</div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+          <template v-for="id in [...releases, 'saved']" :key="id" #[id]>
+            <div class="space-y-4">
+              <article v-for="group in groups(id)" :key="group.key" class="panel">
+                <header>
+                  <h2 class="flex min-w-0 items-center gap-2"><Icon :icon="SEARCH_TYPE_MAP[group.type].icon" class="size-4 shrink-0 text-amber-500" /><span class="truncate">{{ group.title }}</span><Icon v-if="group.pinned" icon="lucide:star" class="size-4" /></h2>
+                  <button class="ml-auto p-1" :disabled="sections[group.key]?.loading" :aria-label="label('refresh')" @click="retry(group.key)"><Icon icon="lucide:refresh-cw" class="size-4" /></button>
+                  <button class="shrink-0" @click="router.push(group.path)">{{ t('home.view_all') }}</button>
+                </header>
+                <div v-if="sections[group.key]?.loading" class="animate-pulse h-16 rounded-lg bg-neutral-100 dark:bg-neutral-800"></div>
+                <button v-else-if="sections[group.key]?.error" class="failure" @click="retry(group.key)">{{ label(sections[group.key].error) }} · {{ t('common.retry') }}</button>
+                <p v-else-if="!cards[group.key]?.length" class="text-xs text-neutral-500">{{ t('home.no_results') }}</p>
+                <button v-for="item in cards[group.key]" :key="item.id" class="flex w-full gap-3 items-center rounded-lg p-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800" @click="router.push(`/${routes[group.type]}/${item.id}`)">
+                  <span class="grid h-10 w-8 shrink-0 place-items-center rounded bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                    <Icon v-if="item.action !== 'show'" icon="lucide:eye-off" />
+                    <Icon v-else-if="!item.image" :icon="SEARCH_TYPE_MAP[group.type].icon" />
+                    <Icon v-else-if="images.isError(item.id)" icon="lucide:refresh-cw" @click.stop="images.retry(item.id)" />
+                    <ion-img v-else :key="images.getRetryCount(item.id)" :src="images.resolveSrc(item.id, item.image)" :alt="item.title" class="size-full object-cover" @ionImgWillLoad="images.onWillLoad(item.id)" @ionImgDidLoad="images.onLoad(item.id)" @ionError="images.onError(item.id)" />
                   </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 即将发布 -->
-      <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
-            <Icon icon="lucide:calendar-days" class="h-4 w-4 text-blue-500" />
-            {{ t('home.upcoming_releases') }}
-          </h2>
-          <button @click="router.push('/browse/releases?dateFrom=today&sort=released&reverse=0')" class="text-[10px] text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition">
-            {{ t('home.view_all') }}
-          </button>
-        </div>
-        
-        <div v-if="loadingSections.releases" class="space-y-2">
-          <div v-for="i in 3" :key="i" class="animate-pulse h-12 rounded-lg bg-neutral-50 dark:bg-neutral-800"></div>
-        </div>
-        <div v-else class="space-y-2">
-          <div
-            v-for="item in filteredUpcomingReleases"
-            :key="item.id"
-            @click="handleReleaseClick(item)"
-            class="flex items-center gap-3 p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer group"
-          >
-            <div class="h-10 w-8 rounded bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 border border-neutral-200/50 dark:border-neutral-700/50 relative">
-              <ion-img
-                v-if="hasReleaseCover(item)"
-                :key="`ur-${item.id}-${imageLoader.getRetryCount(`ur-${item.id}`)}`"
-                :src="imageLoader.resolveSrc(`ur-${item.id}`, releaseCoverUrl(item))"
-                :alt="item.title || 'cover'"
-                class="h-full w-full object-cover transition-opacity duration-500"
-                :class="{ 'blur-md': shouldBlurReleaseCover(item), 'opacity-0': !imageLoader.isSuccess(`ur-${item.id}`) }"
-                @ionImgWillLoad="imageLoader.onWillLoad(`ur-${item.id}`)"
-                @ionImgDidLoad="imageLoader.onLoad(`ur-${item.id}`)"
-                @ionError="imageLoader.onError(`ur-${item.id}`)"
-              />
-              <ion-spinner
-                v-if="hasReleaseCover(item) && imageLoader.isLoading(`ur-${item.id}`)"
-                name="crescent"
-                class="absolute inset-0 m-auto z-10 text-neutral-400"
-                style="width: 16px; height: 16px;"
-              />
-              <div
-                v-if="hasReleaseCover(item) && imageLoader.isError(`ur-${item.id}`)"
-                @click.stop="imageLoader.retry(`ur-${item.id}`)"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-              </div>
-              <div v-if="!hasReleaseCover(item) || shouldBlurReleaseCover(item)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 pointer-events-none">
-                <Icon :icon="shouldBlurReleaseCover(item) ? 'lucide:eye-off' : 'lucide:package'" class="h-4 w-4" :class="shouldBlurReleaseCover(item) ? 'text-neutral-400' : 'text-neutral-300 dark:text-neutral-600'" />
-              </div>
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium text-neutral-800 dark:text-neutral-200 truncate group-hover:text-neutral-950 dark:group-hover:text-neutral-100">{{ item.alttitle || item.title }}</div>
-              <div class="flex items-center gap-2">
-                <div class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ item.released }}</div>
-                <div class="flex flex-wrap gap-1">
-                  <span v-for="lang in item.languages" :key="lang.lang" class="inline-flex items-center gap-1 text-[8px] px-1 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                    <LanguageFlag :lang="lang.lang" class="h-2 w-2" />
-                    {{ t(`settings.lang_names.${lang.lang}`, lang.lang) }}
+                  <span class="min-w-0"><span class="block truncate text-xs font-medium">{{ item.title }}</span>
+                    <span class="flex flex-wrap gap-2 items-center text-neutral-500 text-[10px]">{{ item.subtitle }}
+                      <span v-for="lang in item.langs" :key="lang" class="inline-flex gap-1 items-center"><LanguageFlag :lang="lang" class="size-2" />{{ t(`settings.lang_names.${lang}`, lang) }}</span>
+                    </span>
                   </span>
-                </div>
-              </div>
+                </button>
+              </article>
             </div>
-          </div>
-        </div>
+          </template>
+        </HomeFeed>
       </div>
-    </div>
-
-
-    <!-- 已保存的搜索结果预览 -->
-    <template v-for="search in displayedSavedSearches" :key="search.id">
-      <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-2">
-            <Icon :icon="SEARCH_TYPE_MAP[search.type]?.icon || 'lucide:search'" class="h-4 w-4 text-amber-500" />
-            {{ search.nameKey ? t(search.nameKey) : search.name }}
-            <span class="text-[8px] px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 font-normal">
-              {{ SEARCH_TYPE_MAP[search.type]?.labelKey ? t(SEARCH_TYPE_MAP[search.type].labelKey) : search.type }}
-            </span>
-          </h2>
-          <div class="flex items-center gap-1">
-            <!-- 内置的「最新汉化」卡片只保留「查看更多」：刷新/更多菜单（删除）对它没意义 -->
-            <button
-              v-if="search.id === DEFAULT_LATEST_CHINESE_ID"
-              @click.stop="navigateToSavedSearch(search)"
-              class="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
-            >
-              {{ t('home.view_more') }}
-              <Icon icon="lucide:chevron-right" class="h-3 w-3" />
-            </button>
-            <template v-else>
-              <button
-                @click.stop="refreshSingleSearch(search)"
-                class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
-                :class="{ 'animate-spin': savedSearchLoading[search.id] }"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5" />
-              </button>
-              <button
-                @click.stop="openMoreActions(search)"
-                class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
-              >
-                <Icon icon="lucide:ellipsis" class="h-3.5 w-3.5" />
-              </button>
-            </template>
-          </div>
-        </div>
-
-        <!-- 加载骨架 -->
-        <div v-if="savedSearchLoading[search.id]" class="space-y-2">
-          <div v-for="i in 3" :key="i" class="animate-pulse h-12 rounded-lg bg-neutral-50 dark:bg-neutral-800"></div>
-        </div>
-
-        <!-- 无结果 -->
-        <div v-else-if="!savedSearchResults[search.id]?.length" class="text-xs text-neutral-400 dark:text-neutral-500 py-2">
-          {{ t('home.no_results') }}
-        </div>
-
-        <!-- 结果列表 -->
-        <div v-else class="space-y-2">
-          <div
-            v-for="item in savedSearchResults[search.id]"
-            :key="item.id"
-            @click="handleSavedSearchItemClick(search, item)"
-            class="flex items-center gap-3 p-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer group"
-          >
-            <div class="h-10 w-8 rounded bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 border border-neutral-200/50 dark:border-neutral-700/50 relative">
-              <ion-img
-                v-if="getResultDisplay(search, item).image"
-                :key="`sv-${search.id}-${item.id}-${imageLoader.getRetryCount(`sv-${search.id}-${item.id}`)}`"
-                :src="imageLoader.resolveSrc(`sv-${search.id}-${item.id}`, getResultDisplay(search, item).image)"
-                :alt="getResultDisplay(search, item).title || 'cover'"
-                class="h-full w-full object-cover transition-opacity duration-500"
-                :class="{ 'blur-md': getResultDisplay(search, item).blur, 'opacity-0': !imageLoader.isSuccess(`sv-${search.id}-${item.id}`) }"
-                @ionImgWillLoad="imageLoader.onWillLoad(`sv-${search.id}-${item.id}`)"
-                @ionImgDidLoad="imageLoader.onLoad(`sv-${search.id}-${item.id}`)"
-                @ionError="imageLoader.onError(`sv-${search.id}-${item.id}`)"
-              />
-              <ion-spinner
-                v-if="getResultDisplay(search, item).image && imageLoader.isLoading(`sv-${search.id}-${item.id}`)"
-                name="crescent"
-                class="absolute inset-0 m-auto z-10 text-neutral-400"
-                style="width: 16px; height: 16px;"
-              />
-              <div
-                v-if="getResultDisplay(search, item).image && imageLoader.isError(`sv-${search.id}-${item.id}`)"
-                @click.stop="imageLoader.retry(`sv-${search.id}-${item.id}`)"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-              </div>
-              <div
-                v-if="!getResultDisplay(search, item).image || getResultDisplay(search, item).blur"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 pointer-events-none"
-              >
-                <Icon
-                  :icon="getResultDisplay(search, item).blur ? 'lucide:eye-off' : getResultDisplay(search, item).placeholderIcon"
-                  class="h-4 w-4"
-                  :class="getResultDisplay(search, item).blur ? 'text-neutral-400' : 'text-neutral-300 dark:text-neutral-600'"
-                />
-              </div>
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium text-neutral-800 dark:text-neutral-200 truncate group-hover:text-neutral-950 dark:group-hover:text-neutral-100">
-                {{ getResultDisplay(search, item).title }}
-              </div>
-              <div class="flex items-center gap-2">
-                <div v-if="getResultDisplay(search, item).subtitle" class="text-[10px] text-neutral-400 dark:text-neutral-500">
-                  {{ getResultDisplay(search, item).subtitle }}
-                </div>
-                <div class="flex flex-wrap gap-1">
-                  <span
-                    v-for="badge in getResultDisplay(search, item).badges"
-                    :key="badge"
-                    class="inline-flex items-center gap-1 text-[8px] px-1 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 whitespace-nowrap"
-                  >
-                    <LanguageFlag :lang="badge" class="h-2 w-2" />
-                    {{ t(`settings.lang_names.${badge}`, badge) }}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </template>
-  </div>
-
-  <!-- Notion 风格 Bottom Sheet -->
-  <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="showBottomSheet"
-        class="fixed inset-0 z-50 bg-black/40"
-        @click="closeBottomSheet"
-      ></div>
-    </Transition>
-    <Transition name="slide-up">
-      <div
-        v-if="showBottomSheet"
-        class="fixed bottom-0 inset-x-0 z-50 rounded-t-2xl bg-white dark:bg-neutral-900 p-4 pb-[max(1rem,var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] shadow-xl"
-      >
-        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-neutral-300 dark:bg-neutral-600" aria-hidden="true"></div>
-        <div class="grid gap-2">
-          <button
-            class="flex items-center gap-3 rounded-xl p-3 text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700"
-            type="button"
-            @click="handleBottomSheetAction('viewAll')"
-          >
-            <Icon icon="lucide:external-link" class="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
-            {{ t('home.view_all') }}
-          </button>
-          <button
-            class="flex items-center gap-3 rounded-xl p-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 active:bg-red-100 dark:active:bg-red-900/50"
-            type="button"
-            @click="handleBottomSheetAction('delete')"
-          >
-            <Icon icon="lucide:trash-2" class="h-5 w-5" />
-            {{ t('home.delete') }}
-          </button>
-        </div>
-        <button
-          class="mt-4 w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 py-3 text-sm font-medium text-neutral-700 dark:text-neutral-300 active:bg-neutral-100 dark:active:bg-neutral-700"
-          type="button"
-          @click="closeBottomSheet"
-        >
-          {{ t('common.cancel') }}
-        </button>
-      </div>
-    </Transition>
-  </Teleport>
-
-  <!-- Notion 风格删除确认弹窗 -->
-  <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="showDeleteConfirm"
-        class="fixed inset-0 z-[60] bg-black/40"
-        @click="closeDeleteConfirm"
-      ></div>
-    </Transition>
-    <Transition name="scale">
-      <div
-        v-if="showDeleteConfirm"
-        class="fixed inset-0 z-[60] flex items-center justify-center p-6"
-      >
-        <div
-          class="w-full max-w-sm rounded-2xl bg-white dark:bg-neutral-900 p-6 shadow-xl"
-          @click.stop
-        >
-          <h3 class="text-base font-semibold text-neutral-900 dark:text-neutral-100">
-            {{ t('home.delete_confirm_title') }}
-          </h3>
-          <p class="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-            {{ t('home.delete_confirm_message', { name: deleteConfirmSearch?.name }) }}
-          </p>
-          <div class="mt-6 flex gap-3">
-            <button
-              class="flex-1 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 py-2.5 text-sm font-medium text-neutral-700 dark:text-neutral-300 active:bg-neutral-100 dark:active:bg-neutral-700"
-              type="button"
-              @click="closeDeleteConfirm"
-            >
-              {{ t('common.cancel') }}
-            </button>
-            <button
-              class="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-medium text-white active:bg-red-600"
-              type="button"
-              @click="confirmDelete"
-            >
-              {{ t('home.delete') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
-
-  <!-- 更新提醒弹窗 -->
-  <UpdateDialog
-    :show="showUpdateModal"
-    :version="latestVersion"
-    :release-date="latestReleaseDate"
-    :release-body="latestReleaseBody"
-    :download-url="latestDownloadUrl"
-    @confirm="handleUpdateConfirm"
-    @cancel="handleUpdateCancel"
-  />
-
-  </ion-content>
+      <UpdateDialog :show="showUpdate" :version="latestVersion" :release-date="latestReleaseDate" :release-body="latestReleaseBody" :download-url="latestDownloadUrl" @confirm="closeUpdate" @cancel="options => { closeUpdate(options); showToast(t('update.manual_check_tip'), 'info', 3000) }" />
+    </ion-content>
   </ion-page>
 </template>
 
 <style scoped>
-/* Bottom Sheet 过渡动画 */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
-.slide-up-enter-active,
-.slide-up-leave-active {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-}
-.slide-up-enter-from,
-.slide-up-leave-to {
-  transform: translateY(100%);
-}
-
-/* 弹窗缩放过渡动画 */
-.scale-enter-active,
-.scale-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-.scale-enter-from,
-.scale-leave-to {
-  opacity: 0;
-  transform: scale(0.95);
-}
+.panel { padding: 1rem; border-radius: .85rem; border: 1px solid #8884; background: var(--ion-card-background, var(--ion-background-color, white)); }
+header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .65rem; font-size: .75rem; }
+h2 { font-size: .875rem; font-weight: 600; margin: 0; }
+.failure { font-size: .75rem; color: #dc5858; padding-block: .5rem; }
 </style>

@@ -26,6 +26,12 @@ const TraitDetail = () => import('@/pages/TraitDetail.vue')
 const ReleaseDetail = () => import('@/pages/ReleaseDetail.vue')
 
 const routes = [
+  { path: '/discover', name: 'Discover', component: () => import('@/pages/Discover.vue'), meta: { showTabBar: false } },
+  { path: '/calendar', name: 'Calendar', component: () => import('@/pages/Calendar.vue'), meta: { showTabBar: false } },
+  { path: '/following', name: 'Following', component: () => import('@/pages/Following.vue'), meta: { showTabBar: false } },
+  { path: '/records', name: 'Records', component: () => import('@/pages/Records.vue'), meta: { showTabBar: false } },
+  { path: '/offline', name: 'Offline', component: () => import('@/pages/Offline.vue'), meta: { showTabBar: false } },
+  { path: '/backup', name: 'Backup', component: () => import('@/pages/Backup.vue'), meta: { showTabBar: false } },
   {
     path: '/',
     name: 'Home',

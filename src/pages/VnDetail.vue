@@ -5,7 +5,15 @@ import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { getVnDetail, getVnReleases, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, deleteVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
+import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, deleteVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
+import ReleaseCompare from '@/components/ReleaseCompare.vue'
+import SeriesGraph from '@/components/SeriesGraph.vue'
+import OfflineButton from '@/components/OfflineButton.vue'
+import FollowButton from '@/components/FollowButton.vue'
+import PlayLog from '@/components/PlayLog.vue'
+import { useLocalCollection } from '@/composables/useLocalCollection'
+import { useVnReleases, chineseLanguages as ZH_LANGS } from '@/composables/useVnReleases'
+import { useDetailText } from '@/i18n/vnDetailExtras'
 import VnList from '@/components/VnList.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import LengthVoteModal from '@/components/LengthVoteModal.vue'
@@ -43,11 +51,17 @@ const { t, locale } = useI18n()
 const { translateTagName, translateTraitName } = useTranslation()
 
 const vn = ref(null)
-const releases = ref([])
+const detailText = useDetailText()
+const { localItems } = useLocalCollection()
+const {
+  all: allReleasePages, current: releasePage, releases, visible: visibleReleases,
+  selected: compared, chineseOnly, reset: loadReleases, loadMore: loadMoreReleases,
+  toggleChinese, toggleCompare
+} = useVnReleases(getReleaseList)
+const comparedIds = computed(() => new Set(compared.value.map(r => r.id)))
 const characters = ref([])
 const quotes = ref([])
 const loading = ref(true)
-const releasesLoading = ref(true)
 const charactersLoading = ref(true)
 const quotesLoading = ref(true)
 const error = ref(null)
@@ -70,7 +84,12 @@ function handleToggleVnFavorite() {
     image: vn.value.image?.thumbnail || vn.value.image?.url || '',
     extra: {
       rating: vn.value.rating,
-      released: vn.value.released
+      released: vn.value.released,
+      vn: {
+        id: vn.value.id, titles: vn.value.titles, image: vn.value.image, released: vn.value.released,
+        olang: vn.value.olang, rating: vn.value.rating, votecount: vn.value.votecount,
+        title: vn.value.title, alttitle: vn.value.alttitle
+      }
     }
   })
   showGlobalToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
@@ -114,6 +133,7 @@ const isDescriptionExpanded = ref(false)
 const descriptionSectionOpen = ref(false)
 // 控制相关作品整块折叠 —— 默认折叠
 const relationsSectionOpen = ref(false)
+const showSeries = ref(false)
 
 // 控制笔记展开/收起
 const notesExpanded = ref(false)
@@ -426,6 +446,7 @@ const handleMultipleLabelsChange = async (selectedLabelIds) => {
       updated = response?._status === 204
     }
 
+    if (updated) notifyCollection(requestTargetId)
     // 重新加载状态和标签计数
     await Promise.all([
       loadCollectionStatus(vn.value.id),
@@ -666,6 +687,7 @@ const saveEditForm = async () => {
     }
 
     if (patchResponse?._status === 204 || patchResponse === null) {
+      if (patchResponse) notifyCollection(vn.value.id)
       editFeedback.value = {
         type: 'success',
         message: t('vn.status.save_success')
@@ -944,11 +966,23 @@ const handlePopState = () => {
   }
 }
 
+function notifyCollection(id) {
+  window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id, source: 'vn-detail' } }))
+}
+function collectionChanged({ detail }) {
+  invalidateSimilar()
+  if (detail?.source !== 'vn-detail' && vn.value?.id && detail?.id === vn.value.id) {
+    loadCollectionStatus(vn.value.id)
+    loadUserLabels()
+  }
+}
 onMounted(() => {
+  window.addEventListener('vndb:ulist-changed', collectionChanged)
   window.addEventListener('popstate', handlePopState)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('vndb:ulist-changed', collectionChanged)
   window.removeEventListener('popstate', handlePopState)
   window.removeEventListener('keydown', handleKeyDown)
 })
@@ -1357,12 +1391,16 @@ const translateTraitGroup = (groupName) => {
   return t(`metadata.trait_group.${key}`) || groupName
 }
 
-// 加载主要详情及其他关联选项卡内容
+// 详情可能复用同一组件，迟到的响应不能覆盖新作品。
+let detailSequence = 0
 const loadVnDetail = async (id) => {
+  const seq = ++detailSequence
   loading.value = true
   error.value = null
+  invalidateSimilar()
   try {
     const data = await getVnDetail(id)
+    if (seq !== detailSequence) return
     if (data && data.results && data.results.length > 0) {
       vn.value = data.results[0]
       // 记录到「最近浏览」（标题/封面用当前语言偏好解析后的结果）
@@ -1371,6 +1409,7 @@ const loadVnDetail = async (id) => {
         type: 'vn',
         title: getTitle(vn.value),
         subtitle: getAltTitle(vn.value),
+        sexual: vn.value.image?.sexual,
         image: vn.value.image?.url || vn.value.image?.thumbnail || ''
       })
       // 默认激活版本发行
@@ -1388,7 +1427,10 @@ const loadVnDetail = async (id) => {
       statsLoadedFor.value = ''
       
       // 并发异步加载其余所有子选项卡数据，加快响应时间
-      loadReleases(id)
+      expandedReleaseGroups.value = new Set()
+      relationsSectionOpen.value = false
+      showSeries.value = false
+      loadReleases(vn.value.id)
       loadCharacters(id)
       loadQuotes(id)
       loadCollectionStatus(id)
@@ -1398,10 +1440,11 @@ const loadVnDetail = async (id) => {
       error.value = t('vn.not_found')
     }
   } catch (err) {
+    if (seq !== detailSequence) return
     console.error('获取VN详情失败:', err)
     error.value = translateError(err, t, 'vn.not_found')
   } finally {
-    loading.value = false
+    if (seq === detailSequence) loading.value = false
   }
 }
 
@@ -1411,20 +1454,7 @@ const retryLoad = () => {
   if (id) loadVnDetail(id)
 }
 
-// 加载 Releases 发行列表
-const loadReleases = async (id) => {
-  releasesLoading.value = true
-  try {
-    const data = await getVnReleases(id)
-    if (data && data.results) {
-      releases.value = data.results
-    }
-  } catch (err) {
-    console.error('获取Releases失败:', err)
-  } finally {
-    releasesLoading.value = false
-  }
-}
+const activeReleasePage = computed(() => activeTab.value === 'covers' ? allReleasePages.value : releasePage.value)
 
 // —— 版本按语言分组（同语言放一类，可折叠）——
 // 一个版本可能带多种语言：
@@ -1432,7 +1462,6 @@ const loadReleases = async (id) => {
 //    因为中文用户最可能在意的就是中文版；
 //  - 否则取「主语言」(main)，再否则取第一个；
 // 保证每个版本只出现在一组里，不会重复。
-const ZH_LANGS = ['zh-Hans', 'zh-Hant', 'zh']
 const releaseLangOf = (rel) => {
   const langs = Array.isArray(rel?.languages) ? rel.languages : []
   const list = langs.map((l) => (typeof l === 'string' ? l : l.lang)).filter(Boolean)
@@ -1453,7 +1482,7 @@ const releaseGroupRank = (lang) => {
 
 const releaseGroups = computed(() => {
   const map = new Map()
-  for (const rel of releases.value || []) {
+  for (const rel of visibleReleases.value) {
     const lang = releaseLangOf(rel)
     if (!map.has(lang)) map.set(lang, [])
     map.get(lang).push(rel)
@@ -1658,29 +1687,40 @@ watch(activeTab, (tab) => {
 const reloadStats = () => loadStats(vn.value?.id, true)
 
 // ── 相似作品 ───────────────────────────────────────────────────────────
-// VNDB 无「相似」端点，用共同标签做近似：取当前作品评分最高的 3 个非剧透标签，
-// 取交集（and），排除自身，评分 >= 70，按评分倒序。
 const similarVns = ref([])
 const similarLoading = ref(false)
 const similarError = ref('')
 const similarLoadedFor = ref('')
+let similarSequence = 0
+
+function invalidateSimilar() {
+  similarSequence++
+  similarLoadedFor.value = ''
+  similarVns.value = []
+  similarLoading.value = false
+  if (activeTab.value === 'similar' && !loading.value) loadSimilar()
+}
+watch([spoilerLevel, localItems], invalidateSimilar)
 
 async function loadSimilar(force = false) {
   const id = vn.value?.id
-  if (!id) return
-  if (!force && similarLoadedFor.value === id) return
+  if (!id || (!force && (similarLoadedFor.value === id || similarLoading.value))) return
+  const seq = ++similarSequence
   similarLoading.value = true
   similarError.value = ''
   try {
-    const res = await getSimilarVns(vn.value?.tags || [], id, { results: 12 })
+    const res = await getSimilarVns(vn.value.tags || [], id, {
+      results: 20, source: vn.value, spoilerLevel: spoilerLevel.value, localItems: localItems.value
+    })
+    if (seq !== similarSequence) return
     similarVns.value = res?.results || []
     similarLoadedFor.value = id
   } catch (err) {
-    console.error('获取相似作品失败:', err)
+    if (seq !== similarSequence) return
     similarError.value = translateError(err, t, 'common.error')
     similarVns.value = []
   } finally {
-    similarLoading.value = false
+    if (seq === similarSequence) similarLoading.value = false
   }
 }
 
@@ -2262,6 +2302,12 @@ watch(
         </div>
       </div>
 
+      <div class="flex flex-wrap items-center gap-2">
+        <FollowButton v-if="vn?.id" type="vn" :item="vn" />
+        <OfflineButton :vn="vn" />
+      </div>
+      <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
+
       <!-- 2. 简介 (固定在选项卡上方) -->
       <div class="space-y-1.5" v-if="vn.description">
         <div class="flex items-center justify-between gap-3">
@@ -2350,8 +2396,11 @@ watch(
               class="ml-0.5 shrink-0 rounded-full bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400"
             >{{ filteredRelations.length }}</span>
           </button>
+          <button type="button" class="mx-2 rounded-md border border-neutral-200 dark:border-neutral-700 px-2 py-1.5 text-xs" :aria-pressed="showSeries && relationsSectionOpen" @click="showSeries = !showSeries || !relationsSectionOpen; relationsSectionOpen = true">
+            {{ detailText(showSeries && relationsSectionOpen ? 'list' : 'graph') }}
+          </button>
           <!-- 同人作开关 -->
-          <label class="flex shrink-0 items-center gap-1.5 cursor-pointer select-none">
+          <label v-if="!showSeries || !relationsSectionOpen" class="flex shrink-0 items-center gap-1.5 cursor-pointer select-none">
             <span class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.show_doujin', '同人作') }}</span>
             <button
               @click="showDoujin = !showDoujin"
@@ -2368,7 +2417,8 @@ watch(
           </label>
         </div>
         <div v-show="relationsSectionOpen">
-          <VnList
+          <SeriesGraph v-if="showSeries" :key="vn.id" :vn="vn" :title-of="getTitle" />
+          <VnList v-else
             :items="filteredRelations"
             :show-sort="false"
             :compact="true"
@@ -2415,12 +2465,18 @@ watch(
       <div class="space-y-4 pt-1">
         <!-- 1. 版本发行 Tab -->
         <div v-if="activeTab === 'releases'" class="space-y-3">
-          <div v-if="releasesLoading" class="flex flex-col items-center justify-center py-10 gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+            <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-3 py-2"
+              :class="chineseOnly ? 'bg-teal-700 text-white border-teal-700' : 'border-neutral-200 dark:border-neutral-700'">{{ detailText('chinese') }}</button>
+            <span aria-live="polite">{{ detailText('loaded', { count: visibleReleases.length }) }}</span>
+          </div>
+          <ReleaseCompare v-if="visibleReleases.length || compared.length" :selected="compared" @remove="toggleCompare" @clear="compared = []" />
+          <div v-if="releasePage.loading && !visibleReleases.length" class="flex flex-col items-center justify-center py-10 gap-2">
             <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
             <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
           </div>
-          <div v-else-if="releases.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.releases.empty') }}
+          <div v-else-if="!visibleReleases.length" class="text-center text-xs text-neutral-400 dark:text-neutral-500">
+            <span v-if="!releasePage.error">{{ t('vn.releases.empty') }}</span>
           </div>
           <div v-else class="space-y-3">
             <!-- 分组工具行：说明 + 全部展开/收起 -->
@@ -2497,6 +2553,10 @@ watch(
                 <div v-if="rel.minage !== null" class="flex items-center gap-1">{{ t('vn.releases.age') }}: <AgeRating :minage="rel.minage" :uncensored="rel.uncensored" class="font-semibold" /></div>
               </div>
               
+              <label class="inline-flex items-center gap-1.5 py-1.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer" @click.stop>
+                <input type="checkbox" :checked="comparedIds.has(rel.id)" :disabled="compared.length >= 3 && !comparedIds.has(rel.id)" @change="toggleCompare(rel)" />
+                {{ detailText('compare') }} · {{ rel.id }}
+              </label>
               <!-- 外部链接（VNDB 提供，走「版本外链」独立设置） -->
               <div v-if="rel.extlinks?.length" class="flex flex-wrap items-center gap-1.5 pt-1" @click.stop>
                 <span class="text-[11px] text-neutral-500 dark:text-neutral-400 shrink-0">{{ t('release.extlinks') }}</span>
@@ -2521,7 +2581,7 @@ watch(
 
         <!-- 2. 封面画册 Tab (从各种 Release 汇总正面、背面、数字大图) -->
         <div v-else-if="activeTab === 'covers'" class="space-y-3">
-          <div v-if="releasesLoading" class="flex flex-col items-center justify-center py-10 gap-2">
+          <div v-if="allReleasePages.loading && !releases.length" class="flex flex-col items-center justify-center py-10 gap-2">
             <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
             <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
           </div>
@@ -3131,18 +3191,25 @@ watch(
 
           <template v-else>
             <p class="text-[11px] leading-relaxed text-neutral-400 dark:text-neutral-500">
-              {{ t('vn.similar_hint') }}
+              {{ detailText('similar', { count: similarVns.length }) }}
             </p>
             <VnList
               :items="similarVns"
               :show-sort="false"
               :compact="true"
-              :max-items="12"
+              :max-items="20"
               default-layout="list"
               title-mode="ja-romaji"
               show-status
               storage-key="vndb_vn_similar_layout"
-            />
+            >
+              <template #reason="{ item }">
+                <div class="text-[10px] leading-relaxed text-teal-700 dark:text-teal-300">
+                  <p v-if="item.sharedTags?.length">{{ detailText('tags') }} · {{ item.sharedTags.slice(0, 3).map(tag => translateTagName(tag.name)).join(' / ') }}</p>
+                  <p v-if="item.sharedCreators?.length">{{ detailText('creators') }} · {{ item.sharedCreators.slice(0, 2).map(person => person.name || person.original || person).join(' / ') }}</p>
+                </div>
+              </template>
+            </VnList>
           </template>
         </div>
 
@@ -3242,7 +3309,13 @@ watch(
           </template>
         </div>
 
-        <!-- 9. 外链跳转 Tab 已移除：资源站/资料站与跨站搜索重复，统一到页面顶部「跨站搜索」区块 -->
+        <div v-if="['releases', 'covers'].includes(activeTab) && activeReleasePage.more" class="text-center space-y-2 text-xs">
+          <p v-if="activeReleasePage.error" role="alert" class="text-rose-600 dark:text-rose-400">{{ detailText('failed') }}</p>
+          <button v-if="!activeReleasePage.loading || activeReleasePage.rows.length" type="button" :disabled="activeReleasePage.loading"
+            @click="loadMoreReleases(activeTab === 'covers')" class="rounded-lg border border-neutral-200 dark:border-neutral-700 px-4 py-2 disabled:opacity-60">
+            {{ activeReleasePage.loading ? t('release.loading') : activeReleasePage.error ? t('common.retry') : detailText('more') }}
+          </button>
+        </div>
 
       </div>
     </div>

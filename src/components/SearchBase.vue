@@ -4,7 +4,10 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import SaveSearchDialog from './SaveSearchDialog.vue'
-import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
+import { useSavedSearches } from '@/composables/useSavedSearches'
+import { useRoute, useRouter } from 'vue-router'
+import { dashboardMessages } from '@/i18n/homeDashboard'
+import { useToast } from '@/composables/useToast'
 
 const props = defineProps({
   type: {
@@ -46,7 +49,21 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'search', 'clear', 'refresh'])
 
 const { t } = useI18n()
-const { getByType, add, isNameExists } = useSavedSearches()
+const { getByType, add, getById, update } = useSavedSearches()
+const route = useRoute()
+const router = useRouter()
+const { showToast } = useToast()
+const { t: label } = useI18n({ useScope: 'local', messages: dashboardMessages })
+const editing = computed(() => {
+  if (route.query.edit !== '1' || !route.query.savedId) return null
+  const saved = getById(route.query.savedId)
+  return saved?.type === props.type ? saved : null
+})
+function updateSavedFilters() {
+  if (!editing.value || !update(editing.value.id, { filters: props.filters })) return
+  showToast(label('updated'))
+  router.back()
+}
 
 const localQuery = ref(props.modelValue)
 
@@ -108,6 +125,10 @@ defineExpose({
   <div class="space-y-6">
     <AppHeader v-if="showHeader" mode="back" :title="title" />
 
+    <div v-if="editing" class="flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm dark:bg-blue-950">
+      <span class="min-w-0 flex-1 truncate">{{ editing.nameKey ? t(editing.nameKey) : editing.name }}</span>
+      <button type="button" class="rounded-lg bg-blue-600 px-3 py-2 text-xs text-white" @click="updateSavedFilters">{{ label('updateFilters') }}</button>
+    </div>
     <!-- Search Input -->
     <div class="relative">
       <Icon

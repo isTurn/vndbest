@@ -4,7 +4,7 @@
  */
 
 import { ref, computed } from 'vue'
-import { SEARCH_TYPE_ICONS } from '@/icons/icon-names'
+import { SEARCH_TYPE_ICONS } from '../icons/icon-names.js'
 
 const STORAGE_KEY = 'vndb_saved_searches'
 
@@ -63,7 +63,7 @@ function createDefaultSavedSearches() {
 function loadFromStorage() {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY))
-    if (Array.isArray(data)) return data
+    if (Array.isArray(data)) return data.filter(item => item?.id && Object.hasOwn(SEARCH_TYPE_MAP, item.type))
   } catch {}
   return null
 }
@@ -85,7 +85,13 @@ function generateId() {
 }
 
 // 响应式状态（全局单例）
-const savedSearches = ref(loadFromStorage() || createDefaultSavedSearches())
+const savedSearches = ref(loadFromStorage() || [])
+if (!readLatestChineseEnabled()) savedSearches.value = savedSearches.value.filter(item => item.id !== DEFAULT_LATEST_CHINESE_ID)
+
+// Search forms can mutate nested tags and ranges. Only explicit saves change the stored snapshot.
+function snapshot(value) {
+  return JSON.parse(JSON.stringify(value || {}))
+}
 
 /**
  * 读取「最新汉化」卡片开关（默认开）
@@ -139,7 +145,24 @@ export function useSavedSearches() {
   /**
    * 获取所有已保存的搜索
    */
-  const list = computed(() => savedSearches.value)
+  const list = computed(() => [...savedSearches.value].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)))
+
+  function togglePinned(id) {
+    const index = savedSearches.value.findIndex(item => item.id === id)
+    if (index < 0) return
+    const [item] = savedSearches.value.splice(index, 1)
+    item.pinned = !item.pinned
+    if (item.pinned) savedSearches.value.unshift(item)
+    else savedSearches.value.push(item)
+    saveToStorage(savedSearches.value)
+  }
+
+  function toggleHome(id) {
+    const item = savedSearches.value.find(entry => entry.id === id)
+    if (!item) return
+    item.showOnHome = item.showOnHome === false
+    saveToStorage(savedSearches.value)
+  }
 
   /**
    * 获取指定类型的搜索列表
@@ -154,7 +177,8 @@ export function useSavedSearches() {
    * @param {string} id
    */
   function getById(id) {
-    return savedSearches.value.find(item => item.id === id) || null
+    const item = savedSearches.value.find(item => item.id === id)
+    return item ? snapshot(item) : null
   }
 
   /**
@@ -167,7 +191,7 @@ export function useSavedSearches() {
       id: generateId(),
       name: item.name.slice(0, 8), // 最多8个字
       type: item.type,
-      filters: { ...item.filters },
+      filters: snapshot(item.filters),
       createdAt: new Date().toISOString()
     }
     savedSearches.value.push(newItem)
@@ -185,8 +209,13 @@ export function useSavedSearches() {
     const index = savedSearches.value.findIndex(item => item.id === id)
     if (index === -1) return null
     const item = savedSearches.value[index]
-    if (updates.name !== undefined) item.name = updates.name.slice(0, 8)
-    if (updates.filters !== undefined) item.filters = { ...updates.filters }
+    if (updates.name !== undefined) {
+      const name = updates.name.trim().slice(0, 8)
+      if (!name || isNameExists(name, id)) return null
+      item.name = name
+      delete item.nameKey
+    }
+    if (updates.filters !== undefined) item.filters = snapshot(updates.filters)
     saveToStorage(savedSearches.value)
     return item
   }
@@ -242,6 +271,8 @@ export function useSavedSearches() {
     getById,
     add,
     update,
+    togglePinned,
+    toggleHome,
     remove,
     isNameExists,
     resetToDefaults

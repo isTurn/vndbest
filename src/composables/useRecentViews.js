@@ -103,6 +103,7 @@ export function useRecentViews() {
       title: item.title || '',
       subtitle: item.subtitle || '',
       image: item.image || '',
+      sexual: item.sexual,
       viewedAt: Date.now()
     }
     const next = [entry, ...recent.value.filter((it) => !(it.id === entry.id && it.type === entry.type))]

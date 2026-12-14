@@ -1,0 +1,114 @@
+<script setup>
+import { computed, ref } from 'vue'
+import { IonPage, IonContent, onIonViewWillEnter } from '@ionic/vue'
+import { Icon } from '@iconify/vue'
+import AppHeader from '@/components/AppHeader.vue'
+import { capture, inspectBackup, restore, BACKUP_KEYS, TEXT_KEYS } from '@/utils/backup'
+import { archive, snapshot } from '@/utils/localArchive'
+import { saveFile } from '@/utils/saveFile'
+import { useWords } from '@/composables/useWords'
+import { useToast } from '@/composables/useToast'
+const w = useWords(), { showToast } = useToast()
+const preview = ref(null), snapshots = ref([]), busy = ref(false), auto = ref(localStorage.getItem('vndbest_auto_backup') === '1')
+
+const knownNames = {
+  vndb_local_favorites:'本地收藏', vndb_local_folders:'自定义收藏夹', vndb_recent_views:'最近浏览',
+  vndb_search_history:'搜索历史', vndb_saved_searches:'已保存搜索', vndb_length_votes:'游玩时长投票',
+  vndb_custom_bg:'自定义背景', vndb_theme:'主题', vndb_lang:'语言', vndb_title_lang_priority:'标题语言偏好',
+  vndb_privacy_card_list:'封面隐私', vndb_privacy_detail:'详情隐私', vndb_privacy_screenshots:'截图隐私',
+  vndb_home_layout:'首页布局', vndb_play_log:'游玩路线与时长', vndb_discover_preferences:'推荐偏好', vndbest_following_v1:'关注动态', vndbest_calendar_reminders:'日历提醒'
+}
+const file = ref(null)
+function changeAuto(event) {
+  auto.value = event.target.checked
+  localStorage.setItem('vndbest_auto_backup', auto.value ? '1' : '0')
+}
+async function exportData() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const data = capture()
+    const json = JSON.stringify(data)
+    inspectBackup(json)
+    await saveFile(`vndbest-backup-${new Date().toISOString().slice(0,10)}.json`, json, 'application/json')
+    await snapshot(data, 'manual-export')
+    await refresh()
+    showToast(w('备份文件已生成','Backup file created','バックアップを作成しました'))
+  } catch (error) {
+    if (error.code !== 'CANCELLED') showToast(error.message === 'Backup exceeds 5 MB'
+      ? w('备份超过 5 MB，请先精简本机数据','Backup exceeds 5 MB. Reduce local data first.','バックアップが 5 MB を超えています。端末のデータを減らしてください。')
+      : w('导出失败','Export failed','エクスポートに失敗'), 'error')
+  }
+  finally { busy.value = false }
+}
+async function onFile(event) {
+  const item = event.target.files?.[0]
+  event.target.value = ''
+  if (!item) return
+  busy.value = true
+  try {
+    if (item.size > 5 * 1024 * 1024) throw new Error('Backup exceeds 5 MB')
+    file.value = await item.text()
+    preview.value = inspectBackup(file.value)
+    showToast(w('已验证备份格式，请选择恢复方式','Backup validated; choose restore mode','バックアップを確認しました'))
+  } catch (error) { preview.value = null; file.value = null; showToast(error.message || w('备份文件无效','Invalid backup','無効なバックアップ'), 'error') }
+  finally { busy.value = false }
+}
+async function apply(mode, backup = file.value) {
+  if (!backup || busy.value) return
+  const label = mode === 'merge' ? w('合并数据','Merge data','統合') : w('覆盖应用数据','Replace app data','アプリデータを置換')
+  if (!confirm(`${label}？\n\n${w('恢复后页面将重新载入。','The app will reload after restore.','復元後アプリを再読み込みします。')}`)) return
+  busy.value = true
+  try {
+    await restore(backup, mode)
+    preview.value = null; file.value = null
+    showToast(w('恢复成功，即将刷新','Restore complete','復元しました'))
+    setTimeout(() => location.reload(), 350)
+  } catch (error) { showToast(error.message || w('恢复失败，原数据已保留','Restore failed; previous data retained','復元失敗。元データを保持'), 'error') }
+  finally { busy.value = false }
+}
+async function refresh() {
+  try { snapshots.value = (await archive('snapshots','getAll')).sort((a,b)=>b.id-a.id).slice(0,10) }
+  catch { snapshots.value = [] }
+}
+function snapshotBackup(row) {
+  if (row.data?.format === 'vndbest-backup') return row.data
+  const values = {}
+  for (const [key, raw] of Object.entries(row.data || {})) if (BACKUP_KEYS.includes(key)) { try { values[key] = TEXT_KEYS.has(key) ? String(raw) : JSON.parse(raw) } catch {} }
+  return { format:'vndbest-backup', version:1, createdAt:new Date(row.id).toISOString(), values }
+}
+const categories = computed(() => preview.value?.rows.map(row => ({...row,name:knownNames[row.key] || row.key})) || [])
+onIonViewWillEnter(refresh)
+</script>
+<template>
+  <ion-page>
+    <AppHeader mode="back" :title="w('数据备份与恢复','Backup and restore','バックアップと復元')"/>
+    <ion-content>
+      <main class="max-w-xl mx-auto p-4 pb-24 text-neutral-800 dark:text-neutral-200">
+        <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
+          <h2 class="font-semibold">{{ w('备份本机资料','Back up this device','データをバックアップ') }}</h2>
+          <p class="text-xs text-neutral-500 my-2">{{ w('包含收藏、搜索、主题、筛选、关注和游玩记录。不导出 Token、登录凭据或网络缓存。','Includes favorites, searches, preferences, follows, and play logs. Tokens, credentials, and network caches are excluded.','お気に入り、検索、設定、フォロー、記録を含みます。トークン、ログイン情報、キャッシュは含みません。') }}</p>
+          <label class="flex items-center justify-between py-3 text-sm"><span>{{ w('每日自动备份（保留最近 5 份）','Daily backup (keep 5)','毎日自動バックアップ（5件）') }}</span><input type="checkbox" :checked="auto" @change="changeAuto"/></label>
+          <button class="flex w-full justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white disabled:opacity-50" :disabled="busy" @click="exportData"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出 JSON 备份','Export JSON backup','JSON をエクスポート') }}</button>
+        </section>
+        <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4 mt-4">
+          <h2 class="font-semibold">{{ w('导入并恢复','Import and restore','インポートして復元') }}</h2>
+          <label class="flex w-full justify-center mt-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 px-4 py-3 font-semibold cursor-pointer"><Icon icon="lucide:folder-open" class="mr-2"/>{{ w('选择备份文件','Choose backup file','バックアップを選択') }}<input type="file" accept="application/json,.json" class="sr-only" :disabled="busy" @change="onFile"/></label>
+          <div v-if="categories.length" class="mt-4">
+            <p class="text-xs text-neutral-500 mb-2">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
+            <div class="max-h-48 overflow-auto rounded-xl bg-neutral-50 dark:bg-neutral-800/60">
+              <div v-for="row in categories" :key="row.key" class="flex justify-between border-b border-neutral-200/60 dark:border-neutral-700/60 p-2 text-xs"><span>{{ row.name }}</span><span>{{ row.count }}</span></div>
+            </div>
+            <p class="text-xs text-amber-600 my-3">{{ w('合并会保留本机已有项目；覆盖会先在本机保存回滚快照。','Merge keeps current items; replace creates a local rollback snapshot first.','統合は端末の既存項目を保持します。置換前に復旧用スナップショットを作成します。') }}</p>
+            <div class="grid grid-cols-2 gap-2"><button class="rounded-xl border border-neutral-300 p-3 dark:border-neutral-600" :disabled="busy" @click="apply('merge')">{{ w('合并到本机','Merge','統合') }}</button><button class="rounded-xl bg-rose-600 p-3 text-white" :disabled="busy" @click="apply('replace')">{{ w('覆盖应用数据','Replace','置換') }}</button></div>
+          </div>
+        </section>
+        <section class="mt-4 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
+          <h2 class="font-semibold">{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>
+          <p v-if="!snapshots.length" class="text-xs text-neutral-500 mt-2">{{ w('尚无快照。开启自动备份或导出备份后会在此列出。','No snapshots yet. Enable auto-backup or export a file first.','スナップショットはありません。') }}</p>
+          <div v-for="row in snapshots" :key="row.id" class="flex items-center gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3"><div class="min-w-0 flex-1"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}</small></div><button class="rounded-lg border border-neutral-300 px-3 py-2 text-xs dark:border-neutral-600" :disabled="busy" @click="apply('replace',snapshotBackup(row))">{{ w('恢复','Restore','復元') }}</button></div>
+        </section>
+      </main>
+    </ion-content>
+  </ion-page>
+</template>

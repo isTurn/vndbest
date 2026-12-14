@@ -6,8 +6,10 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { IonPage, IonContent } from '@ionic/vue'
-import { prefetchImages } from '@/utils/imagePrefetch'
+import { IonPage, IonContent, onIonViewWillEnter } from '@ionic/vue'
+import { resolveVndbInput } from '@/utils/vndbLink'
+import { useGlobalSearch } from '@/composables/useGlobalSearch'
+import { useSearchLabels } from '@/i18n/searchExtras'
 import { getReleaseImageUrl } from '@/utils/releaseImage'
 import { useSearchHistory } from '@/composables/useSearchHistory'
 import { pendingSharedImage } from '@/utils/sharedImage'
@@ -22,7 +24,8 @@ import {
 } from '@/api/vndb'
 
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const labels = useSearchLabels(locale)
 
 const imageInput = ref(null)
 
@@ -92,9 +95,14 @@ function navigateTo(path) {
 
 // ============ 全局搜索（对齐 VNDB 官网：搜索后按类型分组展示）============
 const query = ref('')
-const isSearching = ref(false)
-const hasSearched = ref(false)
-const groups = ref([])
+const directPath = computed(() => resolveVndbInput(query.value))
+const hasSearched = computed(() => Boolean(query.value.trim()))
+const { groups, isSearching, search, retry, reset, refreshPrivacy } = useGlobalSearch({
+  vn: getVnList, releases: getReleaseList, producers: getProducerList,
+  characters: getCharacterList, staff: getStaffList, tags: getTagList, traits: getTraitList
+}, libraryItems, normalizeItem)
+onIonViewWillEnter(refreshPrivacy)
+const waiting = ref(false)
 
 const {
   list: searchHistory,
@@ -106,267 +114,6 @@ const {
 
 let debounceTimer = null
 
-/** 从命中作品的 staff 里汇总职员（同一个人可能有多条 role，合并展示） */
-function collectVnStaff(vnItems) {
-  const map = new Map()
-  vnItems.forEach((it) => {
-    ;(it.staff || []).forEach((st) => {
-      if (!st?.id) return
-      const prev = map.get(st.id)
-      if (prev) {
-        if (st.role && !prev.roles.includes(st.role)) prev.roles.push(st.role)
-      } else {
-        map.set(st.id, { ...st, roles: st.role ? [st.role] : [] })
-      }
-    })
-  })
-  return [...map.values()].slice(0, 8)
-}
-
-/** 单个分组：并行发起多类请求，任何一类失败都不影响其他分组 */
-async function runSearch(keyword) {
-  const kw = keyword.trim()
-  if (!kw) {
-    groups.value = []
-    hasSearched.value = false
-    isSearching.value = false
-    return
-  }
-
-  isSearching.value = true
-  hasSearched.value = true
-
-  // 第一层：作品搜索（VNDB 的 search 覆盖 title / alttitle / titles，中文名也能命中）
-  // 其余类型同时并行搜索，互不阻塞
-  const directTasks = [
-    {
-      key: 'releases',
-      labelKey: 'library.releases',
-      icon: 'lucide:package',
-      color: 'text-purple-500',
-      fetch: () => getReleaseList(['search', '=', kw], { results: 6 })
-    },
-    {
-      key: 'producers',
-      labelKey: 'library.producers',
-      icon: 'lucide:building-2',
-      color: 'text-orange-500',
-      fetch: () => getProducerList(['search', '=', kw], { results: 6 })
-    },
-    {
-      key: 'staff',
-      labelKey: 'library.staff',
-      icon: 'lucide:users',
-      color: 'text-green-500',
-      fetch: () => getStaffList(['search', '=', kw], { results: 6 })
-    },
-    {
-      key: 'characters',
-      labelKey: 'library.characters',
-      icon: 'lucide:user-circle',
-      color: 'text-pink-500',
-      fetch: () => getCharacterList(['search', '=', kw], { results: 6 })
-    },
-    {
-      key: 'tags',
-      labelKey: 'library.tags',
-      icon: 'lucide:tags',
-      color: 'text-indigo-500',
-      fetch: () => getTagList(['search', '=', kw], { results: 6 })
-    },
-    {
-      key: 'traits',
-      labelKey: 'library.traits',
-      icon: 'lucide:fingerprint',
-      color: 'text-amber-500',
-      fetch: () => getTraitList(['search', '=', kw], { results: 6 })
-    }
-  ]
-
-  const [vnSettled, directSettled] = await Promise.all([
-    getVnList(['search', '=', kw], {
-      results: 4,
-      // developers 用于反查会社（纯文本搜索命不中会社的日文/英文名）
-      // tags / staff 让「作品自己的标签和职员」也能直接出现在搜索结果里
-      fields: 'id, title, alttitle, titles{lang,title}, image{url,thumbnail,sexual}, released, rating, votecount, length_minutes, developers{id,name}, staff{id,role,name,original}'
-    }).then(
-      (value) => ({ status: 'fulfilled', value }),
-      (reason) => ({ status: 'rejected', reason })
-    ),
-    Promise.allSettled(directTasks.map((task) => task.fetch()))
-  ])
-
-  const vnItems = vnSettled.status === 'fulfilled' ? (vnSettled.value?.results || []) : []
-  if (vnSettled.status !== 'fulfilled') {
-    console.warn('[library] global search failed: vns', vnSettled.reason)
-  }
-
-  // 第二层：从命中的作品反查关联条目
-  // 这是「搜中文名作品也能看到它的会社和版本」的关键——纯文本搜索命不中会社的日文/英文名
-  // 同理，作品自己的角色 / 标签 / 职员也只挂在作品上，纯文本搜索命不中
-  const developerIds = []
-  const vnIds = []
-  vnItems.forEach((it) => {
-    if (it.id) vnIds.push(it.id)
-    ;(it.developers || []).forEach((d) => {
-      if (d?.id && !developerIds.includes(d.id)) developerIds.push(d.id)
-    })
-  })
-
-  const relatedTasks = []
-  if (vnIds.length) {
-    relatedTasks.push({
-      key: 'releases',
-      labelKey: 'library.releases',
-      icon: 'lucide:package',
-      color: 'text-purple-500',
-      // 这组是从作品反查来的版本，跳到版本搜索页按关键词搜不到同样的结果，所以不给「查看更多」
-      noMore: true,
-      fetch: () => getReleaseList(['or', ...vnIds.map((id) => ['vn', '=', ['id', '=', id]])], { results: 6, sort: 'released' })
-    })
-    // 命中作品的角色：用 vn 过滤比逐个查快，且天然带 vns 关联
-    relatedTasks.push({
-      key: 'vn_characters',
-      labelKey: 'library.vn_characters',
-      icon: 'lucide:user-circle',
-      color: 'text-pink-500',
-      // 这组是从作品反查来的，跳去角色搜索页按关键词搜不到，所以不给「查看更多」
-      noMore: true,
-      fetch: () =>
-        getCharacterList(
-          ['vn', '=', ['or', ...vnIds.map((id) => ['id', '=', id])]],
-          { results: 8, fields: 'id, name, original, image{url,sexual}, sex, vns{id,role,spoiler}' }
-        )
-    })
-    // 命中作品的职员：同样从 vn.staff 就地汇总（按人合并，去掉重复角色）
-    relatedTasks.push({
-      key: 'vn_staff',
-      labelKey: 'library.vn_staff',
-      icon: 'lucide:users',
-      color: 'text-green-500',
-      noMore: true,
-      fetch: () => ({ results: collectVnStaff(vnItems) })
-    })
-  }
-  if (developerIds.length) {
-    relatedTasks.push({
-      key: 'producers',
-      labelKey: 'library.producers',
-      icon: 'lucide:building-2',
-      color: 'text-orange-500',
-      fetch: () => getProducerList(['or', ...developerIds.map((id) => ['id', '=', id])], { results: 6 })
-    })
-  }
-
-  const relatedSettled = await Promise.allSettled(relatedTasks.map((task) => task.fetch()))
-
-  // 请求期间用户又改了关键词 → 丢弃这批结果
-  if (keyword.trim() !== query.value.trim()) return
-
-  const result = []
-
-  // 作品分组（不进分类入口，只在搜索结果里出现）
-  if (vnItems.length) {
-    result.push({
-      key: 'vns',
-      labelKey: 'library.vn',
-      icon: 'lucide:gamepad-2',
-      color: 'text-sky-500',
-      hasMore: Boolean(vnSettled.value?.more),
-      items: vnItems.map((it) => normalizeItem('vns', it))
-    })
-  }
-
-  // 直接命中的类型
-  const directGroups = {}
-  directSettled.forEach((res, idx) => {
-    const task = directTasks[idx]
-    if (res.status !== 'fulfilled') {
-      console.warn('[library] global search failed:', task.key, res.reason)
-      return
-    }
-    const items = res.value?.results || []
-    if (!items.length) return
-    directGroups[task.key] = {
-      key: task.key,
-      labelKey: task.labelKey,
-      icon: task.icon,
-      color: task.color,
-      // VNDB API 不返回总数，只返回 more 标记；noMore 的分组不提供「查看更多」
-      hasMore: !task.noMore && Boolean(res.value?.more),
-      items: items.map((it) => normalizeItem(task.key, it))
-    }
-  })
-
-  // 关联命中的类型：与直接命中按 id 合并去重（直接命中的排在前面）
-  relatedSettled.forEach((res, idx) => {
-    const task = relatedTasks[idx]
-    if (res.status !== 'fulfilled') {
-      console.warn('[library] related search failed:', task.key, res.reason)
-      return
-    }
-    const items = res.value?.results || []
-    if (!items.length) return
-    const existing = directGroups[task.key]
-    const normalized = items.map((it) => normalizeItem(task.key, it))
-    if (!existing) {
-      directGroups[task.key] = {
-        key: task.key,
-        labelKey: task.labelKey,
-        icon: task.icon,
-        color: task.color,
-        hasMore: !task.noMore && Boolean(res.value?.more),
-        items: normalized
-      }
-      return
-    }
-    const seen = new Set(existing.items.map((it) => it.id))
-    normalized.forEach((it) => {
-      if (!seen.has(it.id) && existing.items.length < 8) {
-        seen.add(it.id)
-        existing.items.push(it)
-      }
-    })
-    if (!task.noMore) existing.hasMore = existing.hasMore || Boolean(res.value?.more)
-  })
-
-  // 作品角色 / 作品职员 与直接命中的角色 / 人物 会同时出现（同一批人重复两次），
-  // 这里合并成一组：以作品侧为基准，把直接命中的条目按 id 去重后并进去。
-  const mergeInto = (targetKey, sourceKey) => {
-    const target = directGroups[targetKey]
-    const source = directGroups[sourceKey]
-    if (!target || !source) return
-    const seen = new Set(target.items.map((it) => it.id))
-    source.items.forEach((it) => {
-      if (!seen.has(it.id) && target.items.length < 8) {
-        seen.add(it.id)
-        target.items.push(it)
-      }
-    })
-    // 直接命中说明是「搜到了具体角色/人物」，用通用标题更准确
-    target.labelKey = source.labelKey
-    target.hasMore = false
-    delete directGroups[sourceKey]
-  }
-  mergeInto('vn_characters', 'characters')
-  mergeInto('vn_staff', 'staff')
-
-  // 固定顺序：作品 → 版本 → 会社 → 角色 → 职员 → 标签 → 特征
-  // characters / staff 保留在顺序里：没有命中作品时它们就是唯一来源
-  const order = ['vns', 'releases', 'producers', 'vn_characters', 'characters', 'vn_staff', 'staff', 'tags', 'traits']
-  order.forEach((key) => {
-    if (directGroups[key]) result.push(directGroups[key])
-  })
-
-  groups.value = result
-  // 搜索结果的封面也预热，避免逐条滑到才加载
-  prefetchImages(
-    result.flatMap((g) => (g.items || []).map((it) => it.image)).filter(Boolean),
-    { priority: true }
-  )
-  isSearching.value = false
-}
-
 /** 从 titles 里挑一个中文标题（有中文名时优先显示，便于确认搜到的是哪部作品） */
 function pickZhTitle(it) {
   const list = it.titles || []
@@ -376,7 +123,7 @@ function pickZhTitle(it) {
 
 /** 把不同类型的结果归一成统一渲染结构 */
 function normalizeItem(type, it) {
-  if (type === 'vns') {
+  if (type === 'vn') {
     const zhTitle = pickZhTitle(it)
     const altTitle = it.alttitle && it.alttitle !== it.title ? it.alttitle : ''
     return {
@@ -411,15 +158,7 @@ function normalizeItem(type, it) {
       to: `/producer/${it.id}`
     }
   }
-  if (type === 'staff') {
-    return {
-      id: it.id,
-      title: it.name || it.original || it.id,
-      subtitle: it.original && it.original !== it.name ? it.original : '',
-      to: `/staff/${it.id}`
-    }
-  }
-  if (type === 'characters' || type === 'vn_characters') {
+  if (type === 'characters') {
     return {
       id: it.id,
       title: it.name || it.original || it.id,
@@ -428,7 +167,7 @@ function normalizeItem(type, it) {
       to: `/character/${it.id}`
     }
   }
-  if (type === 'vn_staff') {
+  if (type === 'staff') {
     return {
       id: it.id,
       title: it.name || it.original || it.id,
@@ -462,27 +201,13 @@ function onInput(e) {
 /** 「查看更多」：带着关键词跳到对应的搜索页 */
 function openFullSearch(groupKey) {
   const kw = query.value.trim()
-  // 角色 / 职员：只有当这组完全来自「关键词直接命中」时才有「查看更多」，
-  // 混了作品反查条目的分组已在 runSearch 里把 hasMore 关掉，所以这里可以照常跳。
-  const paths = {
-    vns: '/browse/vn',
-    releases: '/browse/releases',
-    producers: '/browse/producers',
-    characters: '/browse/characters',
-    staff: '/browse/staff',
-    tags: '/browse/tags',
-    traits: '/browse/traits'
-  }
-  const path = paths[groupKey]
+  const path = libraryItems.value.find(item => item.id === groupKey)?.path
   if (!path) return
   router.push({ path, query: kw ? { q: kw } : {} })
 }
 
 function clearQuery() {
   query.value = ''
-  groups.value = []
-  hasSearched.value = false
-  isSearching.value = false
 }
 
 /** 以图搜作品：直接在本页选图，选完带图跳二级页（大图 + 识别结果都在那边） */
@@ -508,40 +233,41 @@ function onImagePicked(event) {
   goImageSearch()
 }
 
-function submitSearch() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  addSearchHistory(query.value)
-  runSearch(query.value)
-}
-
-/** 点历史词条：填回输入框并立刻搜索 */
-function pickHistory(keyword) {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  query.value = keyword
+function submitSearch(event) {
+  if (event?.isComposing) return
+  clearTimeout(debounceTimer)
+  waiting.value = false
+  const keyword = query.value.trim()
+  if (!keyword) return
   addSearchHistory(keyword)
-  runSearch(keyword)
+  if (directPath.value) navigateTo(directPath.value)
+  else search(keyword)
 }
 
-/** 点搜索结果：这次搜索被用上了，记进历史 */
+function pickHistory(keyword) {
+  query.value = keyword
+  submitSearch()
+}
+
 function openResult(item) {
   addSearchHistory(query.value)
   navigateTo(item.to)
 }
 
-// 输入防抖 400ms 自动搜索
-watch(query, (val) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  if (!val.trim()) {
-    groups.value = []
-    hasSearched.value = false
-    isSearching.value = false
-    return
-  }
-  debounceTimer = setTimeout(() => runSearch(val), 400)
-})
+// Invalidate immediately, including A → B → A during the debounce window.
+watch(query, value => {
+  clearTimeout(debounceTimer)
+  reset()
+  waiting.value = Boolean(value.trim() && !directPath.value)
+  if (waiting.value) debounceTimer = setTimeout(() => {
+    waiting.value = false
+    search(value.trim())
+  }, 400)
+}, { flush: 'sync' })
 
 onUnmounted(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
+  clearTimeout(debounceTimer)
+  reset()
 })
 </script>
 
@@ -630,7 +356,10 @@ onUnmounted(() => {
 
     <!-- 搜索结果：按类型分组 -->
     <template v-if="hasSearched">
-      <div v-if="isSearching && !groups.length" class="flex flex-col items-center justify-center py-16 text-neutral-400 dark:text-neutral-500 space-y-3">
+      <button v-if="directPath" @click="submitSearch" class="w-full rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-300 p-3 text-sm">
+        {{ labels.open }} · {{ directPath.split('/').pop() }}
+      </button>
+      <div v-else-if="waiting || (isSearching && !groups.length)" class="flex flex-col items-center justify-center py-16 text-neutral-400 dark:text-neutral-500 space-y-3">
         <Icon icon="eos-icons:loading" class="h-7 w-7" />
         <p class="text-sm">{{ t('library.searching') }}</p>
       </div>
@@ -647,7 +376,8 @@ onUnmounted(() => {
           <div class="flex items-center justify-between">
             <h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
               <Icon :icon="group.icon" :class="['h-3.5 w-3.5', group.color]" />
-              {{ t(group.labelKey) }}
+              {{ group.title }}
+              <Icon v-if="group.pending" icon="eos-icons:loading" class="h-4 w-4" :aria-label="t('library.searching')" />
             </h3>
             <button
               v-if="group.hasMore"
@@ -655,7 +385,10 @@ onUnmounted(() => {
               class="text-[10px] text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
             >{{ t('common.more') }}</button>
           </div>
-          <div class="rounded-xl border border-neutral-100 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden">
+          <button v-if="group.failed" @click="retry(group.key)" class="flex gap-2 items-center text-xs py-2 text-red-500">
+            {{ labels.failed }} · {{ t('common.retry') }}
+          </button>
+          <div v-if="group.items.length" class="rounded-xl border border-neutral-100 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden">
             <button
               v-for="item in group.items"
               :key="item.id"
@@ -667,16 +400,17 @@ onUnmounted(() => {
                 :src="item.image"
                 alt=""
                 loading="lazy"
-                class="h-11 w-8 shrink-0 rounded object-cover bg-neutral-100 dark:bg-neutral-800"
+                :class="['h-11 w-8 shrink-0 rounded object-cover bg-neutral-100 dark:bg-neutral-800', item.masked ? 'blur-md' : '']"
               />
               <div v-else class="grid h-11 w-8 shrink-0 place-items-center rounded bg-neutral-50 dark:bg-neutral-800">
-                <Icon :icon="group.icon" :class="['h-4 w-4', group.color]" />
+                <Icon :icon="item.masked ? 'lucide:eye-off' : group.icon" :class="['h-4 w-4', group.color]" />
               </div>
-              <div class="min-w-0 flex-1">
+              <span v-if="item.maskCard" class="flex-1 text-neutral-400 text-xs">{{ labels.masked }}</span>
+              <div v-else class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ item.title }}</p>
                 <p v-if="item.subtitle" class="truncate text-[11px] text-neutral-400 dark:text-neutral-500 mt-0.5">{{ item.subtitle }}</p>
               </div>
-              <span v-if="item.meta" class="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">{{ item.meta }}</span>
+              <span v-if="!item.maskCard && item.meta" class="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">{{ item.meta }}</span>
               <Icon icon="lucide:chevron-right" class="h-4 w-4 shrink-0 text-neutral-300 dark:text-neutral-600" />
             </button>
           </div>

@@ -1,267 +1,364 @@
 <script setup>
 defineOptions({ name: 'List' })
-
-import { ref, onMounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { translateError } from '@/utils/errorMessage'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { getUserList, getUserListLabels } from '@/api/vndb'
-import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel } from '@/utils/ulistLabels'
 import VnList from '@/components/VnList.vue'
-import { IonPage, IonContent } from '@ionic/vue'
+import ListEditor from '@/components/ListEditor.vue'
+import { getUserList, getUserListLabels, patchVnListItem, deleteVnListItem } from '@/api/vndb'
+import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
+import { applyAction, diffEntry, filterAndSort, systemLabels } from '@/utils/collection'
+import { saveFile } from '@/utils/saveFile'
+import { translateError } from '@/utils/errorMessage'
+import { useLocalCollection } from '@/composables/useLocalCollection'
+import { useCollectionPages } from '@/composables/useCollectionPages'
+import { useUlistStatus } from '@/composables/useUlistStatus'
+import { useToast } from '@/composables/useToast'
+import messages from '@/i18n/collection'
 
 const router = useRouter()
-const { t } = useI18n()
-
-// 标签显示名本地化：1~7 系统标签走 i18n，自定义标签原样显示，空名兜底
-const labelText = (lbl) => getLabelName(lbl?.id, lbl?.label, t)
-// 系统标签配专属图标（游玩中/已通关/搁置中…），自定义标签用通用标签图标
-const labelIcon = (lbl) => getLabelIcon(lbl?.id, 'lucide:tag')
-// 图标单独上色，跟卡片徽章保持一致
-const labelColor = (lbl, active) => (active ? '' : getLabelColor(lbl?.id, 'text-neutral-400 dark:text-neutral-500'))
-
-// 登录状态
-const isLoggedIn = ref(false)
-const username = ref('')
-
-// 数据状态
-const items = ref([])
-const labels = ref([])
-const activeLabelId = ref(null) // null 表示全部
-const isLoading = ref(true) // 默认为 true，防止初次进入闪烁空状态
-const isLoadingLabels = ref(false)
-const errorMsg = ref('')
-
-// 排序状态
+const { t } = useI18n({ useScope: 'global' })
+const { t: c } = useI18n({ useScope: 'local', messages })
+const { showToast } = useToast()
+const { setStatusLabels, clearStatusCache } = useUlistStatus()
+const { localItems, folders, saveFolder, deleteFolder, changeLocalItems } = useLocalCollection()
+const labelText = l => getLabelName(l.id, l.label, t)
 const sortBy = ref(localStorage.getItem('vndb_list_sort') || 'lastmod')
-const reverse = ref(localStorage.getItem('vndb_list_reverse') !== 'false') // 默认 true (倒序)
+const reverse = ref(localStorage.getItem('vndb_list_reverse') !== 'false')
+const activeLabel = ref(null)
+const cloud = ref(false)
+const loggedIn = ref(false)
+const remoteLabels = ref([])
+const labelError = ref(false)
+const busy = ref(false)
+const editor = ref(null)
+const editorError = ref('')
+const list = ref(null)
+const selecting = ref(false)
+const selected = ref(new Set())
+const operation = ref('status')
+const target = ref(null)
+const managing = ref(false)
+const folderName = ref('')
+const folderId = ref(null)
+const folderError = ref('')
+let account, active = false, dirty = false, labelRequest = 0, operationId = 0
 
-// 分页状态
-const page = ref(1)
-const hasMore = ref(false)
-const resultsPerPage = 25
-
-// 检查登录状态并初始化数据
-onMounted(async () => {
-  const token = localStorage.getItem('vndb_api_token')
-  username.value = localStorage.getItem('vndb_username') || ''
-  
-  if (token && token.trim()) {
-    isLoggedIn.value = true
-    await fetchLabels()
-    await fetchList(true)
-  } else {
-    isLoggedIn.value = false
-    isLoading.value = false // 未登录则停止加载状态
-  }
+function session() {
+  const token = localStorage.getItem('vndb_api_token')?.trim()
+  return token ? `${localStorage.getItem('vndb_user_id') || ''}:${token}` : ''
+}
+const query = () => ({
+  fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang},vn.titles{lang,title,latin}',
+  sort: sortBy.value, reverse: reverse.value,
+  ...(activeLabel.value == null ? {} : { filters: ['label', '=', activeLabel.value] })
 })
-
-// 监听标签切换，重新加载列表
-watch(activeLabelId, () => {
-  if (isLoggedIn.value) {
-    fetchList(true)
+const { items: remote, loading, more, error, clear, fetchPage } = useCollectionPages(
+  getUserList, query, session, e => translateError(e, t, 'list.error_fetching')
+)
+const items = computed(() => cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value))
+const labels = computed(() => {
+  if (cloud.value) return remoteLabels.value.length ? remoteLabels.value : systemLabels
+  const counts = new Map()
+  for (const row of localItems.value) {
+    for (const label of row.labels) counts.set(label.id, (counts.get(label.id) || 0) + 1)
   }
+  return [...folders.value, ...systemLabels].map(l => ({ ...l, count: counts.get(l.id) || 0 }))
 })
+const options = computed(() => operation.value === 'status' ? systemLabels.slice(0, 6) : labels.value.filter(l => l.id > 7))
+const selectedItems = computed(() => items.value.filter(row => selected.value.has(row.id)))
+const canLoad = computed(() => active && cloud.value && !loading.value && more.value && !busy.value && !dirty)
 
-// 获取用户的自定义/系统标签
 async function fetchLabels() {
-  isLoadingLabels.value = true
+  const ticket = ++labelRequest
+  labelError.value = false
   try {
     const data = await getUserListLabels()
-    if (data && data.labels) {
-      labels.value = data.labels
-    }
-  } catch (e) {
-    console.error('获取标签失败:', e)
-  } finally {
-    isLoadingLabels.value = false
+    if (ticket !== labelRequest || account !== session()) return
+    if (!Array.isArray(data?.labels)) throw new Error()
+    remoteLabels.value = data.labels.map(l => ({ ...l, id: Number(l.id) }))
+    if (activeLabel.value != null && !remoteLabels.value.some(l => l.id === activeLabel.value)) changeQuery(null)
+  } catch {
+    if (ticket === labelRequest && account === session()) labelError.value = true
   }
 }
+function endSelection() {
+  selecting.value = false
+  selected.value = new Set()
+  target.value = null
+  if (dirty && cloud.value && active && !busy.value) refresh()
+}
+function refresh() {
+  if (!cloud.value || !loggedIn.value || busy.value) return
+  dirty = false
+  endSelection()
+  fetchLabels()
+  fetchPage(true)
+}
+function switchSource(useCloud) {
+  cloud.value = useCloud
+  labelRequest++
+  clear()
+  dirty = labelError.value = managing.value = false
+  activeLabel.value = null
+  editor.value = null
+  endSelection()
+  refresh()
+}
+function syncAccount() {
+  const key = session()
+  if (account === key) return false
+  if (account !== undefined) clearStatusCache()
+  account = key
+  operationId++
+  busy.value = false
+  loggedIn.value = !!key
+  remoteLabels.value = []
+  switchSource(!!key)
+  return true
+}
+function enter() {
+  if (active) return
+  active = true
+  if (!syncAccount()) refresh()
+}
+function leave() {
+  active = false
+  operationId++
+  busy.value = false
+  dirty = false
+  editor.value = null
+  endSelection()
+  labelRequest++
+  clear()
+}
+function remoteChanged(e) {
+  if (e.detail?.source === 'list' || !cloud.value) return
+  if (active && !busy.value && !editor.value) refresh()
+  else dirty = true
+}
+function storageChanged(e) {
+  if (e.key == null || ['vndb_api_token', 'vndb_user_id'].includes(e.key)) syncAccount()
+}
+onIonViewWillEnter(enter)
+onIonViewWillLeave(leave)
+onMounted(() => {
+  enter()
+  window.addEventListener('storage', storageChanged)
+  window.addEventListener('vndb:auth-changed', syncAccount)
+  window.addEventListener('vndb:ulist-changed', remoteChanged)
+})
+onUnmounted(() => {
+  leave()
+  operationId++
+  window.removeEventListener('storage', storageChanged)
+  window.removeEventListener('vndb:auth-changed', syncAccount)
+  window.removeEventListener('vndb:ulist-changed', remoteChanged)
+})
 
-// 获取收藏列表数据
-async function fetchList(reset = false) {
-  if (reset) {
-    page.value = 1
-    items.value = []
-  }
-  
-  isLoading.value = true
-  errorMsg.value = ''
-  
+function changeQuery(id, sort = sortBy.value, desc = reverse.value) {
+  if (busy.value) return
+  activeLabel.value = id
+  sortBy.value = sort
+  reverse.value = desc
+  localStorage.setItem('vndb_list_sort', sort)
+  localStorage.setItem('vndb_list_reverse', String(desc))
+  dirty = false
+  endSelection()
+  if (cloud.value && loggedIn.value) fetchPage(true)
+}
+function toggle(item) {
+  if (busy.value) return
+  const next = new Set(selected.value)
+  if (next.has(item.id)) next.delete(item.id)
+  else next.add(item.id)
+  selected.value = next
+}
+function openEditor(item) {
+  if (busy.value || selecting.value) return
+  editorError.value = ''
+  editor.value = item
+}
+function closeEditor() {
+  editor.value = null
+  if (dirty && !busy.value) refresh()
+}
+function editFolder(folder) {
+  folderId.value = folder?.id ?? null
+  folderName.value = folder?.label || ''
+  folderError.value = ''
+}
+function commitFolder() {
   try {
-    const filters = []
-    
-    // 如果选择了特定标签，则进行过滤
-    if (activeLabelId.value !== null) {
-      filters.push(['label', '=', activeLabelId.value])
-    }
-    
-    const params = {
-      fields: 'id, vote, added, lastmod, started, finished, notes, labels{id,label}, vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang}',
-      results: resultsPerPage,
-      page: page.value,
-      sort: sortBy.value,
-      reverse: reverse.value
-    }
-    
-    if (filters.length > 0) {
-      params.filters = filters.length === 1 ? filters[0] : ['and', ...filters]
-    }
-    
-    const res = await getUserList(params)
-    
-    if (res && res.results) {
-      if (reset) {
-        items.value = res.results
-      } else {
-        items.value = [...items.value, ...res.results]
-      }
-      hasMore.value = res.more || false
-    } else {
-      hasMore.value = false
-    }
-  } catch (e) {
-    console.error('获取收藏列表失败:', e)
-    errorMsg.value = translateError(e, t, 'list.error_fetching')
+    if (!saveFolder(folderName.value, folderId.value)) { folderError.value = c('invalidFolder'); return }
+    editFolder()
+  } catch { folderError.value = c('storageError') }
+}
+function removeFolder(id) {
+  if (!window.confirm(c('deleteFolder'))) return
+  try {
+    deleteFolder(id)
+    if (id === activeLabel.value) changeQuery(null)
+    editFolder()
+  } catch { folderError.value = c('storageError') }
+}
+
+async function exportSelected() {
+  if (busy.value || !selectedItems.value.length || syncAccount()) return
+  busy.value = true
+  const ticket = ++operationId
+  try {
+    const data = { source: cloud.value ? 'vndb' : 'local', items: selectedItems.value }
+    await saveFile(`vndbest-${data.source}-${Date.now()}.json`, JSON.stringify(data, null, 2), 'application/json')
+    if (ticket === operationId) showToast(t('vn.status.save_success'))
+  } catch {
+    if (ticket === operationId) showToast(c('exportFailed'), 'error')
   } finally {
-    isLoading.value = false
+    if (ticket === operationId) busy.value = false
   }
 }
-
-// 加载下一页
-async function loadMore() {
-  if (isLoading.value || !hasMore.value) return
-  page.value += 1
-  await fetchList(false)
+async function updateRemote(row, action) {
+  const removing = action.type === 'remove'
+  const next = removing ? null : applyAction(row, action, labels.value)
+  const patch = removing ? null : diffEntry(row, next)
+  if (patch && !Object.keys(patch).length) return
+  const result = removing ? await deleteVnListItem(row.id) : await patchVnListItem(row.id, patch)
+  if (result?._status !== 204) throw new Error()
+  if (account !== session()) return
+  setStatusLabels(row.id, next?.labels || [], next?.vote ?? null)
+  dirty = true
+  window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id: row.id, source: 'list' } }))
+  if (removing || (activeLabel.value != null && !next.labels.some(l => l.id === activeLabel.value))) {
+    remote.value = remote.value.filter(item => item.id !== row.id)
+  } else Object.assign(row, next)
 }
-
-// 处理排序切换
-function handleSortChange(newSort) {
-  sortBy.value = newSort
-  localStorage.setItem('vndb_list_sort', newSort)
-  fetchList(true)
-}
-
-// 处理升降序切换
-function handleReverseChange(newReverse) {
-  reverse.value = newReverse
-  localStorage.setItem('vndb_list_reverse', newReverse.toString())
-  fetchList(true)
-}
-
-// 路由到登录
-function goToLogin() {
-  router.push('/login')
+async function perform(action) {
+  if (busy.value || syncAccount()) return
+  const rows = editor.value ? [editor.value] : selectedItems.value
+  if (!rows.length) return
+  const source = c(cloud.value ? 'cloud' : 'local')
+  if (action.type === 'remove' && !window.confirm(c('confirmRemove', { source, n: rows.length }))) return
+  busy.value = true
+  const ticket = ++operationId
+  editorError.value = ''
+  try {
+    if (cloud.value) {
+      // Stop on first error or account change. Previously committed rows are deselected.
+      for (const row of rows) {
+        if (account !== session() || ticket !== operationId || !active) return
+        await updateRemote(row, action)
+        if (account !== session() || ticket !== operationId) return
+        selected.value = new Set([...selected.value].filter(id => id !== row.id))
+      }
+    } else changeLocalItems(rows, action)
+    editor.value = null
+    endSelection()
+    showToast(t('vn.status.save_success'))
+  } catch (e) {
+    if (ticket !== operationId || account !== session()) return
+    const message = cloud.value ? translateError(e, t, 'vn.status.save_error') : c('storageError')
+    if (editor.value) editorError.value = message
+    else showToast(`${c('failed', { n: selected.value.size })} ${message}`, 'error', 4500)
+  } finally {
+    if (ticket === operationId) {
+      busy.value = false
+      if (!syncAccount() && dirty && active && !selecting.value && !editor.value) refresh()
+    }
+  }
 }
 </script>
 
 <template>
   <ion-page>
-  <AppHeader mode="page" icon="lucide:file-text" :title="t('list.title')" :subtitle="t('list.description')">
-    <template #actions>
-      <button
-        v-if="isLoggedIn"
-        @click="fetchList(true)"
-        :disabled="isLoading"
-        class="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 transition hover:bg-neutral-50 dark:hover:bg-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-600 disabled:opacity-50"
-        :title="t('list.refresh')"
-      >
-        <Icon :icon="isLoading ? 'eos-icons:loading' : 'lucide:refresh-cw'" class="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
-      </button>
-    </template>
-  </AppHeader>
-  <ion-content>
-  <div class="page-container pb-24 space-y-6">
-
-    <!-- 未登录状态提示 -->
-    <div v-if="!isLoggedIn" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-8 text-center shadow-xs space-y-4">
-      <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-neutral-100 dark:bg-neutral-800">
-        <Icon icon="lucide:user" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-      </div>
-      <div class="space-y-1">
-        <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('list.not_connected_title') }}</h3>
-        <p class="text-xs text-neutral-400 dark:text-neutral-500 max-w-sm mx-auto">
-          {{ t('list.not_connected_desc') }}
-        </p>
-      </div>
-      <button
-        @click="goToLogin"
-        class="inline-flex items-center gap-2 rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-neutral-800 active:bg-neutral-950"
-      >
-        <Icon icon="lucide:settings" class="h-4 w-4" />
-        {{ t('list.go_to_login') }}
-      </button>
-    </div>
-
-    <div v-else class="space-y-4">
-      <!-- Tab 筛选 Row -->
-      <div class="flex items-center justify-between border-b border-neutral-200 dark:border-neutral-700">
-        <!-- 标签筛选器 (Notion Style Tab Row) -->
-        <div class="flex gap-6 overflow-x-auto pb-3 -mb-3 px-1 scroll-smooth no-scrollbar flex-1">
-          <button
-            @click="activeLabelId = null"
-            class="whitespace-nowrap pb-3 text-sm font-medium transition-all duration-200 border-b-2 shrink-0 flex items-center gap-1.5 focus:outline-none cursor-pointer"
-            :class="activeLabelId === null ? 'border-neutral-900 dark:border-neutral-100 text-neutral-900 dark:text-neutral-100 font-semibold' : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'"
-          >
-            {{ t('list.all') }}
-          </button>
-          <button
-            v-for="lbl in labels"
-            :key="lbl.id"
-            @click="activeLabelId = lbl.id"
-            class="whitespace-nowrap pb-3 text-sm font-medium transition-all duration-200 border-b-2 shrink-0 flex items-center gap-1.5 focus:outline-none cursor-pointer"
-            :class="activeLabelId === lbl.id ? 'border-neutral-900 dark:border-neutral-100 text-neutral-900 dark:text-neutral-100 font-semibold' : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-300'"
-          >
-            <Icon :icon="labelIcon(lbl)" class="h-3.5 w-3.5 shrink-0" :class="labelColor(lbl, activeLabelId === lbl.id)" />
-            <span>{{ labelText(lbl) }}</span>
-            <span
-              v-if="isVotedLabel(lbl.id)"
-              class="text-[9px] opacity-50"
-              :title="t('vn.status.voted_auto')"
-            >·</span>
-            <span
-              v-if="lbl.count !== undefined && lbl.count !== null && lbl.count !== '' && lbl.count !== 0"
-              class="text-[10px] rounded-full px-1.5 py-0.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/50 dark:border-neutral-700/50"
-              :class="activeLabelId === lbl.id ? 'bg-neutral-950 dark:bg-neutral-100 text-white dark:text-neutral-900 border-neutral-950 dark:border-neutral-100 font-normal' : ''"
-            >
-              {{ lbl.count }}
-            </span>
+    <AppHeader mode="page" icon="lucide:file-text" :title="t('list.title')" :subtitle="t('list.description')">
+      <template #actions>
+        <button v-if="cloud && loggedIn" :disabled="loading || busy" class="p-2 disabled:opacity-50" :aria-label="t('list.refresh')" @click="refresh">
+          <Icon :icon="loading ? 'eos-icons:loading' : 'lucide:refresh-cw'" class="size-4" />
+        </button>
+      </template>
+    </AppHeader>
+    <ion-content>
+      <div class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
+        <div class="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-800">
+          <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="rounded-lg py-2 font-medium"
+            :disabled="busy" :class="cloud === remoteSource && 'bg-white shadow-xs dark:bg-neutral-700'" :aria-pressed="cloud === remoteSource"
+            @click="cloud !== remoteSource && switchSource(remoteSource)">
+            {{ c(remoteSource ? 'cloud' : 'local') }}
           </button>
         </div>
+        <div v-if="cloud && !loggedIn" class="space-y-3 rounded-xl border border-neutral-200 p-6 text-center dark:border-neutral-700">
+          <h3 class="font-semibold">{{ t('list.not_connected_title') }}</h3>
+          <p class="text-xs text-neutral-500">{{ t('list.not_connected_desc') }}</p>
+          <button class="control primary" @click="router.push('/login')">{{ t('list.go_to_login') }}</button>
+        </div>
+        <template v-else>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="mr-auto text-xs text-neutral-500">{{ selecting ? c('selected', { n: selected.size }) : c('hint') }}</span>
+            <button v-if="!cloud && !selecting" class="control" :aria-expanded="managing" @click="managing = !managing; editFolder()">{{ c('folders') }}</button>
+            <button class="control" :disabled="busy || (!selecting && !items.length)" @click="selecting ? endSelection() : (selecting = true, managing = false)">
+              {{ selecting ? t('common.cancel') : c('select') }}
+            </button>
+          </div>
+          <div v-if="managing && !cloud" class="space-y-2 rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
+            <form class="flex gap-2" @submit.prevent="commitFolder">
+              <input v-model="folderName" maxlength="48" required class="control min-w-0 flex-1" :placeholder="c('folderName')" :aria-label="c('folderName')" />
+              <button class="control primary">{{ folderId ? t('common.save') : c('create') }}</button>
+              <button v-if="folderId" type="button" class="control" @click="editFolder()">{{ t('common.cancel') }}</button>
+            </form>
+            <p v-if="folderError" role="alert" class="text-xs text-red-500">{{ folderError }}</p>
+            <div v-for="f in folders" :key="f.id" class="flex items-center gap-2">
+              <span class="min-w-0 flex-1 truncate">{{ f.label }}</span>
+              <button class="control" @click="editFolder(f)">{{ c('rename') }}</button>
+              <button class="control text-red-500" @click="removeFolder(f.id)">{{ t('common.remove') }}</button>
+            </div>
+          </div>
+          <div class="flex gap-4 overflow-x-auto border-b border-neutral-200 dark:border-neutral-700">
+            <button v-for="l in [{ id: null }, ...labels]" :key="l.id ?? 'all'" class="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-xs"
+              :class="activeLabel === l.id ? 'border-current font-semibold' : 'border-transparent text-neutral-500'" :disabled="busy" @click="changeQuery(l.id)">
+              <Icon v-if="l.id" :icon="getLabelIcon(l.id)" class="size-3.5" :class="getLabelColor(l.id)" />
+              {{ l.id ? labelText(l) : t('list.all') }}<small v-if="l.count">{{ l.count }}</small>
+            </button>
+          </div>
+          <p v-if="cloud && labelError" class="text-xs text-red-500">{{ c('labelsError') }} <button class="control" @click="fetchLabels">{{ t('common.retry') }}</button></p>
+          <fieldset v-if="selecting" :disabled="busy" class="sticky top-0 z-10 flex flex-wrap gap-2 rounded-xl bg-neutral-100 p-3 shadow-sm dark:bg-neutral-800">
+            <button class="control" @click="selected = new Set(list.displayItems.map(row => row.id))">{{ c('selectAll') }}</button>
+            <button class="control" @click="selected = new Set()">{{ c('clear') }} ({{ selected.size }})</button>
+            <button class="control" :disabled="!selected.size" @click="exportSelected">{{ c('export') }}</button>
+            <button class="control text-red-500" :disabled="!selected.size" @click="perform({ type: 'remove' })">{{ c('remove') }}</button>
+            <div class="flex w-full flex-wrap gap-2">
+              <select v-model="operation" class="control" :aria-label="t('vn.status.manage_labels')" @change="target = null">
+                <option v-for="op in ['status', 'add', 'unset']" :key="op" :value="op">{{ c(op) }}</option>
+              </select>
+              <select v-model="target" class="control min-w-0 flex-1" :aria-label="c(operation)">
+                <option disabled :value="null">—</option>
+                <option v-if="operation === 'status'" :value="0">{{ t('vn.status.none') }}</option>
+                <option v-for="l in options" :key="l.id" :value="l.id">{{ labelText(l) }}</option>
+              </select>
+              <button class="control primary" :disabled="!selected.size || target == null" @click="perform({ type: operation, id: target })">{{ busy ? t('common.loading') : t('common.confirm') }}</button>
+            </div>
+            <small v-if="!options.length">{{ c(cloud ? 'noLabels' : 'noFolders') }}</small>
+          </fieldset>
+          <VnList ref="list" :items="items" :is-loading="loading" :has-more="canLoad && !error" :show-footer-status="!error"
+            :sort-by="sortBy" :reverse="reverse" :error-msg="error" :editable="true" :selecting="selecting" :selected-ids="selected"
+            :empty-desc="!cloud && !localItems.length ? c('localHint') : null" @edit="openEditor" @toggle="toggle"
+            @load-more="canLoad && !error && fetchPage()" @retry="fetchPage()"
+            @sort-change="changeQuery(activeLabel, $event)" @reverse-change="changeQuery(activeLabel, sortBy, $event)" />
+          <div v-if="error && items.length" class="text-center text-xs text-red-500" role="alert">
+            {{ error }} <button class="control" @click="fetchPage()">{{ t('common.retry') }}</button>
+          </div>
+          <button v-else-if="canLoad && !error" class="control w-full" @click="fetchPage()">{{ c('more') }}</button>
+          <ListEditor v-if="editor" :item="editor" :labels="labels" :busy="busy" :error="editorError" @close="closeEditor" @save="perform" />
+        </template>
       </div>
-
-      <!-- 使用 VnList 组件 -->
-      <VnList
-        :items="items"
-        :is-loading="isLoading"
-        :has-more="hasMore"
-        :sort-by="sortBy"
-        :reverse="reverse"
-        @load-more="loadMore"
-        @sort-change="handleSortChange"
-        @reverse-change="handleReverseChange"
-      />
-
-      <!-- 错误提示 -->
-      <div v-if="errorMsg" class="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/30 p-3.5 text-xs text-red-600 dark:text-red-400 border border-red-100 dark:border-red-900/50">
-        <Icon icon="lucide:x" class="h-4 w-4 shrink-0" />
-        <span>{{ errorMsg }}</span>
-      </div>
-    </div>
-  </div>
-  </ion-content>
+    </ion-content>
   </ion-page>
 </template>
 
 <style scoped>
-/* 隐藏滚动条 */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
-}
+.control { padding: .5rem .65rem; font-size: .75rem; line-height: 1rem; border: 1px solid #8885; border-radius: .55rem; background: var(--ion-background-color, transparent); }
+.primary { background: #0369a1; border-color: transparent; color: white; }
+.control:disabled { opacity: .5; }
 </style>

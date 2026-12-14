@@ -67,8 +67,11 @@ export function useFavorites() {
       title: item.title || '',
       subtitle: item.subtitle || '',
       image: item.image || '',
-      extra: item.extra || {},
-      createdAt: item.createdAt || new Date().toISOString()
+      extra: {
+        ...(existingIndex >= 0 ? favorites.value[existingIndex].extra : {}),
+        ...(item.extra || {})
+      },
+      createdAt: item.createdAt || (existingIndex >= 0 ? favorites.value[existingIndex].createdAt : new Date().toISOString())
     }
 
     if (existingIndex >= 0) {
@@ -153,7 +156,14 @@ export function useFavorites() {
     saveToStorage(favorites.value)
   }
 
+  // Write once for a whole batch. Surface quota errors before publishing the new list.
+  function replaceFavorites(next) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    favorites.value = next
+  }
+
   return {
+    replaceFavorites,
     favorites: list,
     counts,
     isFavorite,

@@ -10,10 +10,11 @@
  * @returns {number} 0=安全, 1=性暗示, 2=露骨
  */
 export function getImageNsfwLevel(image) {
-  if (!image || typeof image.sexual !== 'number') return 0
-  if (image.sexual >= 2) return 2
-  if (image.sexual >= 1) return 1
-  return 0
+  const raw = image?.sexual
+  const value = Array.isArray(raw) ? Number(raw[0]) : Number(raw)
+  if (!Number.isFinite(value) || value <= 0) return 0
+  // VNDB may encode sexual severity as a scalar or a one-element array.
+  return value >= 2 ? 2 : 1
 }
 
 export function usePrivacy() {

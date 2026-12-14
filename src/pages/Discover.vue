@@ -1,0 +1,208 @@
+<script setup>
+defineOptions({ name: 'Discover' })
+import { computed, ref, shallowRef, watch } from 'vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
+import { useI18n } from 'vue-i18n'
+import AppHeader from '@/components/AppHeader.vue'
+import VnList from '@/components/VnList.vue'
+import { getUserList, getVnList } from '@/api/vndb'
+import { useLocalCollection } from '@/composables/useLocalCollection'
+import { useTranslation } from '@/composables/useTranslation'
+import { translateError } from '@/utils/errorMessage'
+import { anyOf, candidateFields, chartQuery, excludedIds, personalProfile, personalQueries, rankPersonal, seedFields, selectSeeds } from '@/utils/recommend'
+
+const { t } = useI18n()
+const { t: text } = useI18n({ useScope: 'local', messages: {
+  zh: {
+    title: '发现', personal: '为你推荐', overall: '综合', votes: '票数', year: '年度', chinese: '中文', hidden: '冷门佳作',
+    refresh: '刷新', auto: '按收藏推测', prefer: '中文优先', count: '{n} 票', wishlist: '在想玩清单中', available: '有中文版',
+    tags: '共同标签 · {names}', creators: '共同主创或开发商 · {names}', rated: 'VNDB 高分作品',
+    from: '参考了你评为 8 分及以上的 {high} 部作品和 {wish} 部想玩作品。',
+    cold: '暂缺高分或想玩记录，先按偏好和 VNDB 评分推荐。', local: '未登录，仅使用本地收藏。',
+    overallHint: '已发售作品按 VNDB 贝叶斯评分排序。', votesHint: '按 VNDB 投票人数从多到少排列。', yearHint: '按首次发售年筛选，再按评分排序。',
+    chineseHint: '提供简体或繁体中文的作品，按评分排序。', hiddenHint: '10–99 人投票、评分至少 7 分，按评分排序。', more: '加载更多'
+  },
+  en: {
+    title: 'Discover', personal: 'For you', overall: 'Top rated', votes: 'Most votes', year: 'By year', chinese: 'Chinese', hidden: 'Hidden gems',
+    refresh: 'Refresh', auto: 'Infer from my list', prefer: 'Prefer Chinese', count: '{n} votes', wishlist: 'On your wishlist', available: 'Available in Chinese',
+    tags: 'Shared tags · {names}', creators: 'Shared staff or studios · {names}', rated: 'Highly rated on VNDB',
+    from: 'Based on {high} titles you rated 8 or higher and {wish} wishlist titles.',
+    cold: 'No high ratings or wishlist entries yet. Using your preferences and VNDB ratings.', local: 'Signed out. Only local entries are used.',
+    overallHint: 'Released titles by Bayesian rating on VNDB.', votesHint: 'Most votes on VNDB first.', yearHint: 'Top rated titles by year of first release.',
+    chineseHint: 'Top rated titles available in Simplified or Traditional Chinese.', hiddenHint: 'Rated at least 7 with 10–99 votes, highest rated first.', more: 'Load more'
+  },
+  ja: {
+    title: '作品を探す', personal: 'おすすめ', overall: '総合', votes: '投票数', year: '年間', chinese: '中国語', hidden: '隠れた名作',
+    refresh: '更新', auto: 'リストから推定', prefer: '中国語版を優先', count: '{n} 票', wishlist: 'プレイ予定', available: '中国語版あり',
+    tags: '共通タグ · {names}', creators: '共通スタッフ・開発元 · {names}', rated: 'VNDBで高評価',
+    from: 'あなたが8点以上を付けた{high}作とプレイ予定の{wish}作を参考にしています。',
+    cold: '高評価やプレイ予定の作品がないため、設定とVNDBの評価から選びました。', local: '未ログインのため、端末内のリストのみを使用します。',
+    overallHint: '発売済みの作品をVNDBのベイズ評価順に表示します。', votesHint: 'VNDBの投票数が多い順に表示します。', yearHint: '初回発売年で絞り込み、評価順に表示します。',
+    chineseHint: '簡体字または繁体字の中国語版がある作品を評価順に表示します。', hiddenHint: '投票数10〜99票で7点以上の作品を評価順に表示します。', more: 'さらに読み込む'
+  }
+} })
+const { localItems } = useLocalCollection()
+const { translateTagName } = useTranslation()
+const tabs = ['personal', 'overall', 'votes', 'year', 'chinese', 'hidden']
+const tab = ref('personal')
+const thisYear = new Date().getFullYear()
+const year = ref(thisYear)
+const prefKey = 'vndb_discover_preferences'
+let saved
+try { saved = JSON.parse(localStorage.getItem(prefKey)) } catch { /* defaults */ }
+const preferChinese = ref(saved?.preferChinese === true)
+const length = ref([1, 2, 3, 4, 5].includes(saved?.length) ? saved.length : 0)
+const preferences = computed(() => ({ preferChinese: preferChinese.value, length: length.value }))
+const loggedIn = ref(false)
+const personal = computed(() => tab.value === 'personal')
+const items = shallowRef([])
+const profile = shallowRef(null)
+const loading = ref(false)
+const error = ref('')
+const more = ref(false)
+let page = 0
+let generation = 0
+let active = false
+
+function reasons(vn) {
+  const reasons = []
+  if (vn.wish) reasons.push(text('wishlist'))
+  if (vn.sharedCreators.length) reasons.push(text('creators', { names: vn.sharedCreators.slice(0, 2).join(' / ') }))
+  if (vn.sharedTags.length) reasons.push(text('tags', { names: vn.sharedTags.slice(0, 3).map(tag => translateTagName(tag.name || tag.id)).join(' / ') }))
+  if (vn.fits) reasons.push(t(`metadata.length.${vn.duration}`))
+  if (vn.chinese) reasons.push(text('available'))
+  return reasons.length ? reasons.join(' · ') : text('rated')
+}
+
+async function recommend(run) {
+  const rows = [...localItems.value]
+  if (loggedIn.value) {
+    try {
+      const requests = [[7, 'vote'], [5, 'lastmod']].map(([label, sort]) => getUserList({
+        fields: 'id,vote,finished,labels.id', filters: ['label', '=', label], sort, reverse: true, results: 20
+      }))
+      for (const result of await Promise.all(requests)) rows.push(...(result.results || []))
+    } catch {
+      // Keep local recommendations usable when the session token has expired.
+    }
+  }
+  if (run !== generation) return
+  const seeds = selectSeeds(rows)
+  const details = seeds.length ? await getVnList(anyOf(seeds.map(({ id }) => ['id', '=', id])),
+    { fields: seedFields, results: seeds.length }, { cache: false }) : { results: [] }
+  if (run !== generation) return
+  const taste = personalProfile(seeds, details.results)
+  const pool = []
+  for (const filters of personalQueries(taste, loggedIn.value, preferences.value)) {
+    const res = await getVnList(filters, { fields: candidateFields, sort: 'rating', reverse: true, results: 24 }, { cache: false })
+    if (run !== generation) return
+    pool.push(...res.results)
+  }
+  profile.value = taste
+  items.value = rankPersonal(pool, taste, excludedIds(rows), preferences.value)
+}
+
+async function load(append = false, refresh = false) {
+  if (!active || (append && (loading.value || !more.value))) return
+  const run = ++generation
+  if (!append) {
+    page = 0
+    items.value = []
+    profile.value = null
+    more.value = false
+  }
+  loading.value = true
+  error.value = ''
+  try {
+    if (personal.value) return await recommend(run)
+    const { filters, params } = chartQuery(tab.value, year.value, page + 1)
+    const res = await getVnList(filters, params, { forceReload: refresh })
+    if (run !== generation) return
+    const seen = new Set(items.value.map(v => v.id))
+    const next = res.results.map((vn, i) => ({ ...vn, rank: page * params.results + i + 1 })).filter(v => !seen.has(v.id))
+    items.value = [...items.value, ...next]
+    more.value = !!res.more
+    page++
+  } catch (err) {
+    if (run === generation) error.value = translateError(err, t)
+  } finally {
+    if (run === generation) loading.value = false
+  }
+}
+
+watch(preferences, value => {
+  try { localStorage.setItem(prefKey, JSON.stringify(value)) } catch { /* session only */ }
+  if (personal.value) load()
+})
+watch([tab, year], () => load())
+onIonViewWillEnter(() => {
+  active = true
+  loggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
+  if (personal.value || !items.value.length) load()
+})
+onIonViewWillLeave(() => {
+  active = false
+  generation++
+  loading.value = false
+})
+</script>
+
+<template>
+  <ion-page>
+    <AppHeader mode="back" :title="text('title')">
+      <template #actions>
+        <button class="px-3 py-2 text-xs font-semibold disabled:opacity-40" :disabled="loading" @click="load(false, true)">{{ text('refresh') }}</button>
+      </template>
+    </AppHeader>
+    <ion-content>
+      <div class="page-container space-y-4">
+        <nav class="flex flex-wrap gap-1.5" :aria-label="text('title')">
+          <button v-for="key in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key"
+            class="rounded-full px-3 py-2 text-xs font-semibold"
+            :class="tab === key ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900' : 'bg-neutral-100 dark:bg-neutral-800'">
+            {{ text(key) }}
+          </button>
+        </nav>
+        <section class="space-y-2 rounded-xl border border-neutral-200 p-3 text-xs dark:border-neutral-700">
+          <template v-if="personal">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="flex flex-wrap items-center gap-2">{{ t('vn.length') }}
+                <select v-model="length" class="rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800">
+                  <option :value="0">{{ text('auto') }}</option>
+                  <option v-for="n in 5" :value="n" :key="n">{{ t(`metadata.length.${n}`) }}</option>
+                </select>
+              </label>
+              <label class="flex items-center gap-2 py-2"><input v-model="preferChinese" type="checkbox">{{ text('prefer') }}</label>
+            </div>
+            <p class="leading-relaxed text-neutral-500 dark:text-neutral-400" aria-live="polite">
+              {{ loggedIn ? '' : text('local') }}
+              <template v-if="profile">{{ profile.high || profile.wishes.size ? text('from', { high: profile.high, wish: profile.wishes.size }) : text('cold') }}</template>
+            </p>
+          </template>
+          <template v-else>
+            <label v-if="tab === 'year'" class="flex items-center gap-2">{{ text('year') }}
+              <select v-model="year" class="rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800">
+                <option v-for="n in thisYear - 1969" :key="n" :value="thisYear + 1 - n">{{ thisYear + 1 - n }}</option>
+              </select>
+            </label>
+            <p class="text-neutral-500 dark:text-neutral-400">{{ text(`${tab}Hint`) }}</p>
+          </template>
+        </section>
+        <VnList :items="items" :is-loading="loading" :show-sort="false" :has-more="more && !error"
+          :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
+          @load-more="load(true)" @retry="load(false, true)">
+          <template #reason="{ item }">
+            <div class="mt-1 text-[11px] leading-relaxed whitespace-normal break-words text-teal-700 dark:text-teal-300">
+              <template v-if="item.rank">#{{ item.rank }} · {{ text('count', { n: item.votecount }) }}</template>
+              <template v-else>{{ reasons(item) }}</template>
+            </div>
+          </template>
+        </VnList>
+        <div v-if="more && !loading" class="text-center text-xs">
+          <p v-if="error" role="alert">{{ error }}</p>
+          <button class="rounded-lg bg-neutral-100 px-4 py-2 dark:bg-neutral-800" @click="load(true)">{{ error ? t('common.retry') : text('more') }}</button>
+        </div>
+      </div>
+    </ion-content>
+  </ion-page>
+</template>

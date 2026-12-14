@@ -16,8 +16,12 @@ import { getVnList, getTagList } from '@/api/vndb.js'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
+import { buildVnFilters } from '@/utils/advancedFilters'
+import { useSearchLabels } from '@/i18n/searchExtras'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const labels = useSearchLabels(locale)
+const hasVndbToken = Boolean(localStorage.getItem('vndb_api_token')?.trim())
 const route = useRoute()
 const router = useRouter()
 const { getById } = useSavedSearches()
@@ -67,6 +71,14 @@ const selectedHasScreenshot = ref('all')
 const selectedRatingRange = ref([0, 100])
 const selectedDateFrom = ref('')
 const selectedDateTo = ref('')
+const chineseOnly = ref(false)
+const hideCompleted = ref(false)
+const hideBlacklist = ref(false)
+const minVotes = ref(0)
+const excludedLangs = ref([])
+const excludedProducersText = ref('')
+const tagMode = ref('any')
+const tagWeight = ref(0)
 
 // URL 中的 tag 参数
 const routeTag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '')
@@ -190,6 +202,8 @@ function hasActiveFilters() {
     || selectedRatingRange.value[1] < 100
     || selectedDateFrom.value !== ''
     || selectedDateTo.value !== ''
+    || chineseOnly.value || hideCompleted.value || hideBlacklist.value || Number(minVotes.value) > 0
+    || excludedLangs.value.length > 0 || excludedProducersText.value.trim() !== ''
 }
 
 // 清除所有筛选
@@ -197,6 +211,8 @@ function clearAllFilters() {
   selectedLang.value = 'all'
   selectedPlatform.value = 'all'
   selectedTags.value = []
+  tagMode.value = 'any'
+  tagWeight.value = 0
   selectedOrigLang.value = 'all'
   selectedLength.value = 'all'
   selectedDevStatus.value = 'all'
@@ -204,11 +220,18 @@ function clearAllFilters() {
   selectedRatingRange.value = [0, 100]
   selectedDateFrom.value = ''
   selectedDateTo.value = ''
+  chineseOnly.value = false
+  hideCompleted.value = false
+  hideBlacklist.value = false
+  minVotes.value = 0
+  excludedLangs.value = []
+  excludedProducersText.value = ''
   fetchData()
 }
 
 async function fetchData(isLoadMore = false) {
-  if (isLoading.value) return
+  if (isLoadMore && isLoading.value) return
+  const fetchId = ++activeFetch
 
   isLoading.value = true
   try {
@@ -217,73 +240,26 @@ async function fetchData(isLoadMore = false) {
       page.value = 1
     }
 
-    const filters = []
-    
-    if (query.value) {
-      filters.push(['search', '=', query.value])
-    }
-    
-    if (selectedLang.value !== 'all') {
-      filters.push(['lang', '=', selectedLang.value])
-    }
-    
-    if (selectedPlatform.value !== 'all') {
-      filters.push(['platform', '=', selectedPlatform.value])
-    }
-
-    // 多个标签用 or 组合
-    if (selectedTags.value.length > 0) {
-      if (selectedTags.value.length === 1) {
-        filters.push(['tag', '=', selectedTags.value[0].id])
-      } else {
-        const tagFilters = selectedTags.value.map(t => ['tag', '=', t.id])
-        filters.push(['or', ...tagFilters])
-      }
-    } else if (routeTag.value) {
-      // 兼容 URL 参数
-      filters.push(['tag', '=', routeTag.value])
-    }
-
-    // 原始语言
-    if (selectedOrigLang.value !== 'all') {
-      filters.push(['olang', '=', selectedOrigLang.value])
-    }
-
-    // 游戏时长
-    if (selectedLength.value !== 'all') {
-      filters.push(['length', '=', parseInt(selectedLength.value)])
-    }
-
-    // 开发状态
-    if (selectedDevStatus.value !== 'all') {
-      filters.push(['devstatus', '=', parseInt(selectedDevStatus.value)])
-    }
-
-    // 有截图
-    if (selectedHasScreenshot.value === 'yes') {
-      filters.push(['has_screenshot', '=', 1])
-    } else if (selectedHasScreenshot.value === 'no') {
-      filters.push(['has_screenshot', '!=', 1])
-    }
-
-    // 评分范围
-    const [ratingMin, ratingMax] = selectedRatingRange.value
-    if (ratingMin > 0) {
-      filters.push(['rating', '>=', ratingMin])
-    }
-    if (ratingMax < 100) {
-      filters.push(['rating', '<=', ratingMax])
-    }
-
-    // 发布日期范围（'today' 为特殊状态，API 调用时解析为当天日期）
-    if (selectedDateFrom.value) {
-      const dateFrom = selectedDateFrom.value === 'today' ? getTodayStr() : selectedDateFrom.value
-      filters.push(['released', '>=', dateFrom.replace(/-/g, '')])
-    }
-    if (selectedDateTo.value) {
-      const dateTo = selectedDateTo.value === 'today' ? getTodayStr() : selectedDateTo.value
-      filters.push(['released', '<=', dateTo.replace(/-/g, '')])
-    }
+    const excludedProducers = excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean)
+    const filters = buildVnFilters({
+      query: query.value,
+      selectedLang: selectedLang.value,
+      selectedPlatform: selectedPlatform.value,
+      selectedTags: selectedTags.value.map(tag => ({ ...tag, mode: tag.mode || tagMode.value, weight: tag.weight ?? tagWeight.value })),
+      selectedOrigLang: selectedOrigLang.value,
+      selectedLength: selectedLength.value,
+      selectedDevStatus: selectedDevStatus.value,
+      selectedHasScreenshot: selectedHasScreenshot.value,
+      selectedRatingRange: selectedRatingRange.value,
+      selectedDateFrom: selectedDateFrom.value,
+      selectedDateTo: selectedDateTo.value,
+      chineseOnly: chineseOnly.value,
+      hideCompleted: hideCompleted.value,
+      hideBlacklist: hideBlacklist.value,
+      minVotes: minVotes.value,
+      excludedLangs: excludedLangs.value,
+      excludedProducers
+    })
 
     // 处理排序。只有在有 search 过滤时才支持 searchrank
     let currentSort = sortBy.value
@@ -298,10 +274,10 @@ async function fetchData(isLoadMore = false) {
       reverse: reverse.value
     }
     
-    const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters[0] || [])
 
-    const res = await getVnList(finalFilters, params)
+    const res = await getVnList(filters, params, (hideCompleted.value || hideBlacklist.value) ? { cache: false } : {})
     
+    if (fetchId !== activeFetch) return
     if (isLoadMore) {
       items.value = [...items.value, ...res.results]
     } else {
@@ -310,10 +286,11 @@ async function fetchData(isLoadMore = false) {
     
     hasMore.value = res.more
   } catch (error) {
+    if (fetchId !== activeFetch) return
     console.error('Failed to search VN:', error)
     errorMsg.value = translateError(error, t, 'list.error_fetching')
   } finally {
-    isLoading.value = false
+    if (fetchId === activeFetch) isLoading.value = false
   }
 }
 
@@ -353,11 +330,21 @@ function handleTagDetail(tag) {
 }
 
 function handleTagModalConfirm(tags) {
-  selectedTags.value = tags
+  const existing = new Map(selectedTags.value.map(tag => [tag.id, tag]))
+  selectedTags.value = tags.map(tag => ({
+    ...tag,
+    mode: existing.get(tag.id)?.mode || tag.mode || tagMode.value,
+    weight: existing.get(tag.id)?.weight ?? tag.weight ?? tagWeight.value
+  }))
+}
+
+function updateTag(id, updates) {
+  selectedTags.value = selectedTags.value.map(tag => tag.id === id ? { ...tag, ...updates } : tag)
 }
 
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发打爆 API）
 let filterDebounceTimer = null
+let activeFetch = 0
 const debouncedFetch = () => {
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
@@ -365,7 +352,7 @@ const debouncedFetch = () => {
   }, 300)
 }
 
-watch([selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot], () => {
+watch([selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedProducersText, tagMode, tagWeight, excludedLangs], () => {
   debouncedFetch()
 })
 
@@ -388,6 +375,7 @@ watch([selectedDateFrom, selectedDateTo], () => {
 })
 
 onUnmounted(() => {
+  activeFetch++
   if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
@@ -435,7 +423,9 @@ function applyFilters(filters) {
   if (filters.reverse !== undefined) reverse.value = filters.reverse
   if (filters.selectedLang !== undefined) selectedLang.value = filters.selectedLang
   if (filters.selectedPlatform !== undefined) selectedPlatform.value = filters.selectedPlatform
-  if (filters.selectedTags !== undefined) selectedTags.value = filters.selectedTags
+  if (filters.selectedTags !== undefined) selectedTags.value = filters.selectedTags.map(tag => ({ ...tag, mode: tag.mode || 'any', weight: tag.weight ?? 0 }))
+  if (filters.tagMode !== undefined) tagMode.value = filters.tagMode
+  if (filters.tagWeight !== undefined) tagWeight.value = Number(filters.tagWeight) || 0
   if (filters.selectedOrigLang !== undefined) selectedOrigLang.value = filters.selectedOrigLang
   if (filters.selectedLength !== undefined) selectedLength.value = filters.selectedLength
   if (filters.selectedDevStatus !== undefined) selectedDevStatus.value = filters.selectedDevStatus
@@ -444,6 +434,12 @@ function applyFilters(filters) {
   // 保留 'today' 特殊状态，不转换为具体日期
   if (filters.selectedDateFrom !== undefined) selectedDateFrom.value = filters.selectedDateFrom || ''
   if (filters.selectedDateTo !== undefined) selectedDateTo.value = filters.selectedDateTo || ''
+  if (filters.chineseOnly !== undefined) chineseOnly.value = Boolean(filters.chineseOnly)
+  if (filters.hideCompleted !== undefined) hideCompleted.value = Boolean(filters.hideCompleted)
+  if (filters.hideBlacklist !== undefined) hideBlacklist.value = Boolean(filters.hideBlacklist)
+  if (filters.minVotes !== undefined) minVotes.value = Number(filters.minVotes) || 0
+  if (filters.excludedLangs !== undefined) excludedLangs.value = Array.isArray(filters.excludedLangs) ? filters.excludedLangs : []
+  if (filters.excludedProducers !== undefined) excludedProducersText.value = Array.isArray(filters.excludedProducers) ? filters.excludedProducers.join(', ') : String(filters.excludedProducers || '')
 }
 
 function handleRefresh() {
@@ -498,7 +494,7 @@ onMounted(async () => {
     :title="t('library.vn')"
     icon="lucide:gamepad-2"
     :loading="isLoading"
-    :filters="{ query, sortBy, reverse, selectedLang, selectedPlatform, selectedTags, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, selectedRatingRange, selectedDateFrom, selectedDateTo }"
+    :filters="{ query, sortBy, reverse, selectedLang, selectedPlatform, selectedTags, tagMode, tagWeight, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, selectedRatingRange, selectedDateFrom, selectedDateTo, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedLangs, excludedProducers: excludedProducersText.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean) }"
     @search="handleSearch"
     @clear="handleClear"
     @refresh="handleRefresh"
@@ -543,13 +539,15 @@ onMounted(async () => {
 
         <!-- 已选标签展示区域 -->
         <div v-if="selectedTags.length > 0" class="flex flex-wrap gap-1.5">
-          <TagChip
-            v-for="tag in selectedTags"
-            :key="tag.id"
-            :tag="tag"
-            @remove="handleRemoveTag"
-            @show-detail="handleTagDetail"
-          />
+          <div v-for="tag in selectedTags" :key="tag.id" class="inline-flex flex-col gap-1 rounded-lg border border-neutral-100 p-1.5 dark:border-neutral-700">
+            <TagChip :tag="tag" @remove="handleRemoveTag" @show-detail="handleTagDetail" />
+            <div class="flex items-center gap-1 text-[10px] text-neutral-500">
+              <select :value="tag.mode || 'any'" :aria-label="`${tag.name} ${labels.tagMode}`" class="rounded border px-1 py-0.5 dark:bg-neutral-900" @change="updateTag(tag.id, { mode: $event.target.value })">
+                <option value="must">{{ labels.must }}</option><option value="any">{{ labels.any }}</option><option value="exclude">{{ labels.exclude }}</option>
+              </select>
+              <label>{{ labels.weight }} <input :value="tag.weight ?? 0" type="number" min="0" max="3" step="0.1" class="w-12 rounded border px-1 py-0.5 dark:bg-neutral-900" @change="updateTag(tag.id, { weight: Number($event.target.value) })" /></label>
+            </div>
+          </div>
         </div>
 
         <!-- 高级筛选面板 -->
@@ -649,6 +647,23 @@ onMounted(async () => {
               </template>
             </BaseSelect>
 
+            <label class="col-span-2 sm:col-span-3 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+              <input v-model="chineseOnly" type="checkbox" class="accent-blue-600" /> {{ labels.chinese }}
+            </label>
+            <label class="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400"><input v-model="hideCompleted" type="checkbox" class="accent-blue-600" /> {{ labels.completed }}</label>
+            <label class="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400"><input v-model="hideBlacklist" type="checkbox" class="accent-blue-600" /> {{ labels.blacklist }}</label>
+            <p v-if="(hideCompleted || hideBlacklist) && !hasVndbToken" class="col-span-2 sm:col-span-3 text-[11px] text-amber-600 dark:text-amber-400">{{ labels.login }}</p>
+            <label class="flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">{{ labels.votes }}<input v-model.number="minVotes" min="0" type="number" class="w-20 rounded border px-1 py-0.5 dark:bg-neutral-900" /></label>
+            <label class="col-span-2 sm:col-span-3 flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">{{ labels.producers }}<input v-model="excludedProducersText" :placeholder="labels.invalid" class="rounded border px-2 py-1 dark:bg-neutral-900" /></label>
+            <div class="col-span-2 sm:col-span-3 flex flex-wrap items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+              <span>{{ labels.tagDefaults }}</span>
+              <select v-model="tagMode" class="rounded border px-2 py-1 dark:bg-neutral-900"><option value="must">{{ labels.must }}</option><option value="any">{{ labels.any }}</option><option value="exclude">{{ labels.exclude }}</option></select>
+              <label>{{ labels.weight }} <input v-model.number="tagWeight" type="number" min="0" max="3" step="0.1" class="w-14 rounded border px-1 py-0.5 dark:bg-neutral-900" /></label>
+            </div>
+            <fieldset class="col-span-2 sm:col-span-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+              <legend class="mb-1">{{ labels.langs }}</legend>
+              <label v-for="option in langOptions.slice(1)" :key="option.value" class="flex items-center gap-1"><input v-model="excludedLangs" type="checkbox" :value="option.value" class="accent-blue-600" />{{ t(option.label) }}</label>
+            </fieldset>
             <!-- 发布日期范围 -->
             <div class="flex flex-col gap-1 px-2 py-1.5 rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 col-span-2 sm:col-span-3">
               <div class="flex items-center gap-1.5 mb-1">

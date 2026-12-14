@@ -57,6 +57,7 @@ const fetchReleaseDetail = async () => {
         type: 'release',
         title: release.value.alttitle || release.value.title || '',
         subtitle: release.value.title || '',
+        sexual: getReleaseImage(release.value)?.sexual,
         image: getReleaseImageUrl(release.value) || ''
       })
     } else {

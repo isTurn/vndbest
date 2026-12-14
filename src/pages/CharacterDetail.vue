@@ -316,6 +316,7 @@ async function fetchCharacterInfo() {
         type: 'character',
         title: character.value.name || '',
         subtitle: character.value.original || '',
+        sexual: character.value.image?.sexual,
         image: character.value.image?.url || ''
       })
       resetDescriptionTranslation()

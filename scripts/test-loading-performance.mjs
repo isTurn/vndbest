@@ -18,6 +18,7 @@ globalThis.__loadingTest = { cacheManager, CACHE_TTL, Capacitor: { isNativePlatf
 let source = await fs.readFile(new URL('../src/api/vndb.js', import.meta.url), 'utf8')
 source = source.replace(/^import .* from '@capacitor\/core'\r?\n/m, 'const { Capacitor, CapacitorHttp } = globalThis.__loadingTest\n')
   .replace(/^import .* from '@\/utils\/cacheManager'\r?\n/m, 'const { cacheManager, CACHE_TTL } = globalThis.__loadingTest\n')
+  .replace("'@/utils/recommend'", JSON.stringify(new URL('../src/utils/recommend.js', import.meta.url).href))
   .replaceAll('import.meta.env.DEV', 'false')
 const api = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }

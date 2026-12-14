@@ -1,5 +1,29 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { Capacitor } from '@capacitor/core'
+import { documents } from '@/utils/saveFile'
+import { vndbPaths } from '@/utils/vndbLink'
+import { useWords } from '@/composables/useWords'
+import { useFollowing } from '@/composables/useFollowing'
+import { autoBackup } from '@/utils/localArchive'
+
+const w = useWords()
+const shared = ref([])
+let listener
+onMounted(() => {
+  if (Capacitor.getPlatform() === 'android') {
+    listener = documents.addListener('sharedText', async ({ text }) => {
+      const paths = vndbPaths(text)
+      await router.isReady()
+      shared.value = paths.length > 1 ? paths : []
+      if (paths.length === 1) navigate(paths[0])
+      if (!paths.length) useToast().showToast(w('未找到 VNDB 链接','No VNDB link found','VNDB リンクがありません'), 'error')
+    })
+  }
+  autoBackup().catch(() => useToast().showToast(w('自动备份失败','Backup failed','バックアップ失敗'), 'error'))
+  useFollowing().checkFollowing().catch(() => {})
+})
+onBeforeUnmount(() => listener?.then(handle => handle.remove()))
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -50,6 +74,12 @@ function navigate(path) {
 
     <ion-router-outlet :animated="true" />
 
+    <div v-if="shared.length" class="fixed inset-0 z-[5000] flex items-end justify-center bg-black/50" @click.self="shared = []">
+      <section role="dialog" aria-modal="true" class="w-full max-w-xl max-h-[75vh] overflow-auto rounded-t-3xl bg-white p-5 pb-10 dark:bg-neutral-900 dark:text-white">
+        <header class="flex justify-between mb-3 font-semibold">{{ w('选择 VNDB 链接','Select VNDB link','リンクを選択') }}<button @click="shared = []">{{ w('取消','Cancel','キャンセル') }}</button></header>
+        <button v-for="path in shared" :key="path" class="block w-full border-t border-neutral-400/25 text-left py-3" @click="shared = []; navigate(path)">vndb.org/{{ path.split('/').pop() }}</button>
+      </section>
+    </div>
     <!-- 全局 Toast 提示（复制成功等） -->
     <Teleport to="body">
       <Transition name="app-toast">
