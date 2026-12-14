@@ -1,7 +1,7 @@
 # VNDBest
 
 [![Build and Release APK](https://github.com/isTurn/vndbest/actions/workflows/release.yml/badge.svg)](https://github.com/isTurn/vndbest/actions/workflows/release.yml)
-[![Version](https://img.shields.io/badge/version-1.0.17-blue.svg)](https://github.com/isTurn/vndbest/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/isTurn/vndbest/releases)
 [![Platform](https://img.shields.io/badge/platform-Android-3DDC84.svg)](https://www.android.com/)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42b883.svg)](https://vuejs.org/)
 [![Capacitor](https://img.shields.io/badge/Capacitor-8-119EFF.svg)](https://capacitorjs.com/)
@@ -87,6 +87,33 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 - **TouchGal 专用开关**：「设置 → 跳转」里默认开启，TouchGal 一律用内置浏览器打开，页面正常加载后再决定是否转外部浏览器
 - **TouchGal 过渡页自动跳过**：TouchGal 点外链会先进「即将离开本站…5 秒」的中转页，现在会直接跳过。点击时先把中转链接的 `href` 改写成真实地址（动态节点由 MutationObserver 跟踪），所以根本不进中转页；已落到中转页时则立刻解析参数、`meta refresh` 与「继续访问」链接跳走
 
+### 收藏、记录与统计
+
+- **本地收藏**：作品按想玩 / 游玩中 / 已完成 / 搁置 / 放弃 / 神作分组，可建自定义文件夹。评分、笔记、开始与完成日期都存在本机，不登录也能用；数据按账号隔离，切换账号不会串数据
+- **收藏编辑**：详情页直接改状态、标签、评分、笔记与日期；列表页支持批量改标签与状态、批量移动到文件夹、导出 JSON
+- **游玩记录**（`/vn/:id` 内嵌）：按路线记录通关、按天记录游玩时长，内置计时器可开始 / 暂停 / 结束，也能手动补录
+- **年度统计**（`/records`）：月度通关数、作品数、评分数与总时长，评分分布、全年活跃热力图、年度十佳，并可把十佳导出成长图
+- **关注动态**（`/following`）：关注会社、声优、编剧画师，按时间聚合新作与汉化；支持未读 / 已读 / 忽略与来源筛选，订阅关系同样按账号隔离
+- **发售日历**（`/calendar`）：月历浏览即将发售与已发售作品，可给单部作品设提醒，日历能导出为 `.ics` 订阅到系统日历
+- **离线库**（`/offline`）：单部作品可缓存到本机，断网时仍能看基本信息与已缓存页面
+
+### 搜索与发现增强
+
+- **高级搜索**：标签支持 must / any / exclude 并带权重，可按票数、评分、发售日期区间与长度筛选，可只看简繁中文或屏蔽指定标签
+- **全局搜索分组**：一次搜作品、角色、会社、声优、标签，按实体分组渐进展示；输入 `v123` 或 vndb.org 链接直接跳转对应页
+- **保存搜索**：把当前条件存成卡片，首页一键复现，支持七种搜索类型
+- **推荐榜单**（`/discover`）：个人榜、综合榜、票数榜、年度榜、中文榜、冷门佳作六种视角，可切换排序与时间范围
+- **相似作品**：按直接标签逐级补足候选，按重合度重排，并在条目下方标出共同标签与共同主创，不是黑盒推荐
+- **版本比较**：勾选 2–3 个发行版并排对比，差异字段高亮
+- **系列关系图**：系列作品画成可缩放的关系图，支持筛选与手动调整推荐顺序
+- **首页仪表盘**：模块可排序、可开关、可调数量，常用搜索可固定成卡片，布局存在本机
+
+### 数据备份
+
+- **备份与恢复**（`/backup`）：把全部本地数据导出为 JSON；支持合并导入（保留本机独有数据）与覆盖导入（完全还原），导入前校验格式与 5 MB 上限
+- **本地回滚快照**：手动导出、合并、覆盖前都会在 IndexedDB 里留一份快照，保留最近 5 份，出问题可回滚
+- **更新检查**：启动时检查新版本并提示，可跳转发布页
+
 ### 其他
 
 - **中 / 英 / 日** 三语言界面，VN 标签与角色特征均有中文化词典（**6000+ 条**：标签 3088 + 特征 3237）
@@ -128,6 +155,8 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 >
 > - **包名变更**：1.0.3 及更早版本的包名是 `com.cyancat.vndbest`，与当前 `com.vndb` 不同，必须卸载旧版再装。
 > - **签名变更**：1.0.5 及更早版本的 APK 由 CI runner 的临时密钥签名，与当前随仓库携带的固定密钥不同，从这些版本升级到 1.0.6+ 也需要先卸载。装过 1.0.6 之后，后续版本可正常覆盖升级。
+>
+> **1.1.0 升级**：与 1.0.6–1.0.17 同签名，直接覆盖安装即可。本次新增功能较多（收藏、游玩记录、年度统计、关注、日历、离线、备份），首次进入首页会多一次布局初始化，属正常现象。
 
 ---
 
