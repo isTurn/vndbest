@@ -2305,8 +2305,8 @@ watch(
       <div class="flex flex-wrap items-center gap-2">
         <FollowButton v-if="vn?.id" type="vn" :item="vn" />
         <OfflineButton :vn="vn" />
+        <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
       </div>
-      <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
 
       <!-- 2. 简介 (固定在选项卡上方) -->
       <div class="space-y-1.5" v-if="vn.description">

@@ -1,6 +1,7 @@
 // Share a local vue-i18n scope between the detail card, report and poster.
 const text = {
   journal: ['游玩记录', 'Play log', 'プレイ記録'],
+  close: ['关闭', 'Close', '閉じる'],
   local: ['仅保存在本机。计时会持续到手动停止。', 'Saved on this device. Timers run until stopped.', 'この端末にのみ保存。停止するまで計測を続けます。'],
   routes: ['路线进度', 'Route progress', 'ルート進捗'],
   routeName: ['自定义路线名', 'Route name', 'ルート名'],
