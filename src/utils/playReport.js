@@ -3,7 +3,7 @@ import { localDay, totalTime, validDay } from '../composables/usePlayLog.js'
 export async function loadLibrary(fetchPage, isCurrent, progress) {
   const all = new Map()
   for (let page = 1; isCurrent(); page++) {
-    const response = await fetchPage({ fields: 'id, vote, voted, finished, labels.id, vn.title', sort: 'id', results: 100, page })
+    const response = await fetchPage({ fields: 'id, vote, voted, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}', sort: 'id', results: 100, page })
     if (!isCurrent()) return []
     if (!Array.isArray(response?.results)) throw new Error('Invalid user list')
     const before = all.size
@@ -32,6 +32,8 @@ export function collectTitles(remote, local, books, votes, priority) {
     const names = item.vn?.titles || []
     const lang = priority.find(l => names.some(n => n.lang === l && n.title))
     row.title = names.find(n => n.lang === lang)?.title || item.vn?.title || row.title
+    const image = item.vn?.image || item.image
+    if (image) row.image = { ...(row.image || {}), ...image }
     if (validDay(item.finished)) row.finished = item.finished
     if (item.labels?.some(l => Number(l.id) === 2)) row.done = true
     if (item.vote >= 10 && item.vote <= 100) {

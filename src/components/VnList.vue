@@ -781,16 +781,9 @@ function toggleReverse() {
             </div>
             <div class="p-3 space-y-1.5">
               <span class="text-xs font-semibold text-neutral-900 dark:text-neutral-100 block line-clamp-2 leading-tight">{{ getTitle(item) }}</span>
-              <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
-                :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
-                :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
-                @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
-                <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
-                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
-              </button>
               <slot name="reason" :item="item" />
               <span v-if="getAltTitle(item)" class="text-[10px] text-neutral-400 dark:text-neutral-500 block line-clamp-1 leading-tight">{{ getAltTitle(item) }}</span>
-              <div v-if="getBadge(item) || getStatusLabel(item) || getPlayTime(item)" class="flex flex-wrap gap-1">
+              <div v-if="editable || getBadge(item) || isDoujinRelation(item) || getStatusLabel(item) || getPlayTime(item)" class="flex flex-wrap items-end gap-1">
                 <span
                   v-if="getBadge(item)"
                   class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0"
@@ -823,6 +816,13 @@ function toggleReverse() {
                   <Icon icon="lucide:clock" class="h-2.5 w-2.5" />
                   {{ getPlayTime(item) }}
                 </span>
+                <button v-if="editable" type="button" class="ml-auto inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                  :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
+                  :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
+                  @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
+                  <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
+                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+                </button>
               </div>
             </div>
             <!-- 整卡模糊遮罩 -->
