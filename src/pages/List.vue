@@ -46,7 +46,9 @@ const managing = ref(false)
 const folderName = ref('')
 const folderId = ref(null)
 const folderError = ref('')
-let account, active = false, dirty = false, labelRequest = 0, operationId = 0
+const active = ref(false)
+const dirty = ref(false)
+let account, labelRequest = 0, operationId = 0
 
 function session() {
   const scope = captureAccountScope()
@@ -71,7 +73,17 @@ const labels = computed(() => {
 })
 const options = computed(() => operation.value === 'status' ? systemLabels.slice(0, 6) : labels.value.filter(l => l.id > 7))
 const selectedItems = computed(() => items.value.filter(row => selected.value.has(row.id)))
-const canLoad = computed(() => active && cloud.value && !loading.value && more.value && !busy.value && !dirty)
+// Server exhaustion and temporary pagination eligibility are different states.
+const hasMore = computed(() => cloud.value && more.value)
+const paginationReady = computed(() => active.value && cloud.value && loggedIn.value && !busy.value && !dirty.value && !editor.value)
+const canLoad = computed(() => paginationReady.value && !loading.value && hasMore.value && !error.value)
+const showFooterStatus = computed(() => active.value && !busy.value && !dirty.value && !editor.value && !error.value)
+function loadMore() {
+  if (canLoad.value) return fetchPage()
+}
+function retryPage() {
+  if (paginationReady.value && !loading.value) return fetchPage()
+}
 
 async function fetchLabels() {
   const ticket = ++labelRequest
@@ -90,11 +102,11 @@ function endSelection() {
   selecting.value = false
   selected.value = new Set()
   target.value = null
-  if (dirty && cloud.value && active && !busy.value) refresh()
+  if (dirty.value && cloud.value && active.value && !busy.value) refresh()
 }
 function refresh() {
   if (!cloud.value || !loggedIn.value || busy.value) return
-  dirty = false
+  dirty.value = false
   endSelection()
   fetchLabels()
   fetchPage(true)
@@ -103,7 +115,8 @@ function switchSource(useCloud) {
   cloud.value = useCloud
   labelRequest++
   clear()
-  dirty = labelError.value = managing.value = false
+  dirty.value = labelError.value = managing.value = false
+  editFolder()
   activeLabel.value = null
   editor.value = null
   endSelection()
@@ -122,15 +135,15 @@ function syncAccount() {
   return true
 }
 function enter() {
-  if (active) return
-  active = true
+  if (active.value) return
+  active.value = true
   if (!syncAccount()) refresh()
 }
 function leave() {
-  active = false
+  active.value = false
   operationId++
   busy.value = false
-  dirty = false
+  dirty.value = false
   editor.value = null
   endSelection()
   labelRequest++
@@ -138,8 +151,8 @@ function leave() {
 }
 function remoteChanged(e) {
   if (e.detail?.source === 'list' || !cloud.value) return
-  if (active && !busy.value && !editor.value) refresh()
-  else dirty = true
+  if (active.value && !busy.value && !editor.value) refresh()
+  else dirty.value = true
 }
 function storageChanged(e) {
   if (e.key == null || ['vndb_api_token', 'vndb_user_id', 'vndb_use_sandbox'].includes(e.key)) syncAccount()
@@ -169,7 +182,7 @@ function changeQuery(id, sort = sortBy.value, desc = reverse.value) {
   reverse.value = desc
   localStorage.setItem('vndb_list_sort', sort)
   localStorage.setItem('vndb_list_reverse', String(desc))
-  dirty = false
+  dirty.value = false
   endSelection()
   if (cloud.value && loggedIn.value) fetchPage(true)
 }
@@ -187,7 +200,7 @@ function openEditor(item) {
 }
 function closeEditor() {
   editor.value = null
-  if (dirty && !busy.value) refresh()
+  if (dirty.value && !busy.value) refresh()
 }
 function editFolder(folder) {
   folderId.value = folder?.id ?? null
@@ -195,12 +208,14 @@ function editFolder(folder) {
   folderError.value = ''
 }
 function commitFolder() {
+  if (syncAccount() || cloud.value || busy.value) return
   try {
     if (!saveFolder(folderName.value, folderId.value)) { folderError.value = c('invalidFolder'); return }
     editFolder()
   } catch { folderError.value = c('storageError') }
 }
 function removeFolder(id) {
+  if (syncAccount() || cloud.value || busy.value) return
   if (!window.confirm(c('deleteFolder'))) return
   try {
     deleteFolder(id)
@@ -233,7 +248,7 @@ async function updateRemote(row, action) {
   if (result?._status !== 204) throw new Error()
   if (!isCurrentAccountScope(scope) || account !== session()) return
   setStatusLabels(row.id, next?.labels || [], next?.vote ?? null, scope)
-  dirty = true
+  dirty.value = true
   window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id: row.id, source: 'list' } }))
   if (removing || (activeLabel.value != null && !next.labels.some(l => l.id === activeLabel.value))) {
     remote.value = remote.value.filter(item => item.id !== row.id)
@@ -252,7 +267,7 @@ async function perform(action) {
     if (cloud.value) {
       // Stop on first error or account change. Previously committed rows are deselected.
       for (const row of rows) {
-        if (account !== session() || ticket !== operationId || !active) return
+        if (account !== session() || ticket !== operationId || !active.value) return
         await updateRemote(row, action)
         if (account !== session() || ticket !== operationId) return
         selected.value = new Set([...selected.value].filter(id => id !== row.id))
@@ -269,7 +284,7 @@ async function perform(action) {
   } finally {
     if (ticket === operationId) {
       busy.value = false
-      if (!syncAccount() && dirty && active && !selecting.value && !editor.value) refresh()
+      if (!syncAccount() && dirty.value && active.value && !selecting.value && !editor.value) refresh()
     }
   }
 }
@@ -309,7 +324,7 @@ async function perform(action) {
           <div v-if="managing && !cloud" class="space-y-2 rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
             <form class="flex gap-2" @submit.prevent="commitFolder">
               <input v-model="folderName" maxlength="48" required class="control min-w-0 flex-1" :placeholder="c('folderName')" :aria-label="c('folderName')" />
-              <button class="control primary">{{ folderId ? t('common.save') : c('create') }}</button>
+              <button type="submit" class="control primary">{{ folderId ? t('common.save') : c('create') }}</button>
               <button v-if="folderId" type="button" class="control" @click="editFolder()">{{ t('common.cancel') }}</button>
             </form>
             <p v-if="folderError" role="alert" class="text-xs text-red-500">{{ folderError }}</p>
@@ -345,15 +360,15 @@ async function perform(action) {
             </div>
             <small v-if="!options.length">{{ c(cloud ? 'noLabels' : 'noFolders') }}</small>
           </fieldset>
-          <VnList ref="list" :items="items" :is-loading="loading" :has-more="canLoad && !error" :show-footer-status="!error"
+          <VnList ref="list" :items="items" :is-loading="loading" :has-more="hasMore" :show-footer-status="showFooterStatus"
             :sort-by="sortBy" :reverse="reverse" :error-msg="error" :editable="true" :selecting="selecting" :selected-ids="selected"
             :empty-desc="!cloud && !localItems.length ? c('localHint') : null" @edit="openEditor" @toggle="toggle"
-            @load-more="canLoad && !error && fetchPage()" @retry="fetchPage()"
+            @load-more="loadMore" @retry="retryPage"
             @sort-change="changeQuery(activeLabel, $event)" @reverse-change="changeQuery(activeLabel, sortBy, $event)" />
           <div v-if="error && items.length" class="text-center text-xs text-red-500" role="alert">
-            {{ error }} <button class="control" @click="fetchPage()">{{ t('common.retry') }}</button>
+            {{ error }} <button class="control" :disabled="!paginationReady || loading" @click="retryPage">{{ t('common.retry') }}</button>
           </div>
-          <button v-else-if="canLoad && !error" class="control w-full" @click="fetchPage()">{{ c('more') }}</button>
+          <button v-else-if="canLoad" class="control w-full" @click="loadMore">{{ c('more') }}</button>
           <ListEditor v-if="editor" :item="editor" :labels="labels" :busy="busy" :error="editorError" @close="closeEditor" @save="perform" />
         </template>
       </div>

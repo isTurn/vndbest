@@ -22,9 +22,9 @@ const labels = computed(() => [...systemLabels, ...folders.value])
 const localItems = computed(() => favorites.value.filter(f => f.type === 'vn').map(f => asListItem(f, labels.value)))
 const getLocalItem = id => localItems.value.find(item => id === item.id)
 
-function commitFolders(next) {
+function commitFolders(next, scope) {
   try {
-    writeAccountStorage(STORAGE_KEY, JSON.stringify(next))
+    writeAccountStorage(STORAGE_KEY, JSON.stringify(next), scope)
     folders.value = next
     storageError.value = ''
   } catch (err) {
@@ -35,24 +35,36 @@ function commitFolders(next) {
 }
 
 function saveFolder(name, id = null) {
-  captureAccountScope()
+  const scope = captureAccountScope()
+  if (typeof name !== 'string') return false
   const label = name.trim()
-  if (!label || folders.value.some(f => f.label === label && f.id !== id)) return false
+  if (!label || label.length > 48 || folders.value.some(f => f.label === label && f.id !== id)) return false
+  // A stale rename draft (for example after switching accounts) must not report a
+  // successful save without changing any folder, or silently turn into a create.
+  if (id != null && !folders.value.some(f => f.id === id)) return false
   if (id == null) {
-    // Never reuse IDs from deleted folders, even if their old memberships remain in a backup.
-    const nextId = Math.max(Date.now(), lastFolderId + 1, ...folders.value.map(f => f.id + 1))
+    // Backups can retain memberships for deleted folders. Reserve those IDs too,
+    // and do not let one imported MAX_SAFE_INTEGER ID make every new ID unsafe.
+    const used = new Set(folders.value.map(f => f.id))
+    for (const favorite of favorites.value) {
+      const ids = favorite.extra?.collection?.labelIds
+      if (Array.isArray(ids)) for (const labelId of ids) used.add(labelId)
+    }
+    let nextId = Math.max(Date.now(), lastFolderId + 1)
+    while (used.has(nextId)) nextId++
+    if (!Number.isSafeInteger(nextId)) return false
+    commitFolders([...folders.value, { id: nextId, label }], scope)
     lastFolderId = nextId
-    commitFolders([...folders.value, { id: nextId, label }])
   } else {
-    commitFolders(folders.value.map(f => f.id === id ? { id, label } : f))
+    commitFolders(folders.value.map(f => f.id === id ? { ...f, label } : f), scope)
   }
   return true
 }
 
 function deleteFolder(id) {
   // Membership is resolved only against existing folders. Orphan IDs are discarded on next edit.
-  captureAccountScope()
-  commitFolders(folders.value.filter(f => f.id !== id))
+  const scope = captureAccountScope()
+  commitFolders(folders.value.filter(f => f.id !== id), scope)
 }
 
 function changeLocalItems(items, action, expectedScope = captureAccountScope()) {

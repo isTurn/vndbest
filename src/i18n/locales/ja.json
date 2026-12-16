@@ -1,6 +1,7 @@
 {
   "common": {
     "save": "保存",
+    "remove": "削除",
     "settings": "設定",
     "login": "ログイン",
     "logout": "ログアウト",

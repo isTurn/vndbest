@@ -1,6 +1,7 @@
 {
   "common": {
     "save": "保存",
+    "remove": "删除",
     "settings": "设置",
     "login": "登录",
     "logout": "退出登录",
