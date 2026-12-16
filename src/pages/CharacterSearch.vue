@@ -13,17 +13,17 @@ import TraitChip from '@/components/TraitChip.vue'
 import TraitFilterModal from '@/components/TraitFilterModal.vue'
 import { SEX_ICONS } from '@/icons/icon-names'
 import { getCharacterList, getTraitList } from '@/api/vndb'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
+import { useSearchPages } from '@/composables/useSearchPages'
 import ErrorState from '@/components/ErrorState.vue'
-import { useImageLoader } from '@/composables/useImageLoader'
+import PrivacyImage from '@/components/PrivacyImage.vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { getById } = useSavedSearches()
-const imageLoader = useImageLoader()
 const searchBaseRef = ref(null)
 const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
@@ -32,12 +32,12 @@ const query = ref('')
 // 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
 const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 if (routeQuery.value) query.value = routeQuery.value
-const results = ref([])
-const isLoading = ref(false)
-const errorMsg = ref('')
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 25
+const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
+  (request, page) => getCharacterList(request.filters, { ...request.params, page, results: resultsPerPage }),
+  () => buildSearchQuery(),
+  { formatError: error => translateError(error, t, 'list.error_fetching') }
+)
 
 // 筛选状态
 const selectedTraits = ref([])
@@ -173,7 +173,6 @@ function hasActiveFilters() {
     || selectedSex.value !== 'all'
     || selectedBloodType.value !== 'all'
     || selectedRole.value !== 'all'
-    || getBirthdayFilter() !== null
     || isHeightActive()
     || isWeightActive()
     || isBustActive()
@@ -201,129 +200,93 @@ function clearAllFilters() {
 const sentinel = ref(null)
 let observer = null
 
-async function fetchData(q = '', reset = true) {
-  if (isLoading.value && !reset) return
-  
-  if (reset) {
-    page.value = 1
-    results.value = []
-    hasMore.value = false
+function buildSearchQuery(q = query.value) {
+  const filters = []
+  const searchQ = q
+
+  if (searchQ && searchQ.trim() !== '') {
+    filters.push(['search', '=', searchQ])
   }
-  
-  isLoading.value = true
-  errorMsg.value = ''
-  try {
-    const filters = []
-    const searchQ = q || query.value
 
-    if (searchQ && searchQ.trim() !== '') {
-      filters.push(['search', '=', searchQ])
+  // 选择的特征（多选用 or）
+  if (selectedTraits.value.length > 0) {
+    if (selectedTraits.value.length === 1) {
+      filters.push(['trait', '=', selectedTraits.value[0].id])
+    } else {
+      const traitFilters = selectedTraits.value.map(t => ['trait', '=', t.id])
+      filters.push(['or', ...traitFilters])
     }
-
-    // URL 参数中的 trait
-    const routeTrait = getSelectedTrait()
-    if (routeTrait) {
-      filters.push(['trait', '=', routeTrait])
-    }
-
-    // 选择的特征（多选用 or）
-    if (selectedTraits.value.length > 0) {
-      if (selectedTraits.value.length === 1) {
-        filters.push(['trait', '=', selectedTraits.value[0].id])
-      } else {
-        const traitFilters = selectedTraits.value.map(t => ['trait', '=', t.id])
-        filters.push(['or', ...traitFilters])
-      }
-    }
-
-    // 性别
-    if (selectedSex.value !== 'all') {
-      filters.push(['sex', '=', selectedSex.value])
-    }
-
-    // 血型
-    if (selectedBloodType.value !== 'all') {
-      filters.push(['blood_type', '=', selectedBloodType.value])
-    }
-
-    // 角色定位
-    if (selectedRole.value !== 'all') {
-      filters.push(['role', '=', selectedRole.value])
-    }
-
-    // 身高范围
-    if (heightRange.value[0] > defaultHeight[0]) {
-      filters.push(['height', '>=', heightRange.value[0]])
-    }
-    if (heightRange.value[1] < defaultHeight[1]) {
-      filters.push(['height', '<=', heightRange.value[1]])
-    }
-
-    // 体重范围
-    if (weightRange.value[0] > defaultWeight[0]) {
-      filters.push(['weight', '>=', weightRange.value[0]])
-    }
-    if (weightRange.value[1] < defaultWeight[1]) {
-      filters.push(['weight', '<=', weightRange.value[1]])
-    }
-
-    // 胸围范围
-    if (bustRange.value[0] > defaultBust[0]) {
-      filters.push(['bust', '>=', bustRange.value[0]])
-    }
-    if (bustRange.value[1] < defaultBust[1]) {
-      filters.push(['bust', '<=', bustRange.value[1]])
-    }
-
-    // 杯型
-    if (selectedCup.value !== 'all') {
-      filters.push(['cup', '=', selectedCup.value])
-    }
-
-    // 生日筛选
-    if (birthdayMonth.value > 0) {
-      filters.push(['birthday', '=', [birthdayMonth.value, birthdayDay.value]])
-    }
-
-    const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters[0] || [])
-
-    const res = await getCharacterList(finalFilters, {
-      page: page.value,
-      results: resultsPerPage,
-      sort: searchQ && searchQ.trim() !== '' ? 'searchrank' : 'id',
-      reverse: false
-    })
-    
-    if (res && res.results) {
-      if (reset) {
-        results.value = res.results
-      } else {
-        results.value = [...results.value, ...res.results]
-      }
-      hasMore.value = !!res.more
-    }
-  } catch (err) {
-    console.error('获取角色列表失败:', err)
-    errorMsg.value = translateError(err, t, 'list.error_fetching')
-  } finally {
-    isLoading.value = false
-    
-    // 如果首屏没填满，且还有数据，递归加载
-    nextTick(() => {
-      if (hasMore.value && !isLoading.value) {
-        const rect = sentinel.value?.getBoundingClientRect()
-        if (rect && rect.top < window.innerHeight + 100) {
-          loadMore()
-        }
-      }
-    })
   }
+
+  // 性别
+  if (selectedSex.value !== 'all') {
+    filters.push(['sex', '=', selectedSex.value])
+  }
+
+  // 血型
+  if (selectedBloodType.value !== 'all') {
+    filters.push(['blood_type', '=', selectedBloodType.value])
+  }
+
+  // 角色定位
+  if (selectedRole.value !== 'all') {
+    filters.push(['role', '=', selectedRole.value])
+  }
+
+  // 身高范围
+  if (heightRange.value[0] > defaultHeight[0]) {
+    filters.push(['height', '>=', heightRange.value[0]])
+  }
+  if (heightRange.value[1] < defaultHeight[1]) {
+    filters.push(['height', '<=', heightRange.value[1]])
+  }
+
+  // 体重范围
+  if (weightRange.value[0] > defaultWeight[0]) {
+    filters.push(['weight', '>=', weightRange.value[0]])
+  }
+  if (weightRange.value[1] < defaultWeight[1]) {
+    filters.push(['weight', '<=', weightRange.value[1]])
+  }
+
+  // 胸围范围
+  if (bustRange.value[0] > defaultBust[0]) {
+    filters.push(['bust', '>=', bustRange.value[0]])
+  }
+  if (bustRange.value[1] < defaultBust[1]) {
+    filters.push(['bust', '<=', bustRange.value[1]])
+  }
+
+  // 杯型
+  if (selectedCup.value !== 'all') {
+    filters.push(['cup', '=', selectedCup.value])
+  }
+
+  // 生日筛选
+  if (birthdayMonth.value > 0) {
+    filters.push(['birthday', '=', [birthdayMonth.value, birthdayDay.value]])
+  }
+
+  const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters[0] || [])
+  return { filters: finalFilters, params: { sort: q?.trim() ? 'searchrank' : 'id', reverse: false } }
+}
+
+async function fetchData(q = query.value, reset = true) {
+  const valid = await fetchPage(reset, reset ? buildSearchQuery(q) : undefined)
+  // Only a successful current page may trigger viewport autofill. Errors remain
+  // retryable at the same cursor instead of creating an automatic retry loop.
+  if (!valid) return
+  nextTick(() => {
+    if (valid() && hasMore.value && !isLoading.value && !errorMsg.value) {
+      const rect = sentinel.value?.getBoundingClientRect()
+      if (rect && rect.top < window.innerHeight + 100) loadMore()
+    }
+  })
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value++
-  await fetchData(query.value, false)
+  await fetchData(undefined, false)
 }
 
 function handleSearch(q) {
@@ -333,7 +296,7 @@ function handleSearch(q) {
 
 function handleClear() {
   query.value = ''
-  fetchData('', true)
+  fetchData(query.value, true)
 }
 
 function goToDetail(id) {
@@ -358,7 +321,7 @@ function setupObserver() {
   if (observer) observer.disconnect()
   
   observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && hasMore.value && !isLoading.value) {
+    if (entries[0].isIntersecting && hasMore.value && !isLoading.value && !errorMsg.value) {
       loadMore()
     }
   }, {
@@ -397,7 +360,8 @@ function handleRefresh() {
   fetchData(query.value, true)
 }
 
-onMounted(async () => {
+let disposed = false
+onMounted(() => {
   // 从 URL 解析身体数据筛选参数
   const hRange = parseRangeParam('height', 100, 200)
   if (hRange) { heightRange.value = hRange; showBodyFilters.value = true }
@@ -429,25 +393,27 @@ onMounted(async () => {
       applyFilters(saved.filters)
     }
   }
-  // 如果 URL 带了 trait 参数，先获取特征名称再加载数据
+  // Read the URL once into editable state. Enrich only that exact selection;
+  // clearing/replacing it while the name request is pending must stay cleared.
   const routeTrait = getSelectedTrait()
-  if (routeTrait) {
-    selectedTraits.value = [{ id: routeTrait, name: routeTrait, category: '', vn_count: 0 }]
-    try {
-      const res = await getTraitList(['id', '=', routeTrait], { results: 1 })
-      if (res && res.results && res.results.length > 0) {
-        const trait = res.results[0]
-        selectedTraits.value = [{ id: trait.id, name: trait.name, description: trait.description, group_name: trait.group_name, group_id: trait.group_id, char_count: trait.char_count }]
+  if (routeTrait && !savedId) {
+    selectedTraits.value = [{ id: routeTrait, name: routeTrait }]
+    const initialTraits = selectedTraits.value
+    getTraitList(['id', '=', routeTrait], { results: 1 }).then(res => {
+      if (!disposed && selectedTraits.value === initialTraits && res?.results?.length) {
+        selectedTraits.value = [{ ...res.results[0] }]
       }
-    } catch (err) {
-      console.error('获取特征详情失败:', err)
-    }
+    }).catch(err => {
+      if (!disposed && selectedTraits.value === initialTraits) console.error('Failed to load trait name:', err)
+    })
   }
   fetchData(query.value, true)
   setupObserver()
 })
 
 onUnmounted(() => {
+  disposed = true
+  invalidate()
   if (observer) observer.disconnect()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 })
@@ -455,6 +421,7 @@ onUnmounted(() => {
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发请求）
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
     fetchData()
@@ -481,27 +448,6 @@ watch(selectedCup, () => {
 watch([birthdayMonth, birthdayDay], () => {
   fetchData()
 })
-
-watch(
-  () => route.query.trait,
-  async (newTrait) => {
-    if (newTrait) {
-      // 先用 ID 作为占位名称
-      selectedTraits.value = [{ id: newTrait, name: newTrait, category: '', vn_count: 0 }]
-      // 通过 API 获取实际特征名称
-      try {
-        const res = await getTraitList(['id', '=', newTrait], { results: 1 })
-        if (res && res.results && res.results.length > 0) {
-          const trait = res.results[0]
-          selectedTraits.value = [{ id: trait.id, name: trait.name, description: trait.description, group_name: trait.group_name, group_id: trait.group_id, char_count: trait.char_count }]
-        }
-      } catch (err) {
-        console.error('获取特征详情失败:', err)
-      }
-    }
-    fetchData(query.value, true)
-  }
-)
 
 // 监听身体数据相关的 URL 参数变化（如从生日/身高链接跳转进来）
 watch(
@@ -900,30 +846,13 @@ const getSexClass = (sex) => {
         >
           <!-- Avatar/Image：比卡片小一圈，四周留白，四角保持圆角 -->
           <div class="relative shrink-0 overflow-hidden rounded-lg w-20 h-28 bg-neutral-50 dark:bg-neutral-900">
-            <ion-img
+            <PrivacyImage
               v-if="item.image?.url"
-              :key="`char-img-${item.id}-${imageLoader.getRetryCount(`char-${item.id}`)}`"
-              :src="item.image.url"
+              :image="item.image"
               :alt="item.name || ''"
-              class="w-full h-full object-cover transition-opacity duration-500"
-              :class="{ 'opacity-0': !imageLoader.isSuccess(`char-${item.id}`) }"
-              @ionImgWillLoad="imageLoader.onWillLoad(`char-${item.id}`)"
-              @ionImgDidLoad="imageLoader.onLoad(`char-${item.id}`)"
-              @ionError="imageLoader.onError(`char-${item.id}`)"
+              context="card"
+              class="w-full h-full object-cover"
             />
-            <ion-spinner
-              v-if="item.image?.url && imageLoader.isLoading(`char-${item.id}`)"
-              name="crescent"
-              class="absolute inset-0 m-auto z-10 text-neutral-400"
-              style="width: 20px; height: 20px;"
-            />
-            <div
-              v-if="item.image?.url && imageLoader.isError(`char-${item.id}`)"
-              @click.stop="imageLoader.retry(`char-${item.id}`)"
-              class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-900 z-10 cursor-pointer"
-            >
-              <Icon icon="lucide:refresh-cw" class="h-4 w-4 text-neutral-400" />
-            </div>
             <div v-if="!item.image?.url" class="w-full h-full flex items-center justify-center">
               <Icon icon="lucide:user" class="h-6 w-6 text-neutral-200 dark:text-neutral-600" />
             </div>
@@ -1002,9 +931,9 @@ const getSexClass = (sex) => {
 
       <!-- 错误态：网络/限流失败时显式提示，避免伪装成「查无此项」 -->
       <ErrorState
-        v-if="results.length === 0 && !isLoading && errorMsg"
+        v-if="!isLoading && errorMsg"
         :message="errorMsg"
-        @retry="handleRefresh"
+        @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
       <div v-if="results.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">

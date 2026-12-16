@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
@@ -9,19 +10,23 @@ import { SEX_ICONS } from '@/icons/icon-names'
 import { getCharacterDetail, getCharacterQuotes, getCharacterVoiceActors } from '@/api/vndb'
 import VnList from '@/components/VnList.vue'
 import { useTranslation } from '@/composables/useTranslation'
-import { useImageLoader } from '@/composables/useImageLoader'
+import PrivacyImage from '@/components/PrivacyImage.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { CapacitorHttp } from '@capacitor/core'
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'CharacterDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
 const { translateTraitName } = useTranslation()
-const imageLoader = useImageLoader()
 const { copyText } = useClipboard()
 const { showToast } = useToast()
 const characterId = ref(route.params.id)
@@ -67,8 +72,10 @@ function handleToggleCharFavorite() {
     subtitle: character.value.original || character.value.id,
     image: character.value.image?.thumbnail || character.value.image?.url || '',
     extra: {
+      imageSexual: character.value.image?.sexual,
       sex: character.value.sex,
-      blood_type: character.value.blood_type
+      blood_type: character.value.blood_type,
+      birthday: character.value.birthday
     }
   })
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
@@ -138,6 +145,7 @@ const getPlainTextFromBBCode = (text) => {
 }
 
 const resetDescriptionTranslation = () => {
+  requests.invalidate('translation')
   translatedDescription.value = ''
   translationLoading.value = false
   translationError.value = ''
@@ -145,15 +153,18 @@ const resetDescriptionTranslation = () => {
 }
 
 const resetQuoteTranslations = () => {
+  for (const id of Object.keys(quoteTranslations.value)) requests.invalidate(`quote:${id}`)
   quoteTranslations.value = {}
 }
 
 const translateQuote = async (quote) => {
+  if (!requests.activeId()) return
   const sourceText = (quote?.quote || '').trim()
   if (!sourceText || !quote?.id) return
 
   const current = quoteTranslations.value[quote.id] || {}
   if (current.loading) return
+  const owns = requests.begin(`quote:${quote.id}`, () => locale.value)
 
   quoteTranslations.value = {
     ...quoteTranslations.value,
@@ -182,6 +193,7 @@ const translateQuote = async (quote) => {
       }
     })
 
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) {
       throw new Error(t('vn.translation.empty'))
@@ -197,6 +209,7 @@ const translateQuote = async (quote) => {
       }
     }
   } catch (err) {
+    if (!owns()) return
     console.error('角色摘录翻译失败:', err)
     quoteTranslations.value = {
       ...quoteTranslations.value,
@@ -211,10 +224,12 @@ const translateQuote = async (quote) => {
 }
 
 const translateDescription = async () => {
+  if (!requests.activeId()) return
   const sourceText = getPlainTextFromBBCode(character.value?.description || '')
   if (!sourceText) return
 
   if (translationLoading.value) return
+  const owns = requests.begin('translation', () => locale.value)
 
   translationLoading.value = true
   translationError.value = ''
@@ -236,6 +251,7 @@ const translateDescription = async () => {
       }
     })
 
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) {
       throw new Error(t('vn.translation.empty'))
@@ -244,9 +260,11 @@ const translateDescription = async () => {
     translatedDescription.value = content
     translationSourceText.value = sourceText
   } catch (err) {
+    if (!owns()) return
     console.error('角色简介翻译失败:', err)
     translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
+    if (!owns()) return
     translationLoading.value = false
   }
 }
@@ -270,6 +288,8 @@ const groupTraits = (traits) => {
 }
 
 // 经过筛选后的特征数量
+const visibleInstances = computed(() => (character.value?.vns || []).filter(vn => (vn.spoiler || 0) <= traitSpoilerLevel.value))
+
 const filteredTraitCount = computed(() => {
   if (!character.value?.traits) return 0
   return character.value.traits.filter(t => {
@@ -305,12 +325,27 @@ const confirmTraitSpoilerLevel = () => {
 }
 
 async function fetchCharacterInfo() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  quotes.value = []
+  voiceActors.value = []
+  quotesLoading.value = false
+  vaLoading.value = false
+  resetDescriptionTranslation()
+  resetQuoteTranslations()
+  traitSpoilerLevel.value = 0
+  showTraitSexual.value = false
+  infoSheet.value = null
+  character.value = null
+  currentLoadedId.value = null
   loading.value = true
   error.value = null
   try {
     const res = await getCharacterDetail(characterId.value)
+    if (!owns()) return
     if (res && res.results && res.results.length > 0) {
       character.value = res.results[0]
+      currentLoadedId.value = requests.activeId()
       recordRecent({
         id: character.value.id,
         type: 'character',
@@ -329,42 +364,54 @@ async function fetchCharacterInfo() {
       error.value = t('vn.not_found')
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取角色详情失败:', err)
     error.value = translateError(err, t, 'common.error')
   } finally {
+    if (!owns()) return
     loading.value = false
   }
 }
 
 async function fetchQuotes() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('quotes')
+  const id = characterId.value
   if (!characterId.value) return
   quotesLoading.value = true
   quotesError.value = null
   try {
-    const res = await getCharacterQuotes(characterId.value)
+    const res = await getCharacterQuotes(id)
+    if (!owns()) return
     if (res && res.results) {
       quotes.value = res.results
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取角色台词失败:', err)
     quotesError.value = translateError(err, t, 'common.error')
   } finally {
+    if (!owns()) return
     quotesLoading.value = false
   }
 }
 
 // 拉取声优：跨作品去重，同一人物只保留一条，附带一个代表作标题
 async function fetchVoiceActors() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('voiceActors')
+  const id = characterId.value
   if (!characterId.value) return
   vaLoading.value = true
   voiceActors.value = []
   try {
-    const res = await getCharacterVoiceActors(characterId.value)
+    const res = await getCharacterVoiceActors(id)
+    if (!owns()) return
     const seen = new Set()
     const list = []
     for (const vn of res?.results || []) {
       for (const item of vn?.va || []) {
-        if (item?.character?.id !== characterId.value) continue
+        if (item?.character?.id !== id) continue
         const staffId = item?.staff?.id
         if (!staffId || seen.has(staffId)) continue
         seen.add(staffId)
@@ -380,9 +427,11 @@ async function fetchVoiceActors() {
     }
     voiceActors.value = list
   } catch (err) {
+    if (!owns()) return
     console.error('获取角色声优失败:', err)
     voiceActors.value = []
   } finally {
+    if (!owns()) return
     vaLoading.value = false
   }
 }
@@ -444,18 +493,23 @@ const getSexClass = (sex) => {
 const currentLoadedId = ref(null)
 
 watch(
-  () => route.params.id,
+  requests.activeId,
   (newId) => {
+    requests.invalidate()
     if (newId) {
       // 如果 ID 没变（从子页面返回），跳过重新加载以保留数据/位置状态
-      if (newId === currentLoadedId.value) return
-      currentLoadedId.value = newId
+      if (newId === currentLoadedId.value && !(loading.value || quotesLoading.value || vaLoading.value || translationLoading.value || Object.values(quoteTranslations.value).some(q => q.loading))) return
       characterId.value = newId
       fetchCharacterInfo()
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
+
+watch(locale, () => {
+  resetDescriptionTranslation()
+  resetQuoteTranslations()
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -519,30 +573,7 @@ watch(
       <!-- 角色基本信息卡片 -->
       <div class="flex flex-col sm:flex-row items-start gap-5 p-4 rounded-2xl border border-neutral-200 bg-neutral-50 shadow-xs dark:border-neutral-700 dark:bg-neutral-800">
         <div class="w-full sm:w-32 aspect-[3/4] sm:h-44 rounded-xl overflow-hidden flex-shrink-0 border border-neutral-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900 relative">
-          <ion-img
-            v-if="character.image?.url"
-            :key="`char-img-${imageLoader.getRetryCount('char-main')}`"
-            :src="character.image.url"
-            :alt="character.name || ''"
-            class="w-full h-full object-cover object-top transition-opacity duration-500"
-            :class="{ 'opacity-0': !imageLoader.isSuccess('char-main') }"
-            @ionImgWillLoad="imageLoader.onWillLoad('char-main')"
-            @ionImgDidLoad="imageLoader.onLoad('char-main')"
-            @ionError="imageLoader.onError('char-main')"
-          />
-          <ion-spinner
-            v-if="character.image?.url && imageLoader.isLoading('char-main')"
-            name="crescent"
-            class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-            style="width: 24px; height: 24px;"
-          />
-          <div
-            v-if="character.image?.url && imageLoader.isError('char-main')"
-            @click="imageLoader.retry('char-main')"
-            class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 z-10 cursor-pointer"
-          >
-            <Icon icon="lucide:refresh-cw" class="h-5 w-5 text-neutral-400 dark:text-neutral-500" />
-          </div>
+          <PrivacyImage v-if="character.image" :image="character.image" context="detail" :alt="character.name || ''" class="w-full h-full" />
           <div v-if="!character.image?.url" class="w-full h-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 text-neutral-300 dark:text-neutral-600">
             <Icon icon="lucide:user" class="h-12 w-12" />
           </div>
@@ -817,19 +848,34 @@ watch(
         </Transition>
       </Teleport>
 
+      <!-- The instance filter remains accessible even when every appearance is
+           hidden (or this character has no trait sheet). -->
+      <div v-if="character.vns?.length" class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('vn.characters.trait_spoiler_filter') }}</span>
+        <div class="inline-flex gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 p-1">
+          <button
+            v-for="level in [0, 1, 2]"
+            :key="level"
+            @click="handleSelectTraitSpoiler(level)"
+            class="rounded-full px-2.5 py-1 text-xs cursor-pointer"
+            :class="traitSpoilerLevel === level ? 'bg-white dark:bg-neutral-900 font-bold shadow-xs' : 'text-neutral-500'"
+          >{{ t(`vn.characters.trait_spoiler_${level}`) }}</button>
+        </div>
+      </div>
+
       <!-- Other Instances（其他出场作品） -->
-      <div v-if="character.vns && character.vns.length > 0" class="space-y-4 pt-2">
+      <div v-if="visibleInstances.length > 0" class="space-y-4 pt-2">
         <div class="flex items-center justify-between px-1">
           <div class="flex items-center gap-2">
             <div class="h-4 w-1 rounded-full bg-neutral-900 dark:bg-neutral-100"></div>
             <h3 class="text-sm font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-wider">{{ t('vn.other_instances') }}</h3>
           </div>
           <span class="text-[10px] font-bold text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">
-            {{ character.vns.length }}
+            {{ visibleInstances.length }}
           </span>
         </div>
         <VnList
-          :items="character.vns"
+          :items="visibleInstances"
           :show-sort="false"
           :compact="true"
           :show-footer-status="false"

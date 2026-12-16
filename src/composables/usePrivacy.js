@@ -1,112 +1,94 @@
-/**
- * 隐私与内容过滤 Composable
- * 读取 localStorage 中的隐私设置，提供过滤判断函数
- * 一律使用图标占位效果（无高斯模糊）
- */
+import { reactive, readonly } from 'vue'
 
-/**
- * 获取图片的 NSFW 等级
- * @param {Object} image - 包含 sexual 字段的图片对象
- * @returns {number} 0=安全, 1=性暗示, 2=露骨
- */
+const sections = {
+  cardList: { key: 'vndb_privacy_card_list', max: 3, defaults: { sexual_vn: 1, sexual_release: 1, nsfw_cover_vn: 1, nsfw_cover_release: 1 } },
+  detail: { key: 'vndb_privacy_detail', max: 1, defaults: { sexual_vn: 1, sexual_release: 1, nsfw_cover_vn: 1, nsfw_cover_release: 1 } },
+  screenshots: { key: 'vndb_privacy_screenshots', max: 2, defaults: { sexual_screenshot: 1, nsfw_screenshot: 1 } }
+}
+
+function validate(section, value) {
+  const { defaults, max } = sections[section]
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => {
+    const v = source[key]
+    return [key, Number.isInteger(v) && v >= 0 && v <= max ? v : fallback]
+  }))
+}
+
+function readSection(section) {
+  try {
+    return validate(section, JSON.parse(globalThis.localStorage?.getItem(sections[section].key) || 'null'))
+  } catch {
+    return validate(section, null)
+  }
+}
+
+const state = reactive(Object.fromEntries(Object.keys(sections).map(section => [section, readSection(section)])))
+export const privacySettings = readonly(state)
+
+/** Writes are validated and published synchronously, including to already-mounted Ionic pages. */
+export function setPrivacySettings(section, patch) {
+  if (!sections[section]) throw new TypeError('Unknown privacy settings section')
+  const next = validate(section, { ...state[section], ...patch })
+  // A failed write must not silently pretend the setting was saved.
+  globalThis.localStorage?.setItem(sections[section].key, JSON.stringify(next))
+  Object.assign(state[section], next)
+  return next
+}
+
+/** Refresh after backup/import or external storage changes. */
+export function refreshPrivacySettings() {
+  for (const section of Object.keys(sections)) Object.assign(state[section], readSection(section))
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === null || Object.values(sections).some(section => section.key === event.key)) refreshPrivacySettings()
+  })
+}
+
+/** VNDB represents severity as a scalar or a one-element array. */
 export function getImageNsfwLevel(image) {
   const raw = image?.sexual
   const value = Array.isArray(raw) ? Number(raw[0]) : Number(raw)
   if (!Number.isFinite(value) || value <= 0) return 0
-  // VNDB may encode sexual severity as a scalar or a one-element array.
   return value >= 2 ? 2 : 1
 }
 
+export function getCardAction(type, nsfwLevel) {
+  if (nsfwLevel === 0) return 'show'
+  const key = nsfwLevel >= 2 ? `nsfw_cover_${type}` : `sexual_${type}`
+  return ['show', 'blur', 'blur_card', 'hide'][state.cardList[key] ?? 1] ?? 'blur'
+}
+
+export function getDetailAction(type, nsfwLevel) {
+  if (nsfwLevel === 0) return 'show'
+  const key = nsfwLevel >= 2 ? `nsfw_cover_${type}` : `sexual_${type}`
+  return (state.detail[key] ?? 1) === 0 ? 'show' : 'hide'
+}
+
+export function getScreenshotAction(nsfwLevel) {
+  if (nsfwLevel === 0) return 'show'
+  const key = nsfwLevel >= 2 ? 'nsfw_screenshot' : 'sexual_screenshot'
+  return ['show', 'blur', 'hide'][state.screenshots[key] ?? 1] ?? 'blur'
+}
+
+/** Unrated third-party/local images are not assumed safe. Never attach their URL when protected. */
+export function getImageAction(image, { context = 'card', type = 'vn' } = {}) {
+  if (!image) return 'show'
+  const raw = image?.sexual
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const rated = (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) && Number(value) >= 0
+  const level = rated ? getImageNsfwLevel(image) : 2
+  if (context === 'detail') return getDetailAction(type, level)
+  if (context === 'screenshot') return getScreenshotAction(level)
+  return getCardAction(type, level)
+}
+
+export function canLoadImage(image, options) {
+  return getImageAction(image, options) === 'show'
+}
+
 export function usePrivacy() {
-  const defaultCardListSettings = {
-    sexual_vn: 1,
-    sexual_release: 1,
-    nsfw_cover_vn: 1,
-    nsfw_cover_release: 1
-  }
-
-  const defaultDetailSettings = {
-    sexual_vn: 1,
-    sexual_release: 1,
-    nsfw_cover_vn: 1,
-    nsfw_cover_release: 1
-  }
-
-  const defaultScreenshotSettings = {
-    sexual_screenshot: 1,
-    nsfw_screenshot: 1
-  }
-
-  const parseJson = (key, defaults) => {
-    try {
-      return {
-        ...defaults,
-        ...(JSON.parse(localStorage.getItem(key)) || {})
-      }
-    } catch {
-      return { ...defaults }
-    }
-  }
-
-  const getCardListSettings = () => parseJson('vndb_privacy_card_list', defaultCardListSettings)
-  const getDetailSettings = () => parseJson('vndb_privacy_detail', defaultDetailSettings)
-  const getScreenshotSettings = () => parseJson('vndb_privacy_screenshots', defaultScreenshotSettings)
-
-  /**
-   * 获取卡片列表的过滤动作
-   * @param {'vn'|'release'} type
-   * @param {number} nsfwLevel - 0, 1, 2
-   * @returns {'show'|'blur'|'blur_card'|'hide'}
-   */
-  function getCardAction(type, nsfwLevel) {
-    if (nsfwLevel === 0) return 'show'
-    const cl = getCardListSettings()
-    const actionMap = ['show', 'blur', 'blur_card', 'hide']
-    if (nsfwLevel >= 2) {
-      const v = cl[`nsfw_cover_${type}`] || 0
-      if (v > 0) return actionMap[v] || 'show'
-    }
-    return actionMap[cl[`sexual_${type}`] || 0] || 'show'
-  }
-
-  /**
-   * 获取详情页封面的过滤动作
-   * @param {'vn'|'release'} type
-   * @param {number} nsfwLevel
-   * @returns {'show'|'hide'}
-   */
-  function getDetailAction(type, nsfwLevel) {
-    if (nsfwLevel === 0) return 'show'
-    const dp = getDetailSettings()
-    if (nsfwLevel >= 2) {
-      const v = dp[`nsfw_cover_${type}`] || 0
-      if (v > 0) return v >= 1 ? 'hide' : 'show'
-    }
-    return (dp[`sexual_${type}`] || 0) >= 1 ? 'hide' : 'show'
-  }
-
-  /**
-   * 获取截图的过滤动作
-   * 缩略图始终可点击打开大图，大图中根据设置决定是否模糊
-   * @param {number} nsfwLevel
-   * @returns {'show'|'blur'|'hide'}
-   *   - show: 缩略图正常，大图正常
-   *   - blur: 缩略图正常，大图模糊+眼睛图标
-   *   - hide: 缩略图显示占位图标，不打开大图
-   */
-  function getScreenshotAction(nsfwLevel) {
-    if (nsfwLevel === 0) return 'show'
-    const sc = getScreenshotSettings()
-    if (nsfwLevel >= 2) {
-      const v = sc.nsfw_screenshot || 0
-      if (v === 1) return 'blur'
-      if (v === 2) return 'hide'
-    }
-    const v = sc.sexual_screenshot || 0
-    if (v === 1) return 'blur'
-    if (v === 2) return 'hide'
-    return 'show'
-  }
-
-  return { getCardAction, getDetailAction, getScreenshotAction }
+  return { privacySettings, setPrivacySettings, refreshPrivacySettings, getCardAction, getDetailAction, getScreenshotAction, getImageAction, canLoadImage }
 }

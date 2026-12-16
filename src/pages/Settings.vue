@@ -8,7 +8,7 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { IonPage, IonContent } from '@ionic/vue'
 import { useTheme } from '@/composables/useTheme'
 import { useBackground } from '@/composables/useBackground'
 import { SETTINGS_SECTION_ICONS, THEME_OPTION_ICONS, APP_ICON_NAMES } from '@/icons/icon-names'
@@ -47,7 +47,8 @@ import { cacheManager } from '@/utils/cacheManager'
 import { useToast } from '@/composables/useToast'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useFavorites } from '@/composables/useFavorites'
-import { useImageLoader } from '@/composables/useImageLoader'
+import PrivacyImage from '@/components/PrivacyImage.vue'
+import { usePrivacy } from '@/composables/usePrivacy'
 import {
   getCrossSearchBrowserMode,
   setCrossSearchBrowserMode,
@@ -73,7 +74,6 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { themeMode } = useTheme()
 const { showToast } = useToast()
-const imageLoader = useImageLoader()
 const {
   appVersion: APP_VERSION,
   updateState,
@@ -312,39 +312,15 @@ function savePriority() {
 }
 
 // ====== 隐私与内容过滤设置 ======
-const defaultPrivacyCardList = {
-  sexual_vn: 1,
-  sexual_release: 1,
-  nsfw_cover_vn: 1,
-  nsfw_cover_release: 1
-}
+const { privacySettings, setPrivacySettings, getImageAction } = usePrivacy()
+const privacyCardList = computed(() => privacySettings.cardList)
+const privacyDetail = computed(() => privacySettings.detail)
+const privacyScreenshots = computed(() => privacySettings.screenshots)
 
-const defaultPrivacyDetail = {
-  sexual_vn: 1,
-  sexual_release: 1,
-  nsfw_cover_vn: 1,
-  nsfw_cover_release: 1
+function updatePrivacy(section, key, value) {
+  try { setPrivacySettings(section, { [key]: value }) }
+  catch (err) { showToast(String(err?.message || err), 'error') }
 }
-
-const defaultPrivacyScreenshots = {
-  sexual_screenshot: 1,
-  nsfw_screenshot: 1
-}
-
-function mergePrivacySettings(storageKey, defaults) {
-  try {
-    return {
-      ...defaults,
-      ...(JSON.parse(localStorage.getItem(storageKey) || 'null') || {})
-    }
-  } catch {
-    return { ...defaults }
-  }
-}
-
-const privacyCardList = ref(mergePrivacySettings('vndb_privacy_card_list', defaultPrivacyCardList))
-const privacyDetail = ref(mergePrivacySettings('vndb_privacy_detail', defaultPrivacyDetail))
-const privacyScreenshots = ref(mergePrivacySettings('vndb_privacy_screenshots', defaultPrivacyScreenshots))
 
 const cardListOptions = [
   { value: 0, label: 'settings.privacy.option_show_all' },
@@ -363,16 +339,6 @@ const screenshotOptions = [
   { value: 1, label: 'settings.privacy.option_blur_thumb' },
   { value: 2, label: 'settings.privacy.option_hide_screenshot' }
 ]
-
-function savePrivacySettings() {
-  localStorage.setItem('vndb_privacy_card_list', JSON.stringify(privacyCardList.value))
-  localStorage.setItem('vndb_privacy_detail', JSON.stringify(privacyDetail.value))
-  localStorage.setItem('vndb_privacy_screenshots', JSON.stringify(privacyScreenshots.value))
-}
-
-watch(privacyCardList, savePrivacySettings, { deep: true })
-watch(privacyDetail, savePrivacySettings, { deep: true })
-watch(privacyScreenshots, savePrivacySettings, { deep: true })
 
 watch(currentLang, (newLang) => {
   locale.value = newLang
@@ -470,6 +436,14 @@ function goToLogin() {
 // ====== 本地收藏管理 ======
 const { favorites: favList, counts: favCounts, removeFavorite: removeFav, clearFavorites: clearFavs } = useFavorites()
 const favActiveType = ref('all')
+const localScopeNotice = computed(() => {
+  const messages = {
+    en: 'Local favorites, folders and playtime are separate for each account and environment (live/sandbox). Older unattributed data stays on this device and is available when signed out; it is not deleted or moved into a new account.',
+    ja: 'ローカルのお気に入り・フォルダー・プレイ時間は、アカウントと環境（本番／サンドボックス）ごとに保存されます。以前のアカウント未指定データは端末に残り、ログアウト時に利用できます。削除や新しいアカウントへの移動は行いません。',
+    zh: '本地收藏、文件夹和游玩时长按账号及环境（正式／沙盒）分别保存。旧版未归属账号的数据仍保留在本机，退出登录后可查看；不会被删除，也不会自动迁入新账号。'
+  }
+  return messages[String(locale.value).split('-')[0]] || messages.zh
+})
 const favFilterTypes = computed(() => [
   { key: 'all', label: `${t('favorites.all')} (${favCounts.value.all})` },
   { key: 'vn', label: `${t('favorites.item_types.vn')} (${favCounts.value.vn})` },
@@ -479,10 +453,19 @@ const favFilterTypes = computed(() => [
   { key: 'producer', label: `${t('favorites.item_types.producer')} (${favCounts.value.producer})` }
 ])
 
-const filteredFavorites = computed(() => {
-  if (favActiveType.value === 'all') return favList.value
-  return favList.value.filter(item => item.type === favActiveType.value)
-})
+const revealedFavorites = ref(new Set())
+watch([favList, () => privacySettings], () => { revealedFavorites.value = new Set() }, { deep: true, flush: 'sync' })
+function revealFavorite(item) { revealedFavorites.value = new Set([...revealedFavorites.value, item.id]) }
+function favoriteImage(item) {
+  if (!item.image) return null
+  return typeof item.image === 'object' ? item.image : { url: item.image, sexual: item.extra?.imageSexual ?? item.extra?.sexual }
+}
+function favoriteAction(item) {
+  return getImageAction(favoriteImage(item), { type: item.type === 'release' ? 'release' : 'vn' })
+}
+const filteredFavorites = computed(() => favList.value.filter(item =>
+  (favActiveType.value === 'all' || item.type === favActiveType.value) && favoriteAction(item) !== 'hide'
+))
 
 function handleNavigateFavorite(item) {
   if (!item || !item.id) return
@@ -887,7 +870,7 @@ const themeOptions = [
                       v-for="opt in cardListOptions"
                       :key="opt.value"
                       type="button"
-                      @click="privacyCardList[key] = opt.value"
+                      @click="updatePrivacy('cardList', key, opt.value)"
                       class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
                       :class="privacyCardList[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
                     >
@@ -915,7 +898,7 @@ const themeOptions = [
                       v-for="opt in detailOptions"
                       :key="opt.value"
                       type="button"
-                      @click="privacyDetail[key] = opt.value"
+                      @click="updatePrivacy('detail', key, opt.value)"
                       class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
                       :class="privacyDetail[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
                     >
@@ -943,7 +926,7 @@ const themeOptions = [
                       v-for="opt in screenshotOptions"
                       :key="opt.value"
                       type="button"
-                      @click="privacyScreenshots[key] = opt.value"
+                      @click="updatePrivacy('screenshots', key, opt.value)"
                       class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
                       :class="privacyScreenshots[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
                     >
@@ -963,6 +946,7 @@ const themeOptions = [
               <Icon icon="lucide:info" class="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
               <div class="leading-relaxed">
                 <span>{{ t('favorites.notice') }}</span>
+                <p class="mt-1.5">{{ localScopeNotice }}</p>
               </div>
             </div>
 
@@ -1021,46 +1005,11 @@ const themeOptions = [
                 <div class="flex items-center gap-3 min-w-0 flex-1">
                   <!-- 缩略图 / 图标 -->
                   <div class="relative h-14 w-11 shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800">
-                    <ion-img
-                      v-if="item.image"
-                      :key="`fav-${item.type}-${item.id}-${imageLoader.getRetryCount(`fav-${item.type}-${item.id}`)}`"
-                      :src="imageLoader.resolveSrc(`fav-${item.type}-${item.id}`, item.image)"
-                      :alt="item.title"
-                      class="h-full w-full object-cover transition-opacity duration-300"
-                      :class="{ 'opacity-0': !imageLoader.isSuccess(`fav-${item.type}-${item.id}`) }"
-                      @ionImgWillLoad="imageLoader.onWillLoad(`fav-${item.type}-${item.id}`)"
-                      @ionImgDidLoad="imageLoader.onLoad(`fav-${item.type}-${item.id}`)"
-                      @ionError="imageLoader.onError(`fav-${item.type}-${item.id}`)"
-                    />
-                    <ion-spinner
-                      v-if="item.image && imageLoader.isLoading(`fav-${item.type}-${item.id}`)"
-                      name="crescent"
-                      class="absolute inset-0 m-auto z-10 text-neutral-400"
-                      style="width: 14px; height: 14px;"
-                    />
-                    <div
-                      v-if="item.image && imageLoader.isError(`fav-${item.type}-${item.id}`)"
-                      @click.stop="imageLoader.retry(`fav-${item.type}-${item.id}`)"
-                      class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-                    >
-                      <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                    </div>
-                    <div v-if="!item.image" class="flex h-full w-full items-center justify-center">
-                      <Icon
-                        :icon="
-                          item.type === 'vn' ? 'lucide:gamepad-2' :
-                          item.type === 'release' ? 'lucide:package' :
-                          item.type === 'character' ? 'lucide:user-circle' :
-                          item.type === 'staff' ? 'lucide:users' :
-                          item.type === 'producer' ? 'lucide:building-2' : 'lucide:bookmark'
-                        "
-                        class="h-5 w-5 text-neutral-400 dark:text-neutral-500"
-                      />
-                    </div>
+                    <PrivacyImage :image="favoriteImage(item)" :type="item.type === 'release' ? 'release' : 'vn'" :alt="item.title" class="h-full w-full" @reveal="revealFavorite(item)" />
                   </div>
 
                   <!-- 文本信息 -->
-                  <div class="min-w-0 flex-1 space-y-1">
+                  <div class="min-w-0 flex-1 space-y-1" :class="{ 'blur-md select-none': favoriteAction(item) === 'blur_card' && !revealedFavorites.has(item.id) }">
                     <div class="flex items-center gap-1.5">
                       <span class="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200/80 dark:border-neutral-700/80">
                         {{ t(`favorites.item_types.${item.type}`) }}

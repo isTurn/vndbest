@@ -165,9 +165,10 @@ class IdbStorage {
     })
   }
 
-  async set(key, data, ttl) {
+  async set(key, data, ttl, isCurrent = () => true) {
     const db = await this._getDb()
-    if (!db) return false
+    // Opening IndexedDB may finish after clear(); never resurrect an old write.
+    if (!db || !isCurrent()) return false
 
     const expireAt = ttl ? Date.now() + ttl : null
     const record = {
@@ -290,6 +291,8 @@ class CacheManager {
     this.memory = new MemoryCache(300)
     this.idb = new IdbStorage()
     this.inFlightRequests = new Map()
+    this.cacheWriteOwners = new Map()
+    this.generation = 0
 
     // 初始化时低优先级后台清理一次过期条目
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
@@ -311,6 +314,7 @@ class CacheManager {
    */
   async get(key, options = {}) {
     const { persistent = true } = options
+    const generation = this.generation
 
     // 1. 查内存
     const memData = this.memory.get(key)
@@ -332,6 +336,7 @@ class CacheManager {
       } finally {
         clearTimeout(timer)
       }
+      if (generation !== this.generation) return null
       if (record && record.data !== null && record.data !== undefined) {
         // Preserve the original expiry when promoting a disk entry to memory.
         const remaining = record.expireAt == null ? CACHE_TTL.SHORT : record.expireAt - Date.now()
@@ -353,14 +358,18 @@ class CacheManager {
     const {
       ttl = CACHE_TTL.SHORT,
       persistent = false,
+      isCurrent = () => true,
     } = options
+    const generation = this.generation
+    const canWrite = () => generation === this.generation && isCurrent()
+    if (!canWrite()) return
 
     // 写入内存
     this.memory.set(key, data, ttl)
 
-    // 写入 IndexedDB
+    // Check again after asynchronous database initialization.
     if (persistent) {
-      await this.idb.set(key, data, ttl)
+      await this.idb.set(key, data, ttl, canWrite)
     }
   }
 
@@ -376,6 +385,10 @@ class CacheManager {
    * 清除所有缓存数据
    */
   async clear() {
+    // Invalidate synchronously, including API owners and pending disk promotions.
+    this.generation++
+    for (const owner of this.cacheWriteOwners.values()) owner.valid = false
+    this.cacheWriteOwners.clear()
     this.memory.clear()
     this.inFlightRequests.clear()
     await this.idb.clear()

@@ -1,14 +1,11 @@
 /**
  * 让内置浏览器（@capgo/inappbrowser 的 WebView）记住登录态。
  *
- * 背景：WebView 的 CookieManager 把「没有 Max-Age/Expires 的会话 cookie」放在内存里，
- * 应用进程被系统回收（用户划掉后台 / 系统内存不足）后这些 cookie 就没了，
- * 站点只能让你重新登录。Capacitor 主 WebView 与内嵌 WebView 共用同一个
- * CookieManager（进程级单例），所以只要把 cookie 落盘 + 补上有效期即可。
+ * 背景：WebView 的 CookieManager 写盘是异步的，进程被回收前未落盘的 cookie 会丢。
+ * Capacitor 主 WebView 与内嵌 WebView 共用同一个进程级 CookieManager。
  *
- * 具体做两件事：
- * 1. persistCookies()：调原生 CookieKeeper 把 cookie 重写为一年有效期并 flush 落盘。
- * 2. flushCookies()：只刷盘，不改 cookie 属性。
+ * 只调用 flush 把待写盘 cookie 落盘，不重写 cookie 名称、Path、Secure、HttpOnly、
+ * SameSite 或有效期；会话 cookie 的生命周期由站点决定。persistCookies() 为兼容旧调用保留。
  *
  * Web 端（浏览器调试）没有原生插件，全部降级为 no-op。
  */
@@ -43,7 +40,7 @@ export async function flushCookies() {
 }
 
 /**
- * 把会话 cookie 转成持久 cookie（一年）并落盘。
+ * 兼容旧调用：仅 flush 落盘，不改变站点 cookie 属性和有效期。
  * 在「打开过外链之后」和「应用退到后台之前」调用。
  */
 export async function persistCookies() {
@@ -73,8 +70,7 @@ let installed = false
 /**
  * 装全局兜底：
  * - 切后台/划掉后台前（visibilityState === 'hidden'）→ 刷盘
- * - 从内置浏览器返回 App（重新 visible）→ 把刚登录/刚过 Cloudflare 验证拿到的
- *   会话 cookie 转成持久 cookie，这是最关键的一次
+ * - 从内置浏览器返回 App（重新 visible）→ flush 新的登录 cookie（保留站点属性）
  * 与 MainActivity.onPause() 里的原生 flush 互为保险。
  */
 export function installCookieKeeper() {

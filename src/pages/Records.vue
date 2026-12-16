@@ -1,18 +1,22 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import { getUserList } from '@/api/vndb'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { usePlayLog } from '@/composables/usePlayLog'
-import { getLengthVote } from '@/utils/lengthVote'
-import { loadLibrary, collectTitles, reportYears, buildReport, hours, renderPoster } from '@/utils/playReport'
+import { getLengthVote, lengthVoteRevision } from '@/utils/lengthVote'
+import { loadLibrary, collectTitles, reportYears, buildReport, hours, renderPoster, chartHeight } from '@/utils/playReport'
+import PrivacyImage from '@/components/PrivacyImage.vue'
+import { useWords } from '@/composables/useWords'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
 
 const { t, locale } = useI18n({ useScope: 'local', messages })
+const w = useWords()
 const { localItems } = useLocalCollection()
 const { books } = usePlayLog()
 const rows = ref([])
@@ -26,8 +30,13 @@ const priority = computed(() => {
 const library = computed(() => collectTitles(rows.value, localItems.value, books.value, lengthVotes.value, priority.value))
 const years = computed(() => reportYears(library.value, new Date().getFullYear()))
 const report = computed(() => buildReport(library.value, year.value))
-const lengthVotes = ref({})
-const isLoggedIn = computed(() => !!localStorage.getItem('vndb_api_token'))
+const lengthVotes = computed(() => {
+  void lengthVoteRevision.value
+  const ids = new Set([...Object.keys(books.value), ...rows.value.map(item => item.vn?.id || item.id), ...localItems.value.map(item => item.vn?.id || item.id)])
+  return Object.fromEntries([...ids].map(id => [id, getLengthVote(id)]).filter(([,vote]) => vote))
+})
+const isLoggedIn = ref(false)
+let generation = 0, active = false
 const monthNames = computed(() => {
   const formatter = new Intl.DateTimeFormat(locale.value || 'zh', { month: 'short' })
   return Array.from({ length: 12 }, (_, i) => formatter.format(new Date(2020, i, 1)))
@@ -41,33 +50,27 @@ const heatColumns = computed(() => {
   return Array.from({ length: result.length / 7 }, (_, i) => result.slice(i * 7, i * 7 + 7))
 })
 async function load() {
+  const run = ++generation
+  const scope = captureAccountScope()
+  const current = () => active && run === generation && isCurrentAccountScope(scope)
+  isLoggedIn.value = /^u\d+$/.test(scope.account)
   loading.value = true
   error.value = ''
   rows.value = []
   loadedCount.value = 0
   try {
     if (isLoggedIn.value) {
-      rows.value = await loadLibrary(params => getUserList({
+      const result = await loadLibrary(params => getUserList({
         ...params,
         results: 100,
         sort: 'id',
         fields: 'id, vote, voted, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
-      }), () => loading.value, n => { loadedCount.value = n })
+      }), current, n => { if (current()) loadedCount.value = n })
+      if (current()) rows.value = result
     }
-    const all = {}
-    const ids = new Set([
-      ...Object.keys(books.value),
-      ...rows.value.map(item => item.vn?.id || item.id),
-      ...localItems.value.map(item => item.vn?.id || item.id)
-    ])
-    for (const id of ids) {
-      const vote = getLengthVote(id)
-      if (vote) all[id] = vote
-    }
-    lengthVotes.value = all
   } catch (e) {
-    error.value = e?.message || 'load'
-  } finally { loading.value = false }
+    if (current()) error.value = e?.message || 'load'
+  } finally { if (current()) loading.value = false }
 }
 function refresh() { load() }
 // Reach for the thumbnail first; it is already the size the cover box needs.
@@ -81,7 +84,15 @@ async function exportPoster() {
     await saveFile(`vndbest-${year.value}-top10.png`, blob, 'image/png')
   } catch { error.value = t('exportFailed') }
 }
-onMounted(load)
+const unsubscribeScope = onAccountScopeChange(() => {
+  ++generation
+  rows.value = []
+  isLoggedIn.value = /^u\d+$/.test(captureAccountScope().account)
+  if (active) load()
+})
+onIonViewWillEnter(() => { active = true; load() })
+onIonViewWillLeave(() => { active = false; ++generation; loading.value = false })
+onBeforeUnmount(() => { active = false; ++generation; unsubscribeScope() })
 </script>
 
 <template>
@@ -97,12 +108,13 @@ onMounted(load)
         <section class="report-card">
           <div class="row justify-between gap-2"><h2>{{ year }} {{ t('annual') }}</h2><select v-model.number="year" :aria-label="t('year')"><option v-for="y in years" :key="y" :value="y">{{ y }}</option><option v-if="!years.includes(year)" :value="year">{{ year }}</option></select></div>
           <p class="basis">{{ t('basis') }}</p>
+          <p class="basis">{{ w('年度评分优先按评分日期归属；缺少日期时使用通关日期（本年回退 ', 'Ratings use the vote date; completion date is a fallback when unavailable (this year: ', '年間評価は評価日を優先し、不明な場合はクリア日を使用（今年の代替 ') }}{{ report.ratingFallback }}{{ w(' 项）。无日期评分不计入年度：',' fallback). Undated ratings excluded: ','件）。日付不明の除外：') }}{{ report.ratingUndated }}</p>
           <div class="stats-grid"><div><b>{{ report.completed }}</b><small>{{ t('months') }}</small></div><div><b>{{ report.all.count }}</b><small>{{ t('count') }}</small></div><div><b>{{ report.all.rated }}</b><small>{{ t('rated') }}</small></div><div><b>{{ hours(report.ms) }}</b><small>{{ t('duration') }}</small></div></div>
         </section>
-        <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${Math.max(4, n * 18)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
-        <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${Math.max(4, n * 13)}px` }" /><small>{{ n }}</small></div></div></section>
+        <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
+        <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
-        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="!report.top.length" @click="exportPoster"><Icon icon="lucide:download" /> {{ t('export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><img v-if="topCover(item)" :src="topCover(item)" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
+        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="!report.top.length" @click="exportPoster"><Icon icon="lucide:download" /> {{ t('export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p class="muted note">{{ t('noRecords') }}</p>
       </div>
     </ion-content>

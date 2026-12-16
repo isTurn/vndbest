@@ -16,6 +16,7 @@
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { ref } from 'vue'
+import { MAX_IMAGE_BYTES, validateImageFile } from './imageSearch.js'
 
 const ShareImage = registerPlugin('ShareImage')
 
@@ -53,9 +54,38 @@ export async function consumeSharedImage() {
       console.warn('[sharedImage] read failed:', response.status, res.path)
       return null
     }
-    const blob = await response.blob()
+    // Never decode (or accumulate an unbounded shared response) before checking size.
+    const declaredSize = Number(response.headers?.get('content-length'))
+    if (declaredSize > MAX_IMAGE_BYTES) {
+      await response.body?.cancel()
+      return null
+    }
+    let blob
+    if (response.body?.getReader) {
+      const reader = response.body.getReader()
+      const chunks = []
+      let size = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value.byteLength
+          if (size > MAX_IMAGE_BYTES) {
+            await reader.cancel()
+            return null
+          }
+          chunks.push(value)
+        }
+        blob = new Blob(chunks, { type: response.headers?.get('content-type') || '' })
+      } finally {
+        reader.releaseLock()
+      }
+    } else {
+      blob = await response.blob()
+    }
     const name = res.name || 'shared-image.jpg'
     const type = res.mimeType || blob.type || 'image/jpeg'
+    validateImageFile({ size: blob.size, type })
     return new File([blob], name, { type })
   } catch (e) {
     console.warn('[sharedImage] consume failed:', e)

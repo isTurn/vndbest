@@ -128,25 +128,14 @@
                 {{ t('image_search.vndb_matches') }}
               </p>
               <button
-                v-for="work in sbWorks"
+                v-for="work in visibleSbWorks"
                 :key="work.id"
                 type="button"
                 class="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-neutral-200 bg-white p-2.5 text-left transition hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:border-neutral-600 dark:hover:bg-neutral-800/60"
                 @click="openSearchBoxWork(work)"
               >
-                <img
-                  v-if="work.image"
-                  :src="work.image"
-                  alt=""
-                  class="h-14 w-10 shrink-0 rounded object-cover"
-                />
-                <span
-                  v-else
-                  class="flex h-14 w-10 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-400 dark:bg-neutral-800"
-                >
-                  <Icon icon="lucide:image" class="h-4 w-4" />
-                </span>
-                <span class="min-w-0 flex-1">
+                <PrivacyImage :image="work.image" @reveal="revealCard(work)" class="h-14 w-10 shrink-0 rounded" />
+                <span class="min-w-0 flex-1" :class="{ 'blur-md select-none': maskCard(work) }">
                   <span class="block truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{{ work.title }}</span>
                   <span v-if="work.subtitle" class="mt-0.5 block truncate text-xs text-neutral-500 dark:text-neutral-400">{{ work.subtitle }}</span>
                   <span v-if="work.tags.length" class="mt-1 flex flex-wrap gap-1">
@@ -168,23 +157,12 @@
                 {{ t('image_search.searchbox_characters') }}
               </p>
               <div
-                v-for="character in sbCharacters"
+                v-for="character in visibleSbCharacters"
                 :key="character.title"
                 class="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-2.5 dark:border-neutral-700 dark:bg-neutral-900"
               >
-                <img
-                  v-if="character.image"
-                  :src="character.image"
-                  alt=""
-                  class="h-10 w-10 shrink-0 rounded object-cover"
-                />
-                <span
-                  v-else
-                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-400 dark:bg-neutral-800"
-                >
-                  <Icon icon="lucide:user" class="h-4 w-4" />
-                </span>
-                <span class="min-w-0 flex-1">
+                <PrivacyImage :image="character.image" @reveal="revealCard(character)" class="h-10 w-10 shrink-0 rounded" />
+                <span class="min-w-0 flex-1" :class="{ 'blur-md select-none': maskCard(character) }">
                   <span class="block truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ character.title }}</span>
                   <span v-if="character.subtitle" class="mt-0.5 block truncate text-xs text-neutral-500 dark:text-neutral-400">{{ character.subtitle }}</span>
                 </span>
@@ -245,25 +223,14 @@
                   {{ t('image_search.vndb_matches') }}
                 </p>
                 <button
-                  v-for="vn in work.vns"
+                  v-for="vn in visibleVns(work)"
                   :key="vn.id"
                   type="button"
                   class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-neutral-200 px-2 py-2 text-left transition hover:border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:border-neutral-600 dark:hover:bg-neutral-800/60"
                   @click="openVn(vn)"
                 >
-                  <img
-                    v-if="vn.image?.thumbnail || vn.image?.url"
-                    :src="vn.image.thumbnail || vn.image.url"
-                    alt=""
-                    class="h-11 w-8 shrink-0 rounded object-cover"
-                  />
-                  <span
-                    v-else
-                    class="flex h-11 w-8 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-400 dark:bg-neutral-800"
-                  >
-                    <Icon icon="lucide:image" class="h-4 w-4" />
-                  </span>
-                  <span class="min-w-0 flex-1">
+                  <PrivacyImage :image="vn.image" @reveal="revealCard(vn)" class="h-11 w-8 shrink-0 rounded" />
+                  <span class="min-w-0 flex-1" :class="{ 'blur-md select-none': maskCard(vn) }">
                     <span class="block truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ vn.title }}</span>
                     <span v-if="vn.alttitle" class="block truncate text-xs text-neutral-500 dark:text-neutral-400">{{ vn.alttitle }}</span>
                     <span v-if="vn.released" class="block text-xs text-neutral-400 dark:text-neutral-500">{{ String(vn.released).slice(0, 4) }}</span>
@@ -293,12 +260,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillLeave, onIonViewDidEnter } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import PrivacyImage from '@/components/PrivacyImage.vue'
+import { getImageAction, privacySettings } from '@/composables/usePrivacy'
 import { searchByImage, prepareImageFile } from '@/utils/imageSearch'
 import { searchByImageOnSearchBox, prepareImageForSearchBox } from '@/utils/searchboxSearch'
 import { getVnList } from '@/api/vndb'
@@ -326,9 +295,30 @@ const showFull = ref(false)
 const sbWorks = ref([])
 const sbCharacters = ref([])
 const sbAnswer = ref('')
+const revealedCards = ref(new Set())
+watch(() => privacySettings, () => { revealedCards.value = new Set() }, { deep: true, flush: 'sync' })
+function revealCard(card) { revealedCards.value = new Set([...revealedCards.value, card]) }
+function maskCard(card) { return getImageAction(card.image) === 'blur_card' && !revealedCards.value.has(card) }
 
 /** 识别来源：animetrace（快、轻） / searchbox（慢但信息全，带 VNDB 链接与角色） */
 const source = ref('animetrace')
+const visibleSbWorks = computed(() => sbWorks.value.filter(work => getImageAction(work.image) !== 'hide'))
+const visibleSbCharacters = computed(() => sbCharacters.value.filter(character => getImageAction(character.image) !== 'hide'))
+const visibleVns = work => work.vns.filter(vn => getImageAction(vn.image) !== 'hide')
+let generation = 0
+let activeController = null
+let viewActive = true
+function invalidateTask() {
+  generation += 1
+  activeController?.abort()
+  activeController = null
+}
+function currentTask(task) { return viewActive && generation === task.id && !task.signal.aborted }
+function acceptPreview(task, prepared) {
+  if (!currentTask(task)) { URL.revokeObjectURL(prepared.previewUrl); return false }
+  previewUrl.value = prepared.previewUrl
+  return true
+}
 
 const sourceOptions = [
   { value: 'animetrace', label: 'AnimeTrace' },
@@ -366,6 +356,7 @@ function revokePreview() {
 }
 
 function clearResults() {
+  revealedCards.value = new Set()
   works.value = []
   aiGenerated.value = false
   sbWorks.value = []
@@ -374,6 +365,7 @@ function clearResults() {
 }
 
 function reset() {
+  invalidateTask()
   revokePreview()
   showFull.value = false
   phase.value = 'idle'
@@ -384,6 +376,10 @@ function reset() {
 }
 
 async function runSearch(file) {
+  if (!viewActive) return
+  invalidateTask()
+  activeController = new AbortController()
+  const task = { id: generation, signal: activeController.signal, source: source.value }
   lastFile.value = file
   showFull.value = false
   revokePreview()
@@ -391,51 +387,45 @@ async function runSearch(file) {
   errorMessage.value = ''
   statusText.value = ''
   clearResults()
-
   try {
-    if (source.value === 'searchbox') {
-      await runSearchBox(file)
-    } else {
-      await runAnimeTrace(file)
-    }
-    phase.value = 'done'
+    if (task.source === 'searchbox') await runSearchBox(file, task)
+    else await runAnimeTrace(file, task)
+    if (currentTask(task)) phase.value = 'done'
   } catch (err) {
+    if (!currentTask(task) || err?.name === 'AbortError') return
     phase.value = 'error'
     errorMessage.value = translateError(err, t, 'image_search.error_generic')
   }
 }
 
-async function runAnimeTrace(file) {
+async function runAnimeTrace(file, task) {
   const prepared = await prepareImageFile(file)
-  previewUrl.value = prepared.previewUrl
-
-  const result = await searchByImage(prepared.blob)
+  if (!acceptPreview(task, prepared)) return
+  const result = await searchByImage(prepared.blob, { signal: task.signal })
+  if (!currentTask(task)) return
+  const matches = result.works.map(work => ({ ...work, vns: [], lookupFailed: false }))
+  await Promise.all(matches.map(async work => {
+    if (!currentTask(task)) return
+    try {
+      const res = await getVnList(['search', '=', work.name], { results: 3 }, { signal: task.signal })
+      if (currentTask(task)) work.vns = res?.results || []
+    } catch {
+      if (currentTask(task)) work.lookupFailed = true
+    }
+  }))
+  if (!currentTask(task)) return
   aiGenerated.value = result.ai
-  works.value = result.works.map((work) => ({ ...work, vns: [], lookupFailed: false }))
-
-  // 作品名 → VNDB 作品页：日文原名也能命中 search 过滤，单条失败不影响其它结果
-  await Promise.all(
-    works.value.map(async (work) => {
-      try {
-        const res = await getVnList(['search', '=', work.name], { results: 3 })
-        work.vns = res?.results || []
-      } catch {
-        work.lookupFailed = true
-      }
-    })
-  )
+  works.value = matches
 }
 
-async function runSearchBox(file) {
+async function runSearchBox(file, task) {
   const prepared = await prepareImageForSearchBox(file)
-  previewUrl.value = prepared.previewUrl
-
-  // SearchBox 是个带工具的大模型，会先把「正在识别图片…」之类的进度推过来
+  if (!acceptPreview(task, prepared)) return
   const result = await searchByImageOnSearchBox(prepared.dataUrl, {
-    onStatus: (text) => {
-      statusText.value = text
-    }
+    signal: task.signal,
+    onStatus: text => { if (currentTask(task)) statusText.value = text }
   })
+  if (!currentTask(task)) return
   sbWorks.value = result.works
   sbCharacters.value = result.characters
   sbAnswer.value = result.answer
@@ -460,7 +450,7 @@ function searchVndb(name) {
  */
 function takeSharedImage() {
   const file = pendingSharedImage.value
-  if (!file) return
+  if (!file || !viewActive) return
   pendingSharedImage.value = null
   runSearch(file)
 }
@@ -477,5 +467,12 @@ onMounted(() => {
   takeSharedImage()
 })
 
-onUnmounted(revokePreview)
+function leaveView() {
+  viewActive = false
+  reset()
+}
+onBeforeRouteLeave(leaveView)
+onIonViewWillLeave(leaveView)
+onIonViewDidEnter(() => { viewActive = true; takeSharedImage() })
+onUnmounted(leaveView)
 </script>

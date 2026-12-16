@@ -1,6 +1,6 @@
 <script setup>
 defineOptions({ name: 'Discover' })
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { useI18n } from 'vue-i18n'
 import AppHeader from '@/components/AppHeader.vue'
@@ -9,11 +9,14 @@ import { getUserList, getVnList } from '@/api/vndb'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useTranslation } from '@/composables/useTranslation'
 import { translateError } from '@/utils/errorMessage'
+import { createSourceLoader } from '@/utils/recommendSources'
+import { captureAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { anyOf, candidateFields, chartQuery, excludedIds, personalProfile, personalQueries, rankPersonal, seedFields, selectSeeds } from '@/utils/recommend'
 
 const { t } = useI18n()
 const { t: text } = useI18n({ useScope: 'local', messages: {
   zh: {
+    partial: '部分推荐来源暂时不可用，已保留可用结果。重试只会重新请求失败来源。',
     title: '发现', personal: '为你推荐', overall: '综合', votes: '票数', year: '年度', chinese: '中文', hidden: '冷门佳作',
     refresh: '刷新', auto: '按收藏推测', prefer: '中文优先', count: '{n} 票', wishlist: '在想玩清单中', available: '有中文版',
     tags: '共同标签 · {names}', creators: '共同主创或开发商 · {names}', rated: 'VNDB 高分作品',
@@ -23,6 +26,7 @@ const { t: text } = useI18n({ useScope: 'local', messages: {
     chineseHint: '提供简体或繁体中文的作品，按评分排序。', hiddenHint: '10–99 人投票、评分至少 7 分，按评分排序。', more: '加载更多'
   },
   en: {
+    partial: 'Some recommendation sources are unavailable. Available results are preserved; retry only requests failed sources.',
     title: 'Discover', personal: 'For you', overall: 'Top rated', votes: 'Most votes', year: 'By year', chinese: 'Chinese', hidden: 'Hidden gems',
     refresh: 'Refresh', auto: 'Infer from my list', prefer: 'Prefer Chinese', count: '{n} votes', wishlist: 'On your wishlist', available: 'Available in Chinese',
     tags: 'Shared tags · {names}', creators: 'Shared staff or studios · {names}', rated: 'Highly rated on VNDB',
@@ -32,6 +36,7 @@ const { t: text } = useI18n({ useScope: 'local', messages: {
     chineseHint: 'Top rated titles available in Simplified or Traditional Chinese.', hiddenHint: 'Rated at least 7 with 10–99 votes, highest rated first.', more: 'Load more'
   },
   ja: {
+    partial: '一部の取得元を利用できません。取得済みの結果を保持しています。再試行では失敗した取得元のみ更新します。',
     title: '作品を探す', personal: 'おすすめ', overall: '総合', votes: '投票数', year: '年間', chinese: '中国語', hidden: '隠れた名作',
     refresh: '更新', auto: 'リストから推定', prefer: '中国語版を優先', count: '{n} 票', wishlist: 'プレイ予定', available: '中国語版あり',
     tags: '共通タグ · {names}', creators: '共通スタッフ・開発元 · {names}', rated: 'VNDBで高評価',
@@ -60,6 +65,9 @@ const profile = shallowRef(null)
 const loading = ref(false)
 const error = ref('')
 const more = ref(false)
+const partial = ref(false)
+let sources = createSourceLoader()
+let sourceContext = ''
 let page = 0
 let generation = 0
 let active = false
@@ -74,53 +82,72 @@ function reasons(vn) {
   return reasons.length ? reasons.join(' · ') : text('rated')
 }
 
-async function recommend(run) {
+async function recommend(run, retryOnly) {
   const rows = [...localItems.value]
-  if (loggedIn.value) {
-    try {
-      const requests = [[7, 'vote'], [5, 'lastmod']].map(([label, sort]) => getUserList({
-        fields: 'id,vote,finished,labels.id', filters: ['label', '=', label], sort, reverse: true, results: 20
-      }))
-      for (const result of await Promise.all(requests)) rows.push(...(result.results || []))
-    } catch {
-      // Keep local recommendations usable when the session token has expired.
-    }
+  const prefs = { ...preferences.value }
+  const signedIn = loggedIn.value
+  const context = JSON.stringify([captureAccountScope(), prefs, rows])
+  if (context !== sourceContext) {
+    sourceContext = context
+    sources = createSourceLoader()
   }
-  if (run !== generation) return
-  const seeds = selectSeeds(rows)
-  const details = seeds.length ? await getVnList(anyOf(seeds.map(({ id }) => ['id', '=', id])),
-    { fields: seedFields, results: seeds.length }, { cache: false }) : { results: [] }
-  if (run !== generation) return
-  const taste = personalProfile(seeds, details.results)
-  const pool = []
-  for (const filters of personalQueries(taste, loggedIn.value, preferences.value)) {
-    const res = await getVnList(filters, { fields: candidateFields, sort: 'rating', reverse: true, results: 24 }, { cache: false })
+  const loader = sources
+  let failed = 0
+  if (signedIn) {
+    const result = await loader.load([[7, 'vote'], [5, 'lastmod']].map(([label, sort]) => ({
+      key: `list:${label}`,
+      request: () => getUserList({ fields: 'id,vote,finished,labels.id', filters: ['label', '=', label], sort, reverse: true, results: 20 })
+    })), retryOnly)
     if (run !== generation) return
-    pool.push(...res.results)
+    failed += result.failed
+    for (const source of result.results) rows.push(...(source.results || []))
   }
+  const seeds = selectSeeds(rows)
+  const seedResult = seeds.length ? await loader.load([{
+    key: `seeds:${seeds.map(row => row.id).join(',')}`,
+    request: () => getVnList(anyOf(seeds.map(({ id }) => ['id', '=', id])), { fields: seedFields, results: seeds.length }, { cache: false })
+  }], retryOnly) : { results: [], failed: 0 }
+  if (run !== generation) return
+  failed += seedResult.failed
+  const taste = personalProfile(seeds, seedResult.results[0]?.results || [])
+  const candidates = await loader.load(personalQueries(taste, signedIn, prefs).map(filters => ({
+    key: `candidates:${JSON.stringify(filters)}`,
+    request: () => getVnList(filters, { fields: candidateFields, sort: 'rating', reverse: true, results: 24 }, { cache: false })
+  })), retryOnly)
+  if (run !== generation) return
+  failed += candidates.failed
+  partial.value = failed > 0
+  if (!candidates.results.length && candidates.failed) throw new Error('Recommendation sources unavailable')
   profile.value = taste
-  items.value = rankPersonal(pool, taste, excludedIds(rows), preferences.value)
+  items.value = rankPersonal(candidates.results.flatMap(source => source.results || []), taste, excludedIds(rows), prefs)
 }
 
-async function load(append = false, refresh = false) {
+let viewContext = ''
+async function load(append = false, refresh = false, retryOnly = false) {
   if (!active || (append && (loading.value || !more.value))) return
   const run = ++generation
+  const context = JSON.stringify([tab.value, year.value, captureAccountScope()])
   if (!append) {
     page = 0
-    items.value = []
-    profile.value = null
+    if (viewContext !== context) {
+      items.value = []
+      profile.value = null
+      partial.value = false
+    }
+    viewContext = context
     more.value = false
   }
   loading.value = true
   error.value = ''
   try {
-    if (personal.value) return await recommend(run)
+    if (personal.value) return await recommend(run, retryOnly)
     const { filters, params } = chartQuery(tab.value, year.value, page + 1)
     const res = await getVnList(filters, params, { forceReload: refresh })
     if (run !== generation) return
-    const seen = new Set(items.value.map(v => v.id))
+    const previous = append ? items.value : []
+    const seen = new Set(previous.map(v => v.id))
     const next = res.results.map((vn, i) => ({ ...vn, rank: page * params.results + i + 1 })).filter(v => !seen.has(v.id))
-    items.value = [...items.value, ...next]
+    items.value = [...previous, ...next]
     more.value = !!res.more
     page++
   } catch (err) {
@@ -129,6 +156,18 @@ async function load(append = false, refresh = false) {
     if (run === generation) loading.value = false
   }
 }
+
+const unsubscribeScope = onAccountScopeChange(() => {
+  generation++
+  sources = createSourceLoader()
+  sourceContext = viewContext = ''
+  items.value = []
+  profile.value = null
+  loading.value = more.value = partial.value = false
+  loggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
+  if (active) queueMicrotask(() => load())
+})
+onUnmounted(unsubscribeScope)
 
 watch(preferences, value => {
   try { localStorage.setItem(prefKey, JSON.stringify(value)) } catch { /* session only */ }
@@ -188,6 +227,10 @@ onIonViewWillLeave(() => {
             <p class="text-neutral-500 dark:text-neutral-400">{{ text(`${tab}Hint`) }}</p>
           </template>
         </section>
+        <div v-if="partial" class="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
+          <p>{{ text('partial') }}</p>
+          <button class="mt-2 underline disabled:opacity-40" :disabled="loading" @click="load(false, false, true)">{{ t('common.retry') }}</button>
+        </div>
         <VnList :items="items" :is-loading="loading" :show-sort="false" :has-more="more && !error"
           :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
           @load-more="load(true)" @retry="load(false, true)">

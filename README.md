@@ -112,7 +112,7 @@ VNDB（Visual Novel Database）的 Android 第三方客户端。基于 **Vue 3 +
 
 ### 收藏、记录与统计
 
-- **本地收藏**：作品按想玩 / 游玩中 / 已完成 / 搁置 / 放弃 / 神作分组，可建自定义文件夹。评分、笔记、开始与完成日期都存在本机，不登录也能用；数据按账号隔离，切换账号不会串数据。未登录时也能完整使用，登录后可与 VNDB 账号双向同步
+- **本地收藏**：作品按想玩 / 游玩中 / 已完成 / 搁置 / 放弃 / 神作分组，可建自定义文件夹。评分、笔记、开始与完成日期都存在本机，不登录也能用；本地收藏、文件夹与个人时长按账号及正式/沙盒环境隔离，切换账号不会串数据。升级前未标记归属的旧数据保留为设备本地数据，仅在未登录时显示，不会删除或自动并入新账号。未登录时也能完整使用，登录后可与 VNDB 账号双向同步
 - **收藏编辑**：详情页直接改状态、标签、评分、笔记与日期；列表页支持批量改标签与状态、批量移动到文件夹、导出 JSON
 - **游玩记录**（`/vn/:id` 内嵌）：按路线记录通关、按天记录游玩时长，内置计时器可开始 / 暂停 / 结束，也能手动补录。数据落在 `vndb_play_log`，校验较严（每条路线要有 `score`，每天要有 `note`），格式不对会直接拒绝写入而不是静默丢数据
 - **年度统计**（`/records`）：月度通关数、作品数、评分数与总时长四项概览，加评分分布（按整数部分分组，标出均分）、全年活跃热力图（87 天窗口，色阶从「少」到「多」）、年度十佳三个区块。年度十佳可**导出成长图**分享。通关按结束日或全路线完成日统计，无日期的通关只计入总数；时长优先取每日日志，没有则按通关年计入个人时长投票
@@ -215,11 +215,18 @@ cd android && ./gradlew assembleDebug
 
 ### 构建 release 包
 
+正式 release 构建必须显式提供 keystore 路径、密码、别名和密钥密码（见下方「签名配置」），不会自动回退到仓库内的公开调试密钥。
+
+仅用于本机安装、与历史包保持同签名兼容的构建，可以显式选择旧签名：
+
 ```bash
 npm run build
 npx cap sync android
-cd android && ./gradlew assembleRelease
+cd android
+VNDB_ALLOW_LEGACY_SIGNING=true ./gradlew assembleRelease
 ```
+
+`VNDB_ALLOW_LEGACY_SIGNING` 在 CI 中无效，且不能与正式签名变量混用。该开关使用仓库公开的旧密钥，**不提供正式发布身份保护**，只用于兼容已有安装。
 
 release 变体开启了 `minifyEnabled` + `shrinkResources`，依赖 `android/app/proguard-rules.pro` 里的 Capacitor 反射 keep 规则。**修改插件的反射用法后务必回归测试**，否则 R8 可能裁掉运行时才用到的类。
 
@@ -228,8 +235,8 @@ release 变体开启了 `minifyEnabled` + `shrinkResources`，依赖 `android/ap
 单元测试与浏览器冒烟都不需要额外的配置文件：
 
 ```bash
-# 单元 + 回归（备份、收藏、首页仪表盘、作品详情、日历、关注）
-node --test --test-reporter=spec tests/*.test.* scripts/test-*.mjs
+# 单元 + 回归（备份、账号隔离、收藏、隐私、请求竞态、日历、关注、组件编译与加载性能）
+npm test
 
 # 浏览器冒烟（需要先起 dev server，另需 pip install playwright && playwright install chromium）
 python scripts/smoke-backup-browser.py    # 备份导出 / 快照 / 覆盖恢复 / 回滚
@@ -338,9 +345,9 @@ git tag v1.0.6
 git push origin v1.0.6
 ```
 
-也可以在 Actions 页面手动 `workflow_dispatch`，指定版本号（留空则取 `package.json` 的 version）。
+发布只由 `v*` 标签触发，不再提供会生成 APK 的 `workflow_dispatch`。普通推送与拉取请求由独立的测试工作流运行 `npm test` 和网页构建，不生成 APK。
 
-流水线会：
+发布流水线会：
 
 1. 安装依赖（Node 22 + JDK 21）、构建 Web 产物
 2. 重新生成中文化脚本（`public/vndb-translator.js`）
@@ -358,12 +365,9 @@ docs/release-notes/1.1.0.md   # 手动 workflow_dispatch 可只同步指定 tag
 
 ## 签名配置
 
-项目随仓库携带一个**固定的 debug keystore**（`android/app/debug.keystore`，口令 `android`，别名 `androiddebugkey`），`android/app/build.gradle` 里显式指定它给 `debug` signingConfig。release 变体默认就用这个签名，因此：
+仓库内的 `android/app/debug.keystore` 是公开调试密钥，仅用于 debug 构建和明确选择的历史安装兼容构建，**不能作为受保护的正式发布签名**。
 
-- 本地 `./gradlew assembleRelease` 与 GitHub Actions 产出的 APK **签名完全一致**，可以互相覆盖安装；
-- 不再依赖 `$ANDROID_USER_HOME/.android/debug.keystore`（这个文件每台机器、每次 CI 都会重新生成，导致签名各不相同、本地包与发布包无法互相升级）。
-
-如需换成正式签名，在仓库 Settings → Secrets 里配置下面四项，CI 会优先使用它（本地也可用同名环境变量）：
+正式发布需要在仓库 Settings → Secrets 配置以下五项；发布流水线在缺失、指纹不匹配或无法验证 APK 签名时会停止，不会自动回退：
 
 | Secret | 说明 |
 | --- | --- |
@@ -371,10 +375,11 @@ docs/release-notes/1.1.0.md   # 手动 workflow_dispatch 可只同步指定 tag
 | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
 | `ANDROID_KEY_ALIAS` | 密钥别名 |
 | `ANDROID_KEY_PASSWORD` | 密钥密码 |
+| `ANDROID_CERT_SHA256` | 期望的签名证书 SHA-256 指纹（64 位十六进制） |
 
-未配置时自动回退到内置 debug keystore。本地构建时若不想用正式签名，注意不要设置 `ANDROID_KEYSTORE_PATH` 环境变量。
+本地正式构建使用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个环境变量。仅本机兼容构建使用上文显式的 `VNDB_ALLOW_LEGACY_SIGNING=true`。更换正式签名会改变安装身份，需单独规划已有用户的迁移，不应直接轮换密钥。
 
-> 证书指纹（内置 debug keystore，SHA-256）：`D4:A2:28:CA:12:C8:0B:14:86:07:80:CC:8A:E5:8E:E8:2C:4F:F9:0D:85:18:9D:49:8B:CC:8E:80:D7:4E:F7:6E`
+> 历史兼容调试密钥的 SHA-256 指纹：`D4:A2:28:CA:12:C8:0B:14:86:07:80:CC:8A:E5:8E:E8:2C:4F:F9:0D:85:18:9D:49:8B:CC:8E:80:D7:4E:F7:6E`。正式签名迁移不在本次修改中执行。
 
 ---
 

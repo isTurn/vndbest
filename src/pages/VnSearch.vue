@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import VnList from '@/components/VnList.vue'
+import ErrorState from '@/components/ErrorState.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import TagChip from '@/components/TagChip.vue'
 import TagFilterModal from '@/components/TagFilterModal.vue'
@@ -16,6 +17,7 @@ import { getVnList, getTagList } from '@/api/vndb.js'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
+import { useSearchPages } from '@/composables/useSearchPages'
 import { buildVnFilters } from '@/utils/advancedFilters'
 import { useSearchLabels } from '@/i18n/searchExtras'
 
@@ -33,12 +35,12 @@ const query = ref('')
 // 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
 const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 if (routeQuery.value) query.value = routeQuery.value
-const items = ref([])
-const isLoading = ref(false)
-const errorMsg = ref('')
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 20
+const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
+  (request, page) => getVnList(request.filters, { ...request.params, page, results: resultsPerPage }, request.options),
+  buildSearchQuery,
+  { formatError: error => translateError(error, t, 'list.error_fetching') }
+)
 
 // 排序状态：只认 URL 参数，否则回到默认（票数倒序）
 // 排序不做本地记忆，每次进作品页都是干净的默认值
@@ -229,69 +231,42 @@ function clearAllFilters() {
   fetchData()
 }
 
-async function fetchData(isLoadMore = false) {
-  if (isLoadMore && isLoading.value) return
-  const fetchId = ++activeFetch
+function buildSearchQuery() {
+  const excludedProducers = excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean)
+  const filters = buildVnFilters({
+    query: query.value,
+    selectedLang: selectedLang.value,
+    selectedPlatform: selectedPlatform.value,
+    selectedTags: selectedTags.value.map(tag => ({ ...tag, mode: tag.mode || tagMode.value, weight: tag.weight ?? tagWeight.value })),
+    selectedOrigLang: selectedOrigLang.value,
+    selectedLength: selectedLength.value,
+    selectedDevStatus: selectedDevStatus.value,
+    selectedHasScreenshot: selectedHasScreenshot.value,
+    selectedRatingRange: selectedRatingRange.value,
+    selectedDateFrom: selectedDateFrom.value,
+    selectedDateTo: selectedDateTo.value,
+    chineseOnly: chineseOnly.value,
+    hideCompleted: hideCompleted.value,
+    hideBlacklist: hideBlacklist.value,
+    minVotes: minVotes.value,
+    excludedLangs: excludedLangs.value,
+    excludedProducers
+  })
 
-  isLoading.value = true
-  try {
-    errorMsg.value = ''
-    if (!isLoadMore) {
-      page.value = 1
-    }
-
-    const excludedProducers = excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean)
-    const filters = buildVnFilters({
-      query: query.value,
-      selectedLang: selectedLang.value,
-      selectedPlatform: selectedPlatform.value,
-      selectedTags: selectedTags.value.map(tag => ({ ...tag, mode: tag.mode || tagMode.value, weight: tag.weight ?? tagWeight.value })),
-      selectedOrigLang: selectedOrigLang.value,
-      selectedLength: selectedLength.value,
-      selectedDevStatus: selectedDevStatus.value,
-      selectedHasScreenshot: selectedHasScreenshot.value,
-      selectedRatingRange: selectedRatingRange.value,
-      selectedDateFrom: selectedDateFrom.value,
-      selectedDateTo: selectedDateTo.value,
-      chineseOnly: chineseOnly.value,
-      hideCompleted: hideCompleted.value,
-      hideBlacklist: hideBlacklist.value,
-      minVotes: minVotes.value,
-      excludedLangs: excludedLangs.value,
-      excludedProducers
-    })
-
-    // 处理排序。只有在有 search 过滤时才支持 searchrank
-    let currentSort = sortBy.value
-    if (currentSort === 'searchrank' && !query.value) {
-      currentSort = 'rating'
-    }
-
-    const params = {
-      results: resultsPerPage,
-      page: page.value,
-      sort: currentSort,
-      reverse: reverse.value
-    }
-    
-
-    const res = await getVnList(filters, params, (hideCompleted.value || hideBlacklist.value) ? { cache: false } : {})
-    
-    if (fetchId !== activeFetch) return
-    if (isLoadMore) {
-      items.value = [...items.value, ...res.results]
-    } else {
-      items.value = res.results
-    }
-    
-    hasMore.value = res.more
-  } catch (error) {
-    if (fetchId !== activeFetch) return
-    console.error('Failed to search VN:', error)
-    errorMsg.value = translateError(error, t, 'list.error_fetching')
-  } finally {
-    if (fetchId === activeFetch) isLoading.value = false
+  // 处理排序。只有在有 search 过滤时才支持 searchrank
+  let currentSort = sortBy.value
+  if (currentSort === 'searchrank' && !query.value) {
+    currentSort = 'rating'
   }
+  return {
+    filters,
+    params: { sort: currentSort, reverse: reverse.value },
+    options: (hideCompleted.value || hideBlacklist.value) ? { cache: false } : {}
+  }
+}
+
+function fetchData(isLoadMore = false) {
+  return fetchPage(!isLoadMore)
 }
 
 function handleSearch() {
@@ -299,8 +274,7 @@ function handleSearch() {
 }
 
 function handleLoadMore() {
-  if (hasMore.value && !isLoading.value) {
-    page.value++
+  if (hasMore.value && !isLoading.value && !errorMsg.value) {
     fetchData(true)
   }
 }
@@ -344,8 +318,8 @@ function updateTag(id, updates) {
 
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发打爆 API）
 let filterDebounceTimer = null
-let activeFetch = 0
 const debouncedFetch = () => {
+  invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
     fetchData()
@@ -359,6 +333,7 @@ watch([selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selecte
 // 评分范围使用防抖，避免拖动过程中频繁请求
 let ratingDebounceTimer = null
 watch(selectedRatingRange, () => {
+  invalidate()
   if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
   ratingDebounceTimer = setTimeout(() => {
     fetchData()
@@ -368,6 +343,7 @@ watch(selectedRatingRange, () => {
 // 发布日期使用防抖
 let dateDebounceTimer = null
 watch([selectedDateFrom, selectedDateTo], () => {
+  invalidate()
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   dateDebounceTimer = setTimeout(() => {
     fetchData()
@@ -375,7 +351,8 @@ watch([selectedDateFrom, selectedDateTo], () => {
 })
 
 onUnmounted(() => {
-  activeFetch++
+  disposed = true
+  invalidate()
   if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
@@ -391,25 +368,21 @@ watch(query, (newVal) => {
   }
 })
 
-// 监听 URL 中 tag 参数变化（从 VnDetail 点击标签导航回来时，组件可能已存在于 Ionic 页面栈中）
-watch(routeTag, async (newTag) => {
-  if (newTag) {
-    tagInitialized.value = true
-    // 先用 ID 作为占位名称
-    selectedTags.value = [{ id: newTag, name: newTag, category: '', vn_count: 0 }]
-    // 通过 API 获取实际标签名称
-    try {
-      const res = await getTagList(['id', '=', newTag], { results: 1 })
-      if (res && res.results && res.results.length > 0) {
-        const tag = res.results[0]
-        selectedTags.value = [{ id: tag.id, name: tag.name, description: tag.description, category: tag.category, vn_count: tag.vn_count }]
-      }
-    } catch (err) {
-      console.error('获取标签详情失败:', err)
+let disposed = false
+function initializeRouteTag(id) {
+  if (!id) return
+  tagInitialized.value = true
+  selectedTags.value = [{ id, name: id, category: '', vn_count: 0 }]
+  const initialTags = selectedTags.value
+  getTagList(['id', '=', id], { results: 1 }).then(res => {
+    if (!disposed && selectedTags.value === initialTags && res?.results?.length) {
+      selectedTags.value = [{ ...res.results[0] }]
     }
-    // fetchData 会由 selectedTags 的 watcher 自动触发
-  }
-})
+  }).catch(err => {
+    if (!disposed && selectedTags.value === initialTags) console.error('Failed to load tag name:', err)
+  })
+}
+watch(routeTag, initializeRouteTag)
 
 function getTodayStr() {
   const d = new Date()
@@ -456,7 +429,7 @@ function setTodayDateFrom() {
   selectedDateFrom.value = selectedDateFrom.value === 'today' ? '' : 'today'
 }
 
-onMounted(async () => {
+onMounted(() => {
   const savedId = route.query.savedId
   if (savedId) {
     const saved = getById(savedId)
@@ -464,20 +437,7 @@ onMounted(async () => {
       applyFilters(saved.filters)
     }
   }
-  // 如果 URL 带了 tag 参数，先获取标签名称再加载数据
-  if (routeTag.value && !tagInitialized.value) {
-    tagInitialized.value = true
-    selectedTags.value = [{ id: routeTag.value, name: routeTag.value, category: '', vn_count: 0 }]
-    try {
-      const res = await getTagList(['id', '=', routeTag.value], { results: 1 })
-      if (res && res.results && res.results.length > 0) {
-        const tag = res.results[0]
-        selectedTags.value = [{ id: tag.id, name: tag.name, description: tag.description, category: tag.category, vn_count: tag.vn_count }]
-      }
-    } catch (err) {
-      console.error('获取标签详情失败:', err)
-    }
-  }
+  if (routeTag.value && !tagInitialized.value && !savedId) initializeRouteTag(routeTag.value)
   fetchData()
 })
 </script>
@@ -750,8 +710,9 @@ onMounted(async () => {
       @load-more="handleLoadMore"
       @sort-change="handleSortChange"
       @reverse-change="handleReverseChange"
-      @retry="handleSearch"
+      @retry="fetchPage()"
     />
+    <ErrorState v-if="items.length > 0 && !isLoading && errorMsg" :message="errorMsg" @retry="fetchPage()" />
   </SearchBase>
 
   <!-- 标签选择弹窗 -->

@@ -1,15 +1,28 @@
 apply plugin: 'com.android.application'
 
-// 发布签名：统一使用工程内固定的 debug keystore（android/app/debug.keystore），
-// 保证本地构建与 GitHub Actions 产出的 APK 签名一致，可以互相覆盖安装。
-// 该 keystore 由仓库携带，任何机器（含 CI）克隆后签名都完全相同。
-// 仍保留 ANDROID_KEYSTORE_PATH 环境变量作为可选覆盖（配置了正式 keystore 时优先用它）。
+// Release signing must be explicit. Keep the existing key/package for upgrade
+// compatibility, but never silently sign a release with a public debug key.
+def signingEnvNames = ["ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"]
+def hasAnySigningEnv = signingEnvNames.any { System.getenv(it) }
+def hasCompleteSigningEnv = signingEnvNames.every { System.getenv(it)?.trim() }
 def releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()
-def hasReleaseKeystore = releaseKeystorePath != null && !releaseKeystorePath.isEmpty() && file(releaseKeystorePath).exists()
-
-// 工程内置 debug keystore（随仓库提交，口令为 Android 约定的 android/android）
+def hasReleaseKeystore = hasCompleteSigningEnv && file(releaseKeystorePath).isFile()
 def bundledDebugKeystore = file("debug.keystore")
-def useBundledDebugKeystore = bundledDebugKeystore.exists()
+def useBundledDebugKeystore = bundledDebugKeystore.isFile()
+def isCi = ["CI", "GITHUB_ACTIONS"].any { System.getenv(it) && System.getenv(it) != "false" }
+def allowLegacySigning = System.getenv("VNDB_ALLOW_LEGACY_SIGNING") == "true" && !isCi && !hasAnySigningEnv && useBundledDebugKeystore
+
+// Fail only release task graphs; debug builds and configuration remain usable.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains("release") }) {
+        if (!hasReleaseKeystore && !allowLegacySigning) {
+            throw new GradleException("Release signing requires all ANDROID_KEYSTORE_PATH/PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD values and an existing keystore. Local legacy-compatible builds may explicitly set VNDB_ALLOW_LEGACY_SIGNING=true with no signing overrides; CI may not use that fallback.")
+        }
+        if (allowLegacySigning) {
+            logger.warn("Explicit LOCAL legacy signing enabled: using the existing bundled key, not a production-secret key.")
+        }
+    }
+}
 
 // 版本号：优先取 CI 注入的环境变量；本地构建时按 CI 同一规则由 versionName 推导
 // （major*1000000 + minor*10000 + patch*100），与 CI 的三段版本编码一致。
@@ -66,7 +79,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
+            signingConfig hasReleaseKeystore ? signingConfigs.release : (allowLegacySigning ? signingConfigs.debug : null)
         }
     }
 }

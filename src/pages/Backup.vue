@@ -3,11 +3,12 @@ import { computed, ref } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { capture, inspectBackup, restore, BACKUP_KEYS, TEXT_KEYS } from '@/utils/backup'
-import { archive, snapshot } from '@/utils/localArchive'
+import { capture, inspectBackup, restore, snapshotBackup, backupBase } from '@/utils/backup'
+import { archive, snapshot, autoBackup } from '@/utils/localArchive'
 import { saveFile } from '@/utils/saveFile'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
+import { refreshPrivacySettings } from '@/composables/usePrivacy'
 const w = useWords(), { showToast } = useToast()
 const preview = ref(null), snapshots = ref([]), busy = ref(false), auto = ref(localStorage.getItem('vndbest_auto_backup') === '1')
 
@@ -19,9 +20,14 @@ const knownNames = {
   vndb_home_layout:'首页布局', vndb_play_log:'游玩路线与时长', vndb_discover_preferences:'推荐偏好', vndbest_following_v1:'关注动态', vndbest_calendar_reminders:'日历提醒'
 }
 const file = ref(null)
-function changeAuto(event) {
-  auto.value = event.target.checked
-  localStorage.setItem('vndbest_auto_backup', auto.value ? '1' : '0')
+async function changeAuto(event) {
+  const next = event.target.checked
+  try {
+    localStorage.setItem('vndbest_auto_backup', next ? '1' : '0')
+    auto.value = next
+    if (next) await autoBackup()
+    await refresh()
+  } catch { event.target.checked = auto.value; showToast(w('自动备份失败','Backup failed','バックアップ失敗'), 'error') }
 }
 async function exportData() {
   if (busy.value) return
@@ -61,6 +67,7 @@ async function apply(mode, backup = file.value) {
   busy.value = true
   try {
     await restore(backup, mode)
+    refreshPrivacySettings()
     preview.value = null; file.value = null
     showToast(w('恢复成功，即将刷新','Restore complete','復元しました'))
     setTimeout(() => location.reload(), 350)
@@ -71,13 +78,20 @@ async function refresh() {
   try { snapshots.value = (await archive('snapshots','getAll')).sort((a,b)=>b.id-a.id).slice(0,10) }
   catch { snapshots.value = [] }
 }
-function snapshotBackup(row) {
-  if (row.data?.format === 'vndbest-backup') return row.data
-  const values = {}
-  for (const [key, raw] of Object.entries(row.data || {})) if (BACKUP_KEYS.includes(key)) { try { values[key] = TEXT_KEYS.has(key) ? String(raw) : JSON.parse(raw) } catch {} }
-  return { format:'vndbest-backup', version:1, createdAt:new Date(row.id).toISOString(), values }
+async function restoreSnapshot(row) {
+  try {
+    if (row.data?.format === 'vndbest-recovery' && !confirm(w('原始快照可能包含损坏数据。仅恢复验证通过的项目；可先下载原始快照。','Raw snapshots may contain damaged data. Only validated entries will be restored; download the raw snapshot first if needed.','破損データは除外して復元します。必要に応じて先に原本をダウンロードしてください。'))) return
+    await apply('replace', snapshotBackup(row))
+  } catch (error) { showToast(error.message, 'error') }
 }
-const categories = computed(() => preview.value?.rows.map(row => ({...row,name:knownNames[row.key] || row.key})) || [])
+async function downloadSnapshot(row) {
+  if (busy.value) return
+  busy.value = true
+  try { await saveFile(`vndbest-recovery-${row.id}.json`, JSON.stringify(row.data), 'application/json') }
+  catch (error) { if (error.code !== 'CANCELLED') showToast(w('导出失败','Export failed','エクスポートに失敗'), 'error') }
+  finally { busy.value = false }
+}
+const categories = computed(() => preview.value?.rows.map(row => ({...row,name:(knownNames[backupBase(row.key)] || row.key) + (row.key.includes(':scope:') ? ` · ${row.key.split(':scope:')[1]}` : '')})) || [])
 onIonViewWillEnter(refresh)
 </script>
 <template>
@@ -106,7 +120,7 @@ onIonViewWillEnter(refresh)
         <section class="mt-4 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
           <h2 class="font-semibold">{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>
           <p v-if="!snapshots.length" class="text-xs text-neutral-500 mt-2">{{ w('尚无快照。开启自动备份或导出备份后会在此列出。','No snapshots yet. Enable auto-backup or export a file first.','スナップショットはありません。') }}</p>
-          <div v-for="row in snapshots" :key="row.id" class="flex items-center gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3"><div class="min-w-0 flex-1"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}</small></div><button class="rounded-lg border border-neutral-300 px-3 py-2 text-xs dark:border-neutral-600" :disabled="busy" @click="apply('replace',snapshotBackup(row))">{{ w('恢复','Restore','復元') }}</button></div>
+          <div v-for="row in snapshots" :key="row.id" class="flex items-center gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3"><div class="min-w-0 flex-1"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}{{ row.data?.format === 'vndbest-recovery' ? ' · raw recovery' : '' }}</small></div><button class="rounded-lg border px-2 py-2 text-xs" :disabled="busy" @click="downloadSnapshot(row)">{{ w('下载原本','Raw download','原本を保存') }}</button><button class="rounded-lg border border-neutral-300 px-3 py-2 text-xs dark:border-neutral-600" :disabled="busy" @click="restoreSnapshot(row)">{{ w('恢复','Restore','復元') }}</button></div>
         </section>
       </main>
     </ion-content>

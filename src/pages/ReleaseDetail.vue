@@ -1,26 +1,26 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import PrivacyImage from '@/components/PrivacyImage.vue'
 import AgeRating from '@/components/AgeRating.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import { getReleaseDetail } from '@/api/vndb'
-import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
-import { useImageLoader } from '@/composables/useImageLoader'
+import { usePrivacy } from '@/composables/usePrivacy'
 import { getReleaseImage, getReleaseImageUrl } from '@/utils/releaseImage'
 import { useClipboard } from '@/composables/useClipboard'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { openExternalUrl, getReleaseLinkBrowserMode } from '@/utils/linkOpener'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
-const { getDetailAction, getCardAction } = usePrivacy()
-const imageLoader = useImageLoader()
+const { getImageAction } = usePrivacy()
 const { copyText } = useClipboard()
 const { showToast } = useToast()
 
@@ -37,6 +37,11 @@ const openExtLink = (link) => {
 }
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'ReleaseDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const releaseId = ref(route.params.id)
 
@@ -46,12 +51,18 @@ const error = ref(null)
 const { record: recordRecent } = useRecentViews()
 
 const fetchReleaseDetail = async () => {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  release.value = null
+  currentLoadedId.value = null
   loading.value = true
   error.value = null
   try {
     const data = await getReleaseDetail(releaseId.value)
+    if (!owns()) return
     if (data && data.results && data.results.length > 0) {
       release.value = data.results[0]
+      currentLoadedId.value = requests.activeId()
       recordRecent({
         id: release.value.id,
         type: 'release',
@@ -64,9 +75,11 @@ const fetchReleaseDetail = async () => {
       error.value = t('vn.not_found')
     }
   } catch (err) {
+    if (!owns()) return
     console.error('Failed to fetch release detail:', err)
     error.value = translateError(err, t, 'vn.not_found')
   } finally {
+    if (!owns()) return
     loading.value = false
   }
 }
@@ -132,49 +145,19 @@ function handleToggleReleaseFavorite() {
     subtitle: getAltTitle(release.value) || release.value.id,
     image: getReleaseImageUrl(release.value) || '',
     extra: {
+      imageSexual: getReleaseImage(release.value)?.sexual,
       released: release.value.released
     }
   })
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
-// 隐私过滤：已揭示的内容
-const revealedItems = ref(new Set())
-
-function toggleReveal(key) {
-  if (revealedItems.value.has(key)) {
-    revealedItems.value.delete(key)
-  } else {
-    revealedItems.value.add(key)
-  }
-  revealedItems.value = new Set(revealedItems.value)
-}
-
-// 详情页封面过滤动作
-const coverAction = computed(() => {
-  const img = getReleaseImage(release.value)
-  if (!img) return 'show'
-  return getDetailAction('release', getImageNsfwLevel(img))
-})
-
 /** 页面顶部封面：release 自己没有封面时回退到关联作品封面 */
 const coverImg = computed(() => getReleaseImage(release.value))
 
-/** 封面 URL（缩略图优先） */
-function coverSrc() {
-  const img = coverImg.value
-  if (!img) return ''
-  return img.thumbnail || img.url || ''
-}
-
 // 隐私过滤：关联 VN 卡片
 function getVnCardAction(vn) {
-  return getCardAction('vn', getImageNsfwLevel(vn.image))
-}
-
-function shouldBlurVnCard(vn) {
-  const action = getVnCardAction(vn)
-  return action === 'blur' || action === 'blur_card'
+  return getImageAction(vn.image)
 }
 
 function isVnHidden(vn) {
@@ -188,12 +171,7 @@ const filteredVns = computed(() => {
 
 // 隐私过滤：封面画廊图片
 function getCoverImgAction(img) {
-  return getCardAction('release', getImageNsfwLevel(img))
-}
-
-function shouldBlurCoverImg(img) {
-  const action = getCoverImgAction(img)
-  return action === 'blur' || action === 'blur_card'
+  return getImageAction(img, { type: 'release' })
 }
 
 function isCoverImgHidden(img) {
@@ -209,18 +187,19 @@ const filteredImages = computed(() => {
 const currentLoadedId = ref(null)
 
 watch(
-  () => route.params.id,
+  requests.activeId,
   (newId) => {
+    requests.invalidate()
     if (newId) {
       // 如果 ID 没变（从子页面返回），跳过重新加载以保留数据/位置状态
-      if (newId === currentLoadedId.value) return
-      currentLoadedId.value = newId
+      if (newId === currentLoadedId.value && !(loading.value)) return
       releaseId.value = newId
       fetchReleaseDetail()
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
+
 </script>
 
 <template>
@@ -273,47 +252,7 @@ watch(
         <div
           class="relative flex-shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm w-full max-w-[180px] aspect-[3/4] dark:border-neutral-700 dark:bg-neutral-900"
         >
-          <!-- 正常图片 -->
-          <ion-img
-            v-if="coverSrc() && !(coverAction === 'hide' && !revealedItems.has('cover'))"
-            :key="`release-cover-${imageLoader.getRetryCount('release-cover')}`"
-            :src="imageLoader.resolveSrc('release-cover', coverSrc())"
-            :alt="release.title || 'cover'"
-            class="h-full w-full object-cover transition-opacity duration-500"
-            :class="{ 'opacity-0': !imageLoader.isSuccess('release-cover') }"
-            @ionImgWillLoad="imageLoader.onWillLoad('release-cover')"
-            @ionImgDidLoad="imageLoader.onLoad('release-cover')"
-            @ionError="imageLoader.onError('release-cover')"
-          />
-          <ion-spinner
-            v-if="coverSrc() && !(coverAction === 'hide' && !revealedItems.has('cover')) && imageLoader.isLoading('release-cover')"
-            name="crescent"
-            class="absolute inset-0 m-auto z-20 text-neutral-400"
-            style="width: 24px; height: 24px;"
-          />
-          <div
-            v-if="coverSrc() && !(coverAction === 'hide' && !revealedItems.has('cover')) && imageLoader.isError('release-cover')"
-            @click="imageLoader.retry('release-cover')"
-            class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 z-20 cursor-pointer"
-          >
-            <Icon icon="lucide:refresh-cw" class="h-5 w-5 text-neutral-400 dark:text-neutral-500" />
-          </div>
-          <!-- 图标占位 -->
-          <div v-if="coverAction === 'hide' && !revealedItems.has('cover')" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10">
-            <Icon icon="lucide:eye-off" class="h-10 w-10 text-neutral-400 dark:text-neutral-500" />
-          </div>
-          <!-- 无封面兜底 -->
-          <div v-if="!coverSrc()" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-            <Icon icon="lucide:package" class="h-10 w-10 text-neutral-300 dark:text-neutral-600" />
-          </div>
-          <!-- 小眼睛切换按钮 -->
-          <button
-            v-if="coverAction === 'hide'"
-            @click.stop="toggleReveal('cover')"
-            class="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60 transition z-20"
-          >
-            <Icon :icon="revealedItems.has('cover') ? 'lucide:eye' : 'lucide:eye-off'" class="h-3.5 w-3.5" />
-          </button>
+          <PrivacyImage :image="coverImg" type="release" context="detail" :alt="release.title || 'cover'" class="h-full w-full" />
         </div>
 
         <div class="flex-1 space-y-3 w-full">
@@ -423,32 +362,7 @@ watch(
           <div v-for="(img, idx) in filteredImages" :key="idx"
             class="shrink-0 snap-start h-48 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 shadow-xs relative group"
           >
-            <ion-img
-              :key="`rel-img-${idx}-${imageLoader.getRetryCount(`rel-img-${idx}`)}`"
-              :alt="img.type || 'cover'"
-              :src="imageLoader.resolveSrc(`rel-img-${idx}`, img.thumbnail || img.url)"
-              class="h-full w-full object-contain transition-opacity duration-500"
-              :class="{ 'blur-md': shouldBlurCoverImg(img), 'opacity-0': !imageLoader.isSuccess(`rel-img-${idx}`) }"
-              @ionImgWillLoad="imageLoader.onWillLoad(`rel-img-${idx}`)"
-              @ionImgDidLoad="imageLoader.onLoad(`rel-img-${idx}`)"
-              @ionError="imageLoader.onError(`rel-img-${idx}`)"
-            />
-            <ion-spinner
-              v-if="imageLoader.isLoading(`rel-img-${idx}`)"
-              name="crescent"
-              class="absolute inset-0 m-auto z-20 text-neutral-400"
-              style="width: 20px; height: 20px;"
-            />
-            <div
-              v-if="imageLoader.isError(`rel-img-${idx}`)"
-              @click="imageLoader.retry(`rel-img-${idx}`)"
-              class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 z-20 cursor-pointer"
-            >
-              <Icon icon="lucide:refresh-cw" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-            </div>
-            <div v-if="shouldBlurCoverImg(img)" class="absolute inset-0 flex items-center justify-center bg-neutral-100/80 dark:bg-neutral-800/80 z-10 pointer-events-none">
-              <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-            </div>
+            <PrivacyImage :image="img" type="release" :alt="release.title || ''" class="h-full w-full" />
             <div class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/50 backdrop-blur-sm text-white text-[8px] font-black uppercase tracking-widest z-20">
               {{ img.type }}
             </div>
@@ -468,32 +382,7 @@ watch(
             class="p-2.5 rounded-xl border border-neutral-100 bg-white flex items-center gap-3 shadow-xs hover:border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 transition cursor-pointer active:scale-[0.98]"
           >
             <div class="h-16 w-12 shrink-0 rounded-lg overflow-hidden border border-neutral-100 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-800 relative">
-              <ion-img
-                :key="`vn-card-${vn.id}-${imageLoader.getRetryCount(`vn-card-${vn.id}`)}`"
-                :src="imageLoader.resolveSrc(`vn-card-${vn.id}`, vn.image?.thumbnail || vn.image?.url)"
-                :alt="vn.title || 'cover'"
-                class="h-full w-full object-cover transition-opacity duration-500"
-                :class="{ 'blur-md': shouldBlurVnCard(vn), 'opacity-0': !imageLoader.isSuccess(`vn-card-${vn.id}`) }"
-                @ionImgWillLoad="imageLoader.onWillLoad(`vn-card-${vn.id}`)"
-                @ionImgDidLoad="imageLoader.onLoad(`vn-card-${vn.id}`)"
-                @ionError="imageLoader.onError(`vn-card-${vn.id}`)"
-              />
-              <ion-spinner
-                v-if="imageLoader.isLoading(`vn-card-${vn.id}`)"
-                name="crescent"
-                class="absolute inset-0 m-auto z-20 text-neutral-400"
-                style="width: 16px; height: 16px;"
-              />
-              <div
-                v-if="imageLoader.isError(`vn-card-${vn.id}`)"
-                @click.stop="imageLoader.retry(`vn-card-${vn.id}`)"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 z-20 cursor-pointer"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </div>
-              <div v-if="shouldBlurVnCard(vn)" class="absolute inset-0 flex items-center justify-center bg-neutral-100/80 dark:bg-neutral-800/80 z-10 pointer-events-none">
-                <Icon icon="lucide:eye-off" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-              </div>
+              <PrivacyImage :image="vn.image" :alt="vn.title || ''" class="h-full w-full" />
             </div>
             <div class="min-w-0 flex-1">
               <h4 class="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(vn) }}</h4>

@@ -20,7 +20,7 @@
  */
 
 import { Capacitor } from '@capacitor/core'
-import { ImageSearchError } from './imageSearch'
+import { ImageSearchError, validateImageFile, withImageSearchRequest } from './imageSearch.js'
 
 const API_URL = 'https://api.searchbox.club/ai/chat'
 
@@ -46,12 +46,7 @@ const PROMPT = [
  * @returns {Promise<{ dataUrl: string, previewUrl: string, width: number, height: number }>}
  */
 export async function prepareImageForSearchBox(file) {
-  if (!file) {
-    throw new ImageSearchError('no file', { i18nKey: 'image_search.error_not_image' })
-  }
-  if (file.type && !file.type.startsWith('image/')) {
-    throw new ImageSearchError('not an image', { i18nKey: 'image_search.error_not_image' })
-  }
+  validateImageFile(file)
 
   const img = await loadImageElement(file)
   const naturalWidth = img.naturalWidth || img.width
@@ -90,20 +85,20 @@ export async function searchByImageOnSearchBox(dataUrl, options = {}) {
     images: [dataUrl].slice(0, MAX_IMAGES)
   }
 
-  const collector = createCollector(options)
-
-  try {
-    await postWithFetch(body, collector)
-  } catch (err) {
-    // 和 AnimeTrace 同款兜底：WebView 的 fetch 可能被拦/超时，原生 HTTP 再试一次。
-    // 原生没有流式，拿到的是一整段 NDJSON 文本，用同一个收集器消费。
-    const canRetry = isNetworkLayerError(err) || err?.i18nKey === 'image_search.error_timeout'
-    if (!canRetry || !Capacitor.isNativePlatform()) throw err
-    const raw = await postWithCapacitorHttp(body)
-    forEachLine(String(raw || ''), (line) => collector.push(line))
-  }
-
-  return collector.result()
+  return withImageSearchRequest(async request => {
+    const collector = createCollector({ onStatus: text => { request.check(); options.onStatus?.(text) } })
+    try {
+      await postWithFetch(body, collector, request)
+    } catch (err) {
+      request.check()
+      if (err?.name === 'AbortError' || !isNetworkLayerError(err) || !Capacitor.isNativePlatform()) throw err
+      const raw = await request.wait(postWithCapacitorHttp(body, request))
+      request.check()
+      forEachLine(String(raw || ''), line => collector.push(line))
+    }
+    request.check()
+    return collector.result()
+  }, { timeout: REQUEST_TIMEOUT, ...options })
 }
 
 function loadImageElement(file) {
@@ -132,64 +127,51 @@ function createConversationId() {
   return `vndbest-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-async function postWithFetch(body, collector) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
-  let res
-  try {
-    res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    })
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      throw new ImageSearchError('timeout', { i18nKey: 'image_search.error_timeout' })
-    }
-    throw err
-  } finally {
-    clearTimeout(timer)
-  }
-
+async function postWithFetch(body, collector, request) {
+  const res = await request.wait(fetch(API_URL, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: request.signal
+  }))
   if (!res.ok) {
-    const text = await readTextSafe(res)
+    const text = await request.wait(res.text())
     throw new ImageSearchError(`HTTP ${res.status} ${text.slice(0, 200)}`, {
       i18nKey: res.status === 429 ? 'image_search.searchbox_error_limit' : 'image_search.error_generic'
     })
   }
-
-  // 优先流式读取：状态提示能实时显示，体验比一直转圈好
   if (res.body && typeof res.body.getReader === 'function') {
-    await readStream(res.body, collector)
+    await readStream(res.body, collector, request)
     return
   }
-  const text = await readTextSafe(res)
-  forEachLine(text, (line) => collector.push(line))
+  const text = await request.wait(res.text())
+  request.check()
+  forEachLine(text, line => collector.push(line))
 }
 
-async function postWithCapacitorHttp(body) {
+async function postWithCapacitorHttp(body, request) {
+  request.check()
   const { CapacitorHttp } = await import('@capacitor/core')
+  request.check()
   const res = await CapacitorHttp.request({
     url: API_URL,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     data: body,
-    connectTimeout: REQUEST_TIMEOUT,
-    readTimeout: REQUEST_TIMEOUT
+    connectTimeout: request.remaining(),
+    readTimeout: request.remaining()
   })
   const data = res?.data
   if (typeof data === 'string') return data
   return data ? JSON.stringify(data) : ''
 }
 
-async function readStream(stream, collector) {
+async function readStream(stream, collector, request) {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   try {
     for (;;) {
-      const { done, value } = await reader.read()
+      const { done, value } = await request.wait(reader.read())
+      request.check()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
       let index = buffer.indexOf('\n')
@@ -203,19 +185,12 @@ async function readStream(stream, collector) {
     buffer += decoder.decode()
     forEachLine(buffer, (line) => collector.push(line))
   } finally {
+    if (request.signal.aborted) reader.cancel().catch(() => {})
     try {
       reader.releaseLock()
     } catch {
       /* ignore */
     }
-  }
-}
-
-async function readTextSafe(res) {
-  try {
-    return await res.text()
-  } catch {
-    return ''
   }
 }
 

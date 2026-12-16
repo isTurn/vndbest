@@ -14,6 +14,7 @@
  */
 import { Capacitor } from '@capacitor/core'
 import { ref } from 'vue'
+import { captureAccountScope, isCurrentAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange } from './accountScope.js'
 
 const STORAGE_KEY = 'vndb_length_votes'
 /** 上次批量拉取「我的全部时长」的时间戳，避免每次进列表都开隐藏窗口 */
@@ -27,6 +28,7 @@ const ALL_FETCH_TTL = 6 * 60 * 60 * 1000
  * 任何写入操作都会 +1，模板里读一下即可自动刷新。
  */
 export const lengthVoteRevision = ref(0)
+onAccountScopeChange(() => { lengthVoteRevision.value += 1 })
 
 function bumpRevision() {
   lengthVoteRevision.value += 1
@@ -38,9 +40,9 @@ export const LENGTH_SPEEDS = [0, 1, 2]
 /** 投票类型：counted=计入平均；uncounted=记录但不计入；private=私密 */
 export const VOTE_TYPES = ['counted', 'uncounted', 'private']
 
-function readAll() {
+function readAll(scope = captureAccountScope()) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readAccountStorage(STORAGE_KEY, { scope, legacyDevice: true })
     if (!raw) return {}
     const obj = JSON.parse(raw)
     return obj && typeof obj === 'object' ? obj : {}
@@ -49,14 +51,27 @@ function readAll() {
   }
 }
 
-function writeAll(map) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
-  } catch (e) {
-    /* 隐私模式下写不进去，忽略 */
-  }
-  // 通知所有读取本地时长的地方（列表卡片、详情页）重新渲染
+function writeAll(map, scope = captureAccountScope()) {
+  // Publish only after persistence; quota failures must reach the modal.
+  writeAccountStorage(STORAGE_KEY, JSON.stringify(map), scope)
   bumpRevision()
+}
+
+export function isLengthVoteDirty(entry) {
+  return !!entry && (entry.dirty === true || (!entry.syncedAt && !!entry.updatedAt) || entry.updatedAt > entry.syncedAt)
+}
+function revisionId() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+function sameVote(a, b) {
+  return !!a && !!b && ['minutes', 'speed', 'private', 'notes'].every(key => a[key] === b[key]) &&
+    ['rid', 'lang'].every(key => JSON.stringify([...(a[key] || [])].sort()) === JSON.stringify([...(b[key] || [])].sort()))
+}
+
+// Preserve pending drafts and expose the remote candidate for conflict UI.
+export function mergeRemoteLengthVote(local, remote) {
+  if (!isLengthVoteDirty(local)) return remote
+  return { ...local, conflict: !sameVote(local, remote), remote: remote || null, remoteCheckedAt: Date.now() }
 }
 
 function normalizeId(vnId) {
@@ -85,7 +100,8 @@ export function hasLengthVote(vnId) {
  * @param {string} vnId
  * @param {{hours:number|string, mins:number|string, speed:number|null, private:boolean, notes:string, rid:string[], lang:string[]}} data
  */
-export function saveLengthVote(vnId, data) {
+export function saveLengthVote(vnId, data, expectedScope = captureAccountScope()) {
+  if (!isCurrentAccountScope(expectedScope)) throw new Error('账号或环境已变更，请重新打开编辑。')
   const id = normalizeId(vnId)
   if (!id) return null
   const minutes = Math.max(0, Math.round((Number(data.hours) || 0) * 60 + (Number(data.mins) || 0)))
@@ -98,21 +114,26 @@ export function saveLengthVote(vnId, data) {
     notes: data.notes || '',
     rid: Array.isArray(data.rid) ? [...data.rid] : [],
     lang: Array.isArray(data.lang) ? [...data.lang] : [],
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    revision: revisionId(),
+    dirty: true
   }
-  const all = readAll()
-  all[id] = entry
-  writeAll(all)
-  return { ...entry, vnId: id }
+  const all = readAll(expectedScope)
+  all[id] = { ...entry, conflict: all[id]?.conflict || false, remote: all[id]?.remote || null }
+  writeAll(all, expectedScope)
+  return { ...all[id], vnId: id }
 }
 
-/** 标记已同步成功 */
-export function markLengthVoteSynced(vnId) {
+/** Only the exact submitted revision may be marked synced. */
+export function markLengthVoteSynced(vnId, expectedRevision, expectedScope = captureAccountScope()) {
+  if (!isCurrentAccountScope(expectedScope) || !expectedRevision) return false
   const id = normalizeId(vnId)
-  const all = readAll()
-  if (!all[id]) return
-  all[id] = { ...all[id], syncedAt: Date.now() }
-  writeAll(all)
+  const all = readAll(expectedScope)
+  if (!all[id] || all[id].revision !== expectedRevision) return false
+  const { remote, ...entry } = all[id]
+  all[id] = { ...entry, dirty: false, conflict: false, syncedAt: Math.max(Date.now(), entry.updatedAt) }
+  writeAll(all, expectedScope)
+  return true
 }
 
 /**
@@ -120,7 +141,8 @@ export function markLengthVoteSynced(vnId) {
  * 这样列表卡片上的「游玩时长」在没打开过填写弹窗时也能显示，
  * 并且标记成已同步，不会误显示成「仅本地」。
  */
-export function cacheRemoteLengthVote(vnId, vote) {
+export function cacheRemoteLengthVote(vnId, vote, expectedScope = captureAccountScope()) {
+  if (!isCurrentAccountScope(expectedScope)) return null
   const id = normalizeId(vnId)
   if (!id || !vote) return null
   const minutes = Math.max(0, Math.round(Number(vote.length ?? vote.minutes) || 0))
@@ -136,12 +158,14 @@ export function cacheRemoteLengthVote(vnId, vote) {
     lang: Array.isArray(vote.lang) ? [...vote.lang] : [],
     updatedAt: Date.now(),
     syncedAt: Date.now(),
-    remoteId: vote.id ?? null
+    remoteId: vote.id ?? null,
+    dirty: false,
+    revision: revisionId()
   }
-  const all = readAll()
-  all[id] = entry
-  writeAll(all)
-  return { ...entry, vnId: id }
+  const all = readAll(expectedScope)
+  all[id] = mergeRemoteLengthVote(all[id], entry)
+  writeAll(all, expectedScope)
+  return { ...all[id], vnId: id }
 }
 
 /** 删除本地记录 */
@@ -173,8 +197,9 @@ export function formatPlayTime(minutes) {
  *
  * @returns {Promise<{ok:boolean, error?:string, data?:object}>}
  */
-export async function runHiddenPage(url, code, { timeout = 20000, fallbackDelay = 6000, marker = '__vndbestLengthVote' } = {}) {
+export async function runHiddenPage(url, code, { timeout = 20000, fallbackDelay = 6000, marker = '__vndbestLengthVote', isCurrent = () => true } = {}) {
   const { InAppBrowser } = await import('@capgo/inappbrowser')
+  if (!isCurrent()) return { ok: false, error: 'ACCOUNT_CHANGED' }
 
   return new Promise((resolve) => {
     let webviewId = null
@@ -214,6 +239,7 @@ export async function runHiddenPage(url, code, { timeout = 20000, fallbackDelay 
 
     const run = async () => {
       if (executed || finished) return
+      if (!isCurrent()) { await finish({ ok: false, error: 'ACCOUNT_CHANGED' }); return }
       executed = true
       try {
         await InAppBrowser.executeScript({ code, ...(webviewId ? { id: webviewId } : {}) })
@@ -266,7 +292,10 @@ export async function runHiddenPage(url, code, { timeout = 20000, fallbackDelay 
  *   error 取值：NOT_NATIVE / NO_VN / NO_TIME / TIMEOUT / FORBIDDEN / NOT_LOGGED_IN /
  *               NO_WIDGET / NO_RELEASES / NO_LANG / 其它文本
  */
-export async function syncLengthVote(vnId, entry) {
+export async function syncLengthVote(vnId, entry, expectedScope = captureAccountScope()) {
+  if (!isCurrentAccountScope(expectedScope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
+  if (expectedScope.environment !== 'production') return { ok: false, error: 'ENVIRONMENT_UNSUPPORTED' }
+  if (!/^u\d+$/.test(expectedScope.account)) return { ok: false, error: 'NOT_LOGGED_IN' }
   if (!Capacitor.isNativePlatform()) {
     return { ok: false, error: 'NOT_NATIVE' }
   }
@@ -283,10 +312,11 @@ export async function syncLengthVote(vnId, entry) {
   }
   if (!payload.length) return { ok: false, error: 'NO_TIME' }
 
-  const res = await runHiddenPage(`https://vndb.org/${vid}/lengthvote`, buildInjectScript(vid, payload))
+  const res = await runHiddenPage(`https://vndb.org/${vid}/lengthvote`, buildInjectScript(vid, payload, expectedScope.account), { isCurrent: () => isCurrentAccountScope(expectedScope) })
+  if (!isCurrentAccountScope(expectedScope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
   if (res.ok) {
-    markLengthVoteSynced(vid)
-    return { ok: true, votes: res.data?.votes }
+    const synced = markLengthVoteSynced(vid, entry?.revision, expectedScope)
+    return { ok: true, synced, pending: !synced, votes: res.data?.votes }
   }
   return { ok: false, error: res.error }
 }
@@ -325,22 +355,32 @@ export async function fetchLengthVotes(vnId) {
  *   votes: [{ id, rid[], lang[], length, speed, private, notes }]
  */
 export async function fetchMyLengthVote(vnId) {
+  const scope = captureAccountScope()
+  if (scope.environment !== 'production') return { ok: false, error: 'ENVIRONMENT_UNSUPPORTED' }
+  if (!/^u\d+$/.test(scope.account)) return { ok: false, error: 'NOT_LOGGED_IN' }
   if (!Capacitor.isNativePlatform()) {
     return { ok: false, error: 'NOT_NATIVE' }
   }
   const vid = normalizeId(vnId)
   if (!vid) return { ok: false, error: 'NO_VN' }
 
-  const res = await runHiddenPage(`https://vndb.org/${vid}/lengthvote`, buildReadMineScript(vid), {
+  const res = await runHiddenPage(`https://vndb.org/${vid}/lengthvote`, buildReadMineScript(vid, scope.account), {
     timeout: 20000,
     fallbackDelay: 5000
   })
   if (!res.ok) return { ok: false, error: res.error }
+  if (!isCurrentAccountScope(scope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
   const votes = res.data?.votes || []
   const releases = res.data?.releases || []
-  // 拿到的第一条（rid 最多的那条）就是用户在网站上的记录，写回本地缓存
-  if (votes.length) cacheRemoteLengthVote(vid, votes[0])
-  return { ok: true, votes, releases }
+  if (votes.length) cacheRemoteLengthVote(vid, votes[0], scope)
+  else {
+    const all = readAll(scope)
+    if (isLengthVoteDirty(all[vid])) {
+      all[vid] = mergeRemoteLengthVote(all[vid], null)
+      writeAll(all, scope)
+    }
+  }
+  return { ok: true, votes, releases, local: getLengthVote(vid) }
 }
 
 /**
@@ -354,7 +394,7 @@ export async function fetchMyLengthVote(vnId) {
  * - private=true 时服务端会强制 speed=null；
  * - 未保留的旧记录会被 DELETE，所以必须把已有的 votes 全量回传。
  */
-function buildInjectScript(vid, payload) {
+function buildInjectScript(vid, payload, expectedUid) {
   const payloadJson = JSON.stringify(payload)
   const vidJson = JSON.stringify(vid)
   return `(function(){
@@ -366,6 +406,7 @@ function buildInjectScript(vid, payload) {
     var el = document.getElementById('pagevars');
     if (!el) { send({ok:false, error: (location.pathname.indexOf('login') >= 0 ? 'NOT_LOGGED_IN' : 'NO_PAGEVARS')}); return; }
     var pv = JSON.parse(el.textContent || el.innerText || '{}');
+    if (String(pv.uid || '').replace(/^u/, '') !== ${JSON.stringify(String(expectedUid).replace(/^u/, ''))}) { send({ok:false, error:'ACCOUNT_MISMATCH'}); return; }
     var w = pv.widget && pv.widget.VNLengthVote;
     var d = w && w[0] && w[0][1];
     if (!d) { send({ok:false, error: (pv.uid ? 'NO_WIDGET' : 'NOT_LOGGED_IN')}); return; }
@@ -451,6 +492,9 @@ function buildInjectScript(vid, payload) {
  * @returns {Promise<{ok:boolean, error?:string, count?:number}>}
  */
 export async function fetchAllMyLengthVotes() {
+  const scope = captureAccountScope()
+  if (scope.environment !== 'production') return { ok: false, error: 'ENVIRONMENT_UNSUPPORTED' }
+  if (!/^u\d+$/.test(scope.account)) return { ok: false, error: 'NOT_LOGGED_IN' }
   if (!Capacitor.isNativePlatform()) {
     return { ok: false, error: 'NOT_NATIVE' }
   }
@@ -463,6 +507,7 @@ export async function fetchAllMyLengthVotes() {
   })
   if (!res.ok) return { ok: false, error: res.error }
 
+  if (!isCurrentAccountScope(scope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
   const rows = res.data?.votes || []
   let count = 0
   // 批量写入：几十条记录逐条写会触发几十次 localStorage 序列化 + 重渲染，这里合并成一次
@@ -474,7 +519,7 @@ export async function fetchAllMyLengthVotes() {
     if (!id) continue
     const minutes = Math.max(0, Math.round(Number(row.minutes) || 0))
     if (!minutes) continue
-    all[id] = {
+    const remote = {
       minutes,
       hours: Math.floor(minutes / 60),
       mins: minutes % 60,
@@ -485,16 +530,21 @@ export async function fetchAllMyLengthVotes() {
       lang: Array.isArray(row.langs) ? [...row.langs] : [],
       updatedAt: now,
       syncedAt: now,
-      remoteId: null
+      remoteId: null,
+      dirty: false,
+      revision: revisionId()
     }
+    // The public summary omits private/release details. Never downgrade a full record.
+    if (isLengthVoteDirty(all[id])) all[id] = mergeRemoteLengthVote(all[id], remote)
+    else if (!all[id] || all[id].source === 'summary') all[id] = { ...remote, source: 'summary' }
     count++
   }
-  if (count) writeAll(all)
+  if (count) writeAll(all, scope)
   return { ok: true, count }
 }
 
 /** 正在进行的批量拉取，避免多个列表同时触发重复请求 */
-let allFetching = null
+const allFetching = new Map()
 
 /**
  * 带冷却的批量拉取：列表卡片要显示游玩时长时调用。
@@ -503,24 +553,23 @@ let allFetching = null
  */
 export async function ensureAllMyLengthVotes(force = false) {
   if (!Capacitor.isNativePlatform()) return { ok: false, error: 'NOT_NATIVE' }
-  if (allFetching) return allFetching
+  const scope = captureAccountScope()
+  if (allFetching.has(scope)) return allFetching.get(scope)
 
-  const last = Number(localStorage.getItem(ALL_FETCHED_KEY) || 0)
+  const last = Number(readAccountStorage(ALL_FETCHED_KEY, { scope }) || 0)
   if (!force && last && Date.now() - last < ALL_FETCH_TTL) {
     return { ok: true, cached: true }
   }
 
-  allFetching = (async () => {
-    const res = await fetchAllMyLengthVotes()
+  const work = (async () => {
     try {
-      localStorage.setItem(ALL_FETCHED_KEY, String(Date.now()))
-    } catch (e) {
-      /* ignore */
-    }
-    allFetching = null
-    return res
+      const res = await fetchAllMyLengthVotes()
+      if (res.ok && isCurrentAccountScope(scope)) writeAccountStorage(ALL_FETCHED_KEY, String(Date.now()), scope)
+      return res
+    } finally { allFetching.delete(scope) }
   })()
-  return allFetching
+  allFetching.set(scope, work)
+  return work
 }
 
 /**
@@ -603,7 +652,7 @@ function buildMyListScript(uid) {
  * 在 `/v{id}/lengthvote` 页面里执行的脚本：只读取 `#pagevars` 里属于当前用户的投票记录。
  * 不写库，纯读取，供「修改前先获取自己账号上的记录」用。
  */
-function buildReadMineScript(vid) {
+function buildReadMineScript(vid, expectedUid) {
   const vidJson = JSON.stringify(vid)
   return `(function(){
   var vid = ${vidJson};
@@ -612,6 +661,7 @@ function buildReadMineScript(vid) {
     var el = document.getElementById('pagevars');
     if (!el) { send({ok:false, error: (location.pathname.indexOf('login') >= 0 ? 'NOT_LOGGED_IN' : 'NO_PAGEVARS')}); return; }
     var pv = JSON.parse(el.textContent || el.innerText || '{}');
+    if (String(pv.uid || '').replace(/^u/, '') !== ${JSON.stringify(String(expectedUid).replace(/^u/, ''))}) { send({ok:false, error:'ACCOUNT_MISMATCH'}); return; }
     var w = pv.widget && pv.widget.VNLengthVote;
     var d = w && w[0] && w[0][1];
     if (!d) { send({ok:false, error: (pv.uid ? 'NO_WIDGET' : 'NOT_LOGGED_IN')}); return; }

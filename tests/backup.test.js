@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACKUP_KEYS, capture, inspectBackup, restore } from '../src/utils/backup.js'
+import { BACKUP_KEYS, capture, captureRaw, inspectBackup, restore, snapshotBackup, backupBytes } from '../src/utils/backup.js'
 
 class Storage {
   data = new Map()
@@ -45,7 +45,9 @@ test('merge deduplicates array entries and preserves current values and active p
   await restore(input, 'merge', storage, async (data, reason) => snapshots.push({ data, reason }))
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].reason, 'before-restore')
-  const saved = inspectBackup(snapshots[0].data).data
+  const saved = snapshotBackup({ id:Date.now(), data:snapshots[0].data })
+  assert.equal(snapshots[0].data.format, 'vndbest-recovery')
+  assert.deepEqual(JSON.parse(snapshots[0].data.rawValues.vndb_play_log).timer, { id:'v1', start:123 })
   assert.equal(new Date(saved.createdAt).toISOString(), saved.createdAt)
   assert.deepEqual(saved.values, before.values)
   assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [{ id: 'v1', title: 'local' }, { id: 'v2', title: 'new' }])
@@ -62,13 +64,13 @@ test('rejects unsupported keys and oversize payload before writing', async () =>
 
 test('rolls back earlier localStorage writes when a later write fails', async () => {
   const storage = new Storage()
-  storage.setItem('vndb_local_favorites', '[{"id":"local"}]')
+  storage.setItem('vndb_local_favorites', '[{"id":"v1"}]')
   storage.setItem('vndb_search_history', '["before"]')
   storage.writes.length = 0
   storage.failKey = 'vndb_local_favorites'
-  await assert.rejects(restore(backup({ vndb_local_favorites: [{ id: 'new' }], vndb_search_history: ['after'] }), 'merge', storage, async () => {}), /quota/)
+  await assert.rejects(restore(backup({ vndb_local_favorites: [{ id: 'v2' }], vndb_search_history: ['after'] }), 'merge', storage, async () => {}), /quota/)
   assert.deepEqual(storage.writes, ['vndb_search_history', 'vndb_local_favorites', 'vndb_search_history'])
-  assert.equal(storage.getItem('vndb_local_favorites'), '[{"id":"local"}]')
+  assert.equal(storage.getItem('vndb_local_favorites'), '[{"id":"v1"}]')
   assert.equal(storage.getItem('vndb_search_history'), '["before"]')
 })
 
@@ -89,4 +91,123 @@ test('snapshot failure or a concurrent change aborts restore before writing', as
   assert.equal(storage.getItem('vndb_lang'), 'zh')
   await assert.rejects(restore(input, 'replace', storage, async () => storage.setItem('vndb_lang', 'en')), /Local data changed/)
   assert.equal(storage.getItem('vndb_lang'), 'en')
+})
+
+test('deep nested schemas reject damaged entries before any writes', async () => {
+  const bad = [
+    { vndb_local_folders:[{ id:8, label:{} }] },
+    { vndb_local_favorites:[{ id:'v1', extra:{ collection:{ vote:101 } } }] },
+    { vndb_saved_searches:[{ id:'s1', type:'vn', filters:{ selectedTags:[{ id:'g1', name:{} }] } }] },
+    { vndb_length_votes:{ v1:{ minutes:'60' } } },
+    { vndb_length_votes:{ v1:{ minutes:60, rid:[{}] } } },
+    { vndb_privacy_card_list:{ sexual_vn:4 } },
+    { vndb_home_layout:[{ id:'recent', enabled:'yes' }] },
+    { vndbest_following_v1:{ guest:{ targets:[], events:[{ id:'r1', links:[{ id:'v1', roles:{} }] }] } } },
+    { vndbest_calendar_reminders:[{ id:'v1', title:'A', kind:'anniversary', date:'2026-02-30' }] },
+    { vndb_custom_bg:{ image:'javascript:alert(1)' } },
+    { vndb_play_log:{ books:{ v1:book('A') }, timer:{ id:'v2', start:123 } } }
+  ]
+  for (const values of bad) {
+    const storage = new Storage()
+    await assert.rejects(restore(backup(values), 'replace', storage, async () => {}), /Invalid/)
+    assert.equal(storage.writes.length, 0)
+  }
+  assert.throws(() => inspectBackup('{"format":"vndbest-backup","version":1,"values":{"vndb_saved_searches":[{"id":"x","type":"vn","filters":{"nested":{"__proto__":{}}}}]}}'), /Invalid/)
+})
+
+test('scoped personal data uses the same deep schemas and excludes all status caches', () => {
+  const storage = new Storage()
+  const scoped = 'vndb_local_favorites:scope:production:u1'
+  storage.setItem(scoped, JSON.stringify([{ id:'v1', type:'vn', title:'A' }]))
+  storage.setItem('vndb_local_folders:scope:sandbox:device', '[{"id":9,"label":"B"}]')
+  storage.setItem('vndb_length_votes:scope:production:u2', '{"v1":{"minutes":60,"rid":["r1",2],"lang":["en"]}}')
+  for (const key of ['vndb_ulist_status_cache:scope:production:u1', 'vndb_length_votes_fetched_at:scope:production:u1', 'vndb_api_token:scope:production:u1']) storage.setItem(key, 'secret')
+  const values = capture(storage).values
+  assert.equal(Object.keys(values).length, 3)
+  assert.ok(values[scoped])
+  assert.throws(() => inspectBackup(backup({ [scoped]:[{ id:'v1', extra:{ collection:{ notes:[] } } }] })), /Invalid/)
+  assert.throws(() => inspectBackup(backup({ 'vndb_local_favorites:scope:other:u1':[] })), /unsupported/)
+})
+
+test('replace repairs damaged local JSON while preserving exact raw recovery snapshot', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_play_log', '{damaged')
+  storage.setItem('vndb_local_favorites', '[bad')
+  storage.setItem('vndb_api_token', 'never snapshot')
+  const raw = captureRaw(storage)
+  let saved
+  await restore(backup({ vndb_local_favorites:[{ id:'v1' }] }), 'replace', storage, async data => { saved = data })
+  assert.deepEqual(saved.rawValues, raw.rawValues)
+  assert.equal(saved.rawValues.vndb_play_log, '{damaged')
+  assert.equal('vndb_api_token' in saved.rawValues, false)
+  assert.equal(storage.getItem('vndb_api_token'), 'never snapshot')
+  assert.equal(storage.getItem('vndb_play_log'), null)
+  assert.deepEqual(snapshotBackup({ id:Date.now(), data:saved }).values, {})
+  await assert.rejects(restore(saved, 'replace', storage), /Invalid backup file/)
+})
+
+test('concurrent timer start, new scoped key, and identity change abort before writes', async () => {
+  for (const mutate of [
+    storage => storage.setItem('vndb_play_log', JSON.stringify({ books:{ v1:book('A') }, timer:{ id:'v1', start:123 } })),
+    storage => storage.setItem('vndb_local_favorites:scope:production:u1', '[]'),
+    storage => storage.setItem('vndb_user_id', 'u2')
+  ]) {
+    const storage = new Storage()
+    storage.setItem('vndb_lang', 'zh')
+    await assert.rejects(restore(backup({ vndb_lang:'ja' }), 'replace', storage, async () => mutate(storage)), /Local data changed/)
+    assert.equal(storage.getItem('vndb_lang'), 'zh')
+  }
+})
+
+test('damaged pre-restore data rolls back exactly on storage failure', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_play_log', '{bad')
+  storage.setItem('vndb_lang', 'zh')
+  storage.failKey = 'vndb_local_favorites'
+  await assert.rejects(restore(backup({ vndb_lang:'ja', vndb_local_favorites:[{ id:'v1' }] }), 'replace', storage, async () => {}), /quota/)
+  assert.equal(storage.getItem('vndb_play_log'), '{bad')
+  assert.equal(storage.getItem('vndb_lang'), 'zh')
+})
+
+test('standard exports and raw snapshots enforce the same serialized size budget', () => {
+  assert.throws(() => backupBytes({ rawValues:{ a:'x'.repeat(5 * 1024 * 1024) } }), /5 MB/)
+  assert.throws(() => captureRaw({ length:1, key:() => 'vndb_search_history', getItem:() => 'x'.repeat(5 * 1024 * 1024) }), /5 MB/)
+})
+
+test('automatic backups are due-only and coalesce foreground checks; snapshots retain five', async () => {
+  const oldIDB = globalThis.indexedDB, oldStorage = globalThis.localStorage
+  const stores = { snapshots:new Map(), books:new Map() }
+  const db = {
+    createObjectStore() {},
+    transaction(name) {
+      const tx = { objectStore:() => ({
+        getAllKeys() { const req = { result:[...stores[name].keys()].sort((a,b) => a-b) }; queueMicrotask(() => req.onsuccess?.()); return req },
+        put(value) { stores[name].set(value.id, value); return { result:value.id } },
+        delete(key) { stores[name].delete(key); return {} }
+      }) }
+      setTimeout(() => tx.oncomplete?.(), 0)
+      return tx
+    }
+  }
+  globalThis.indexedDB = { open() { const req = { result:db }; queueMicrotask(() => { req.onupgradeneeded?.(); req.onsuccess?.() }); return req } }
+  globalThis.localStorage = new Storage()
+  const { autoBackup, snapshot } = await import('../src/utils/localArchive.js')
+  try {
+    await autoBackup()
+    assert.equal(stores.snapshots.size, 0)
+    localStorage.setItem('vndbest_auto_backup', '1')
+    const a = autoBackup(), b = autoBackup()
+    assert.equal(a, b)
+    await a
+    assert.equal(stores.snapshots.size, 1)
+    await autoBackup()
+    assert.equal(stores.snapshots.size, 1)
+    for (let i = 0; i < 7; i++) await snapshot(capture(), 'manual-export')
+    assert.equal(stores.snapshots.size, 5)
+    stores.snapshots.clear()
+    stores.snapshots.set(Date.now() - 86400001, { id:Date.now() - 86400001 })
+    await autoBackup()
+    assert.equal(stores.snapshots.size, 2)
+    assert.equal([...stores.snapshots.values()].at(-1).reason, 'auto')
+  } finally { globalThis.indexedDB = oldIDB; globalThis.localStorage = oldStorage }
 })

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAction, diffEntry, filterAndSort, systemLabels } from '../src/utils/collection.js'
 import { useCollectionPages } from '../src/composables/useCollectionPages.js'
+import { accountStorageKey } from '../src/utils/accountScope.js'
 
 const labels = [...systemLabels, { id: 12, label: 'Backlog' }, { id: 100, label: 'Studio A' }]
 const row = {
@@ -104,6 +105,6 @@ test('local favorites keep title metadata, folder membership, notes and dates', 
   assert.equal(saved.finished, '2024-03-05')
   collection.changeLocalItems([saved], { type: 'remove' })
   assert.equal(collection.getLocalItem('v99'), undefined)
-  assert.equal(JSON.parse(storage.get('vndb_local_favorites')).length, 0)
-  assert.equal(JSON.parse(storage.get('vndb_local_folders'))[0].label, 'Archive')
+  assert.equal(JSON.parse(storage.get(accountStorageKey('vndb_local_favorites'))).length, 0)
+  assert.equal(JSON.parse(storage.get(accountStorageKey('vndb_local_folders')))[0].label, 'Archive')
 })

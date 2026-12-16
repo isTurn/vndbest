@@ -63,6 +63,10 @@
               >{{ t('vn.length_vote.mine_retry') }}</button>
             </div>
 
+            <div v-if="pending || conflict || formEdited" role="status" class="rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+              {{ conflict ? '服务器记录与草稿不同，已保留你的修改。同步会提交当前草稿。' : (formEdited ? '有未保存的修改；远程刷新不会覆盖当前填写。' : '本地草稿待同步，远程刷新不会覆盖。') }}
+            </div>
+
             <!-- 社区平均 -->
             <div class="flex items-center justify-between gap-2 rounded-lg bg-neutral-50 dark:bg-neutral-800 px-3 py-2">
               <span class="text-[11px] text-neutral-500 dark:text-neutral-400">{{ t('vn.length_vote.community_avg') }}</span>
@@ -349,12 +353,14 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import {
   getLengthVote,
+  isLengthVoteDirty,
   saveLengthVote,
   syncLengthVote,
   fetchLengthVotes,
@@ -398,6 +404,18 @@ function switchTab(tab) {
 const mineLoading = ref(false)
 const mineError = ref('')
 const mineLoaded = ref(false)
+const pending = ref(false)
+const conflict = ref(false)
+const baseline = ref('')
+const formEdited = computed(() => JSON.stringify(form.value) !== baseline.value)
+let session = 0
+let editorScope = captureAccountScope()
+const unsubscribe = onAccountScopeChange(() => {
+  session++
+  if (props.show) close()
+})
+onUnmounted(() => { session++; unsubscribe() })
+const isActive = (request, id, scope) => props.show && session === request && props.vnId === id && isCurrentAccountScope(scope)
 
 /**
  * 从 VNDB 把当前用户在这部作品上的时长记录拉回来，覆盖本地并回填表单。
@@ -405,15 +423,26 @@ const mineLoaded = ref(false)
  */
 async function loadMine() {
   if (!props.vnId) return
+  const request = session
+  const id = props.vnId
+  const scope = editorScope
+  const initialForm = JSON.stringify(form.value)
   mineLoading.value = true
   mineError.value = ''
   try {
-    const res = await fetchMyLengthVote(props.vnId)
+    const res = await fetchMyLengthVote(id)
+    if (!isActive(request, id, scope)) return
     if (res.ok) {
       mineLoaded.value = true
-      // 服务器有记录 → 用它回填；没有记录则保留本地/默认值
-      if (res.votes && res.votes.length) {
+      const local = getLengthVote(id)
+      pending.value = isLengthVoteDirty(local)
+      conflict.value = !!local?.conflict
+      // A late response must never overwrite typing or an existing dirty draft.
+      if (!pending.value && !formEdited.value && initialForm === JSON.stringify(form.value) && res.votes?.length) {
         applyRemoteVote(res.votes[0])
+        baseline.value = JSON.stringify(form.value)
+      } else if (initialForm !== JSON.stringify(form.value)) {
+        conflict.value = true
       }
       // 服务器返回的可用版本可以补全 releases 缺失语言的情况
       if (res.releases && res.releases.length) remoteReleases.value = res.releases
@@ -424,9 +453,9 @@ async function loadMine() {
       mineError.value = translateSyncError(res.error)
     }
   } catch (e) {
-    mineError.value = String(e?.message || e)
+    if (isActive(request, id, scope)) mineError.value = String(e?.message || e)
   } finally {
-    mineLoading.value = false
+    if (isActive(request, id, scope)) mineLoading.value = false
   }
 }
 
@@ -451,10 +480,14 @@ function applyRemoteVote(vote) {
 /** 读取公开的时长时间列表（含其他人的备注） */
 async function loadVotes() {
   if (!props.vnId) return
+  const request = session
+  const id = props.vnId
+  const scope = editorScope
   votesLoading.value = true
   votesError.value = ''
   try {
-    const res = await fetchLengthVotes(props.vnId)
+    const res = await fetchLengthVotes(id)
+    if (!isActive(request, id, scope)) return
     if (res.ok) {
       votes.value = res.votes || []
       stats.value = res.stats || []
@@ -463,9 +496,9 @@ async function loadVotes() {
       votesError.value = translateSyncError(res.error)
     }
   } catch (e) {
-    votesError.value = String(e?.message || e)
+    if (isActive(request, id, scope)) votesError.value = String(e?.message || e)
   } finally {
-    votesLoading.value = false
+    if (isActive(request, id, scope)) votesLoading.value = false
   }
 }
 
@@ -591,8 +624,11 @@ const allReleasesSelected = computed(
     allReleases.value.every((r) => form.value.rid.includes(r.id))
 )
 
-function resetForm() {
+function resetForm(force = false) {
+  if (force !== true && props.show && formEdited.value) return
   const local = getLengthVote(props.vnId)
+  pending.value = isLengthVoteDirty(local)
+  conflict.value = !!local?.conflict
 
   if (local) {
     const localType = local.private
@@ -623,19 +659,30 @@ function resetForm() {
   }
   feedback.value = ''
   feedbackType.value = 'success'
+  baseline.value = JSON.stringify(form.value)
 }
 
 watch(
-  () => props.show,
-  (v) => {
+  () => [props.show, props.vnId],
+  ([v]) => {
+    session++
     if (!v) return
+    editorScope = captureAccountScope()
+    syncing.value = false
+    saving.value = false
+    mineLoading.value = false
+    votesLoading.value = false
+    votesLoadedFor = ''
+    votes.value = []
+    stats.value = []
     // 每次打开都先清空上一次的远程状态，再本地回填，最后异步拉服务器记录覆盖
     mineLoaded.value = false
     mineError.value = ''
     remoteReleases.value = []
-    resetForm()
+    resetForm(true)
     loadMine()
-  }
+  },
+  { immediate: true }
 )
 
 // 版本变化时不主动删掉已选语言（否则会悄悄改掉用户已有的投票），
@@ -716,6 +763,7 @@ function validate() {
 }
 
 function close() {
+  session++
   emit('update:show', false)
 }
 
@@ -723,10 +771,14 @@ function saveLocal() {
   if (!validate()) return
   saving.value = true
   try {
-    const entry = saveLengthVote(props.vnId, buildEntry())
+    const entry = saveLengthVote(props.vnId, buildEntry(), editorScope)
     emit('saved', entry)
     showToast(t('vn.length_vote.saved_local'), 'success')
     close()
+  } catch (e) {
+    feedbackType.value = 'error'
+    feedback.value = `保存失败：${e?.message || e}`
+    showToast(feedback.value, 'error')
   } finally {
     saving.value = false
   }
@@ -754,24 +806,40 @@ async function sync() {
   if (!validate()) return
   syncing.value = true
   feedback.value = ''
+  const request = session
+  const id = props.vnId
+  const scope = editorScope
+  const submittedForm = JSON.stringify(form.value)
   try {
-    const entry = saveLengthVote(props.vnId, buildEntry())
+    const entry = saveLengthVote(props.vnId, buildEntry(), editorScope)
     emit('saved', entry)
-    const res = await syncLengthVote(props.vnId, entry)
+    pending.value = true
+    const res = await syncLengthVote(id, entry, scope)
+    if (!isActive(request, id, scope)) return
     if (res.ok) {
+      const edited = submittedForm !== JSON.stringify(form.value)
+      pending.value = !!res.pending || edited
+      conflict.value = false
       feedbackType.value = 'success'
-      feedback.value = t('vn.length_vote.sync_success')
-      showToast(t('vn.length_vote.sync_success'), 'success')
-      setTimeout(() => close(), 900)
+      feedback.value = pending.value ? '已同步提交的版本；新修改尚未同步。' : t('vn.length_vote.sync_success')
+      showToast(feedback.value, 'success')
+      if (!pending.value) {
+        baseline.value = JSON.stringify(form.value)
+        setTimeout(() => {
+          if (isActive(request, id, scope) && submittedForm === JSON.stringify(form.value)) close()
+        }, 900)
+      }
     } else {
       feedbackType.value = 'error'
       feedback.value = translateSyncError(res.error)
     }
   } catch (e) {
-    feedbackType.value = 'error'
-    feedback.value = String(e?.message || e)
+    if (isActive(request, id, scope)) {
+      feedbackType.value = 'error'
+      feedback.value = String(e?.message || e)
+    }
   } finally {
-    syncing.value = false
+    if (isActive(request, id, scope)) syncing.value = false
   }
 }
 

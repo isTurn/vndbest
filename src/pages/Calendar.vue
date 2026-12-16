@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonContent, IonPage, onIonViewWillEnter } from '@ionic/vue'
@@ -9,6 +9,7 @@ import { getCharacterList, getReleaseList } from '@/api/vndb.js'
 import { useFavorites } from '@/composables/useFavorites'
 import { useToast } from '@/composables/useToast'
 import { translateError } from '@/utils/errorMessage'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { saveFile } from '@/utils/saveFile'
 import messages from '@/i18n/calendar.js'
 import {
@@ -19,7 +20,7 @@ import {
 
 const { t: globalT, te } = useI18n({ useScope: 'global' })
 const { t, locale } = useI18n({ useScope: 'local', messages })
-const { favorites } = useFavorites()
+const { favorites, replaceFavorites } = useFavorites()
 const { showToast } = useToast()
 const today = ref(localDay())
 const currentMonth = computed(() => today.value.slice(0, 7))
@@ -45,6 +46,12 @@ const syncError = ref(false)
 const changed = ref(0)
 let requestId = 0
 let syncId = 0
+const unsubscribeScope = onAccountScopeChange(() => {
+  syncId++
+  characters.value = new Map()
+  syncing.value = false
+})
+onUnmounted(unsubscribeScope)
 
 // A separate query keeps undated releases out of the monthly pagination and export.
 async function load(append = false, forceReload = false) {
@@ -106,6 +113,8 @@ function toggle(event) {
 // release IDs independently of the visible month so delayed or newly dated titles move.
 async function sync(forceReload = false) {
   const token = ++syncId
+  const scope = captureAccountScope()
+  const current = () => token === syncId && isCurrentAccountScope(scope)
   syncing.value = true
   syncError.value = false
   changed.value = 0
@@ -120,16 +129,27 @@ async function sync(forceReload = false) {
     try {
       for (let i = 0; i < list.length; i += 40) {
         const res = await fetchRows(idFilter(list.slice(i, i + 40)), { fields, results: 40 }, { forceReload })
-        if (token !== syncId) return
+        if (!current()) return
         for (const row of res.results) {
           if (fetchRows === getCharacterList) characters.value.set(row.id, row)
           else updated.set(row.id, releaseEvent(row))
         }
       }
     } catch {
-      if (token !== syncId) return
+      if (!current()) return
       syncError.value = true
     }
+  }
+  if (!current()) return
+  // Persist fetched birthdays in the favorite metadata, so they remain available
+  // after a restart without a network connection. Preserve concurrent edits.
+  const nextFavorites = favorites.value.map(favorite => {
+    const row = favorite.type === 'character' ? characters.value.get(favorite.id) : null
+    return Array.isArray(row?.birthday)
+      ? { ...favorite, extra: { ...favorite.extra, birthday: row.birthday } } : favorite
+  })
+  if (JSON.stringify(nextFavorites) !== JSON.stringify(favorites.value)) {
+    try { replaceFavorites(nextFavorites, scope) } catch { syncError.value = true }
   }
   for (const e of specials.value) updated.set(e.id, e)
   const next = reminders.value.map(e => updated.get(e.id) || e)

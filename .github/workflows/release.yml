@@ -4,11 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: '版本号（如 1.0.4），留空则使用 package.json 中的版本'
-        required: false
 
 permissions:
   contents: write
@@ -33,6 +28,32 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - name: Require release signing secrets and verify certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for NAME in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_CERT_SHA256; do
+            if [ -z "${!NAME}" ]; then
+              echo "::error::Missing required signing secret: $NAME"
+              exit 1
+            fi
+          done
+          EXPECTED_SHA256=$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid ANDROID_CERT_SHA256"; exit 1; }
+          umask 077
+          KS="$RUNNER_TEMP/vndbest-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS"
+          ACTUAL=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$KS" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" \
+            | openssl dgst -sha256 | awk '{print $NF}')
+          [ "$ACTUAL" = "$EXPECTED_SHA256" ] || { echo "::error::Signing certificate fingerprint mismatch"; exit 1; }
+          printf 'ANDROID_KEYSTORE_PATH=%s\n' "$KS" >> "$GITHUB_ENV"
+          printf 'EXPECTED_SHA256=%s\n' "$EXPECTED_SHA256" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
@@ -81,18 +102,13 @@ jobs:
       - name: Resolve version
         id: version
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-            # workflow_dispatch 无 tag 时退回 package.json 版本
-            if [ "$VERSION" = "main" ] || [ "$VERSION" = "master" ] || [ -z "$VERSION" ]; then
-              VERSION=$(node -p "require('./package.json').version")
-            fi
-          fi
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo "::error::Invalid version tag"; exit 1; }
           # 三段版本编码（1.0.17 -> 1001700），与本地 Gradle 规则一致且保持安装编码递增
+          export VERSION
           CODE=$(node -e "
-            const v='$VERSION'.split('.').map(n=>parseInt(n,10)||0);
+            const v=process.env.VERSION.split('.').map(n=>parseInt(n,10)||0);
             const [a=0,b=0,c=0]=v;
             process.stdout.write(String(a*1000000+b*10000+c*100));
           ")
@@ -100,28 +116,13 @@ jobs:
           echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
           echo "Resolved version: $VERSION (versionCode $CODE)"
 
-      # 签名固定为仓库内置的 android/app/debug.keystore：
-      # 1) 校验文件存在并打印证书指纹（写入日志，便于和本地包比对）
-      # 2) 通过 ANDROID_KEYSTORE_PATH 显式指向它（走 signingConfigs.release 分支），
-      #    不依赖 runner 上 ~/.android/debug.keystore 这种每台机器都不同的密钥。
-      - name: Verify bundled signing keystore
-        run: |
-          set -e
-          KS="$GITHUB_WORKSPACE/android/app/debug.keystore"
-          test -f "$KS" || { echo "::error::缺少 android/app/debug.keystore"; exit 1; }
-          echo "bundled debug.keystore OK ($(wc -c < "$KS") bytes)"
-          echo "ANDROID_KEYSTORE_PATH in env: ${ANDROID_KEYSTORE_PATH:-<unset>}"
-          "$JAVA_HOME/bin/keytool" -list -v -keystore "$KS" -storepass android \
-            | grep -E "Alias name|SHA-256|SHA-1|Owner:" || true
-
       - name: Build APK (Release)
         working-directory: android
         env:
-          # 显式指向仓库内置 keystore，签名因此与本地构建完全一致
-          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/app/debug.keystore
-          ANDROID_KEYSTORE_PASSWORD: 'android'
-          ANDROID_KEY_ALIAS: 'androiddebugkey'
-          ANDROID_KEY_PASSWORD: 'android'
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VNDB_ALLOW_LEGACY_SIGNING: 'false'
           VNDB_VERSION_NAME: ${{ steps.version.outputs.version }}
           VNDB_VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
@@ -141,10 +142,8 @@ jobs:
           OUT="vndb-${{ steps.version.outputs.version }}.apk"
           cp "$SRC" "$OUT"
           ls -l "$OUT"
-          # 确认已签名（未签名 APK 无法安装），并强制校验用的是仓库内置 keystore：
-          # 证书 SHA-256 必须等于 android/app/debug.keystore 的指纹，否则直接失败，
-          # 避免再次发出与本地签名不一致、无法覆盖安装的包。
-          EXPECTED_SHA256="d4a228ca12c80b14860780cc8ae58ee82c4ff90d85189d498bcc8e80d74ef76e"
+          # Fail closed: the APK must match the configured secret certificate.
+          test -n "$EXPECTED_SHA256"
           APKSIGNER="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
           if [ -x "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs "$OUT"
@@ -153,20 +152,24 @@ jobs:
             echo "APK cert SHA-256: $ACTUAL"
             echo "Expected        : $EXPECTED_SHA256"
             if [ "$ACTUAL" != "$EXPECTED_SHA256" ]; then
-              echo "::error::APK 签名不是仓库内置 keystore（实际 $ACTUAL）"
+              echo "::error::APK certificate does not match ANDROID_CERT_SHA256"
               printf 'MISMATCH\nactual=%s\nexpected=%s\n' "$ACTUAL" "$EXPECTED_SHA256" > signature.txt
               exit 1
             fi
-            echo "Signature matches bundled keystore OK"
+            echo "Signature matches configured certificate OK"
             printf 'OK\nactual=%s\nexpected=%s\n' "$ACTUAL" "$EXPECTED_SHA256" > signature.txt
           else
-            echo "::warning::apksigner not found, skipping signature verification"
-            printf 'UNKNOWN\n' > signature.txt
+            echo "::error::apksigner not found; refusing to publish an unverified APK"
+            exit 1
           fi
           cat signature.txt
           echo "signature_file=signature.txt" >> "$GITHUB_OUTPUT"
           echo "apk_path=$OUT" >> "$GITHUB_OUTPUT"
           echo "apk_name=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vndbest-release.keystore"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

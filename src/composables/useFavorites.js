@@ -4,6 +4,14 @@
  */
 
 import { ref, computed } from 'vue'
+import { captureAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange } from '../utils/accountScope.js'
+import { useToast } from './useToast.js'
+
+const storageError = ref('')
+function reportStorageError(err) {
+  storageError.value = `保存失败，数据未更改：${err?.message || err}`
+  useToast().showToast(storageError.value, 'error')
+}
 
 const STORAGE_KEY = 'vndb_local_favorites'
 
@@ -13,7 +21,7 @@ const STORAGE_KEY = 'vndb_local_favorites'
  */
 function loadFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readAccountStorage(STORAGE_KEY, { legacyDevice: true })
     if (raw) {
       const data = JSON.parse(raw)
       if (Array.isArray(data)) return data
@@ -28,20 +36,25 @@ function loadFromStorage() {
  * 将收藏列表保存到 localStorage
  * @param {Array} list
  */
-function saveToStorage(list) {
+function commit(list, scope = captureAccountScope()) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    writeAccountStorage(STORAGE_KEY, JSON.stringify(list), scope)
+    favorites.value = list
+    storageError.value = ''
   } catch (err) {
-    console.error('Failed to save favorites to localStorage:', err)
+    reportStorageError(err)
+    throw err
   }
 }
 
-// 全局单例响应式状态
+// Scope changes publish a different list; never reuse another account's singleton.
 const favorites = ref(loadFromStorage())
+onAccountScopeChange(() => { favorites.value = loadFromStorage(); storageError.value = '' })
 
 export function useFavorites() {
   /** 所有收藏列表 */
   const list = computed(() => favorites.value)
+  captureAccountScope()
 
   /**
    * 检查指定 ID 是否已收藏
@@ -49,6 +62,7 @@ export function useFavorites() {
    * @returns {boolean}
    */
   function isFavorite(id) {
+    captureAccountScope()
     if (!id) return false
     return favorites.value.some(item => item.id === id)
   }
@@ -59,6 +73,7 @@ export function useFavorites() {
    * @returns {boolean} 是否添加成功
    */
   function addFavorite(item) {
+    captureAccountScope()
     if (!item || !item.id || !item.type) return false
     const existingIndex = favorites.value.findIndex(f => f.id === item.id)
     const favoriteItem = {
@@ -74,14 +89,10 @@ export function useFavorites() {
       createdAt: item.createdAt || (existingIndex >= 0 ? favorites.value[existingIndex].createdAt : new Date().toISOString())
     }
 
-    if (existingIndex >= 0) {
-      favorites.value[existingIndex] = favoriteItem
-    } else {
-      favorites.value.unshift(favoriteItem)
-    }
-
-    saveToStorage(favorites.value)
-    return true
+    const next = [...favorites.value]
+    if (existingIndex >= 0) next[existingIndex] = favoriteItem
+    else next.unshift(favoriteItem)
+    try { commit(next); return true } catch { return false }
   }
 
   /**
@@ -90,12 +101,11 @@ export function useFavorites() {
    * @returns {boolean} 是否移除成功
    */
   function removeFavorite(id) {
+    captureAccountScope()
     if (!id) return false
     const index = favorites.value.findIndex(item => item.id === id)
     if (index === -1) return false
-    favorites.value.splice(index, 1)
-    saveToStorage(favorites.value)
-    return true
+    try { commit(favorites.value.filter(item => item.id !== id)); return true } catch { return false }
   }
 
   /**
@@ -105,13 +115,10 @@ export function useFavorites() {
    */
   function toggleFavorite(item) {
     if (!item || !item.id) return false
-    if (isFavorite(item.id)) {
-      removeFavorite(item.id)
-      return false
-    } else {
-      addFavorite(item)
-      return true
-    }
+    if (isFavorite(item.id)) removeFavorite(item.id)
+    else addFavorite(item)
+    // Return the actual persisted state, including when a write failed.
+    return isFavorite(item.id)
   }
 
   /**
@@ -148,21 +155,18 @@ export function useFavorites() {
    * @param {string} [type] - 不传或传 'all' 则清空全部
    */
   function clearFavorites(type = 'all') {
-    if (!type || type === 'all') {
-      favorites.value = []
-    } else {
-      favorites.value = favorites.value.filter(item => item.type !== type)
-    }
-    saveToStorage(favorites.value)
+    captureAccountScope()
+    const next = !type || type === 'all' ? [] : favorites.value.filter(item => item.type !== type)
+    try { commit(next); return true } catch { return false }
   }
 
   // Write once for a whole batch. Surface quota errors before publishing the new list.
-  function replaceFavorites(next) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    favorites.value = next
+  function replaceFavorites(next, expectedScope = captureAccountScope()) {
+    commit(next, expectedScope)
   }
 
   return {
+    storageError,
     replaceFavorites,
     favorites: list,
     counts,

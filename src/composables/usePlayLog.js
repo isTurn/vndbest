@@ -116,15 +116,17 @@ if (typeof window !== 'undefined') {
     if (!e.key || e.key === PLAY_LOG_KEY) reload()
   })
 }
+const timer = computed(() => state.value.timer)
+const elapsed = ref(0)
+// Ionic caches pages: one shared clock, never one interval per cached PlayLog/Records.
+const stopClock = watch(timer, (active, _, cleanup) => {
+  if (!active) { elapsed.value = 0; return }
+  const tick = () => { elapsed.value = Math.max(0, Date.now() - active.start) }
+  tick()
+  const interval = setInterval(tick, 1000)
+  cleanup(() => clearInterval(interval))
+}, { immediate:true, flush:'sync' })
+if (import.meta.hot) import.meta.hot.dispose(stopClock)
 export function usePlayLog() {
-  const timer = computed(() => state.value.timer)
-  const elapsed = ref(0)
-  watch(timer, (active, _, cleanup) => {
-    if (!active) { elapsed.value = 0; return }
-    const tick = () => { elapsed.value = Math.max(0, Date.now() - active.start) }
-    tick()
-    const interval = setInterval(tick, 1000)
-    cleanup(() => clearInterval(interval))
-  }, { immediate: true })
   return { books: computed(() => state.value.books), timer, elapsed, readError, reload, updateBook, start, stop }
 }

@@ -1,9 +1,10 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { Icon } from '@iconify/vue'
 import { searchTraits, getTraitList } from '@/api/vndb'
 import { useI18n } from 'vue-i18n'
 import { useTranslation } from '@/composables/useTranslation'
+import { useSearchPages } from '@/composables/useSearchPages'
 
 const { translateTraitName, reverseLookupTraitName, searchTraitsByZh } = useTranslation()
 const { t } = useI18n()
@@ -23,11 +24,16 @@ const props = defineProps({
 const emit = defineEmits(['close', 'confirm', 'update:selectedTraits'])
 
 const searchQuery = ref('')
-const results = ref([])
-const isLoading = ref(false)
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 30
+const { items: results, loading: isLoading, more: hasMore, error: errorMsg, fetchPage, invalidate } = useSearchPages(
+  (request, page) => request.text
+    ? searchTraits(request.text, { page, results: resultsPerPage })
+    : getTraitList([], { page, results: resultsPerPage, sort: 'char_count', reverse: true }),
+  () => ({ text: searchQuery.value }), { filterRows: rows => rows.filter(item => item.char_count > 0) }
+)
+let modalSerial = 0
+let lookupSerial = 0
+
 const localSelected = ref([...props.selectedTraits])
 
 // 热门特征
@@ -43,68 +49,27 @@ const filteredI18nResults = computed(() => {
   return i18nResults.value.filter(item => !apiNames.has(item.en))
 })
 
-async function fetchTraits(q = '', reset = true) {
-  if (isLoading.value && !reset) return
-
+function fetchTraits(q = searchQuery.value, reset = true) {
+  if (!props.show) return
   if (reset) {
-    page.value = 1
-    results.value = []
-    i18nResults.value = []
+    modalSerial++
+    lookupSerial++
+    loadingI18nKey.value = null
+    i18nResults.value = q?.trim() ? searchTraitsByZh(q.trim()) : []
   }
-
-  isLoading.value = true
-  try {
-    let res
-    if (q && q.trim() !== '') {
-      // 将中文搜索词转换为英文原文（如果匹配到翻译）
-      const searchQuery = reverseLookupTraitName(q.trim())
-      res = await searchTraits(searchQuery, {
-        page: page.value,
-        results: resultsPerPage
-      })
-    } else {
-      res = await getTraitList([], {
-        page: page.value,
-        results: resultsPerPage,
-        sort: 'char_count',
-        reverse: true
-      })
-    }
-
-    if (res && res.results) {
-      const filtered = res.results.filter(item => item.char_count > 0)
-      if (reset) {
-        results.value = filtered
-      } else {
-        results.value = [...results.value, ...filtered]
-      }
-      hasMore.value = !!res.more
-    }
-  } catch (err) {
-    console.error('获取特征列表失败:', err)
-  } finally {
-    isLoading.value = false
-
-    // API 搜索完成后，同步执行 i18n 本地搜索
-    if (reset && q && q.trim() !== '') {
-      try {
-        i18nResults.value = searchTraitsByZh(q.trim())
-      } catch (err) {
-        console.error('i18n 特征搜索失败:', err)
-      }
-    }
-  }
+  return fetchPage(reset, reset ? { text: q?.trim() ? reverseLookupTraitName(q.trim()) : '' } : undefined)
 }
 
 /**
  * 点击 i18n 翻译结果：通过英文名搜索获取 trait 后选中
  */
 async function selectI18nResult(item) {
+  const ticket = ++lookupSerial
   const key = item.en
   loadingI18nKey.value = key
   try {
     const res = await searchTraits(item.en, { results: 5 })
-    if (res && res.results && res.results.length > 0) {
+    if (ticket === lookupSerial && props.show && res && res.results && res.results.length > 0) {
       // 精确匹配英文名
       const exact = res.results.find(r => r.name === item.en)
       const trait = exact || res.results[0]
@@ -113,14 +78,13 @@ async function selectI18nResult(item) {
   } catch (err) {
     console.error('查找特征失败:', err)
   } finally {
-    loadingI18nKey.value = null
+    if (ticket === lookupSerial) loadingI18nKey.value = null
   }
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value++
-  await fetchTraits(searchQuery.value, false)
+  await fetchTraits(undefined, false)
 }
 
 function handleSearchInput() {
@@ -143,10 +107,12 @@ function isSelected(trait) {
 function handleConfirm() {
   emit('update:selectedTraits', [...localSelected.value])
   emit('confirm', [...localSelected.value])
+  resetModal()
   emit('close')
 }
 
 function handleClose() {
+  resetModal()
   emit('close')
 }
 
@@ -155,28 +121,36 @@ function cleanDescription(desc) {
   return desc.replace(/\[\/?\w+.*?\]/g, '').trim()
 }
 
-// 监听 show 打开时加载热门特征
-watch(() => props.show, (val) => {
-  if (val) {
+function resetModal() {
+  invalidate()
+  modalSerial++
+  lookupSerial++
+  results.value = []
+  popularTraits.value = []
+  i18nResults.value = []
+  loadingI18nKey.value = null
+}
+
+watch(() => props.show, (show) => {
+  resetModal()
+  if (show) {
     searchQuery.value = ''
-    i18nResults.value = []
     localSelected.value = [...props.selectedTraits]
     fetchPopularTraits()
   }
-})
+}, { immediate: true })
+onUnmounted(resetModal)
 
 async function fetchPopularTraits() {
+  const ticket = ++modalSerial
   try {
-    const res = await getTraitList([], {
-      results: 20,
-      sort: 'char_count',
-      reverse: true
-    })
-    if (res && res.results) {
+    const res = await getTraitList([], { results: 20, sort: 'char_count', reverse: true })
+    if (ticket !== modalSerial || !props.show) return
+    if (Array.isArray(res?.results)) {
       popularTraits.value = res.results.filter(item => item.char_count > 0)
     }
   } catch (err) {
-    console.error('获取热门特征失败:', err)
+    if (ticket === modalSerial) console.error('Failed to fetch popular traits:', err)
   }
 }
 </script>
@@ -377,6 +351,10 @@ async function fetchPopularTraits() {
             <div v-if="isLoading && results.length === 0 && !popularTraits.length" class="py-8 flex justify-center">
               <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
             </div>
+
+            <button v-if="!isLoading && errorMsg" @click="fetchPage()" class="w-full py-3 text-sm text-red-500 cursor-pointer">
+              {{ errorMsg }} · {{ t('common.retry') }}
+            </button>
 
             <!-- 空状态 -->
             <div v-if="!isLoading && searchQuery && results.length === 0 && filteredI18nResults.length === 0" class="py-8 text-center">

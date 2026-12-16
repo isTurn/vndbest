@@ -24,6 +24,50 @@ const API_URL = 'https://api.animetrace.com/v1/search'
 const MAX_EDGE = 1280
 const JPEG_QUALITY = 0.85
 const REQUEST_TIMEOUT = 30000
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+export function validateImageFile(file) {
+  if (!file || (file.type && !file.type.startsWith('image/'))) {
+    throw new ImageSearchError('not an image', { i18nKey: 'image_search.error_not_image' })
+  }
+  if (!Number.isFinite(file.size) || file.size > MAX_IMAGE_BYTES) {
+    throw new ImageSearchError('image too large', { i18nKey: 'image_search.error_too_large' })
+  }
+}
+
+export function imageSearchAbortError() {
+  const error = new Error('Image search cancelled')
+  error.name = 'AbortError'
+  return error
+}
+
+/** One deadline covers headers, response bodies/streams and native fallback. */
+export async function withImageSearchRequest(task, { signal, timeout = REQUEST_TIMEOUT } = {}) {
+  const controller = new AbortController()
+  let abortError
+  const cancel = () => { abortError = imageSearchAbortError(); controller.abort() }
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+  const deadline = Date.now() + timeout
+  const timer = setTimeout(() => {
+    abortError = new ImageSearchError('timeout', { i18nKey: 'image_search.error_timeout' })
+    controller.abort()
+  }, timeout)
+  const check = () => { if (controller.signal.aborted) throw abortError || imageSearchAbortError() }
+  const wait = promise => new Promise((resolve, reject) => {
+    const abort = () => reject(abortError || imageSearchAbortError())
+    if (controller.signal.aborted) { reject(abortError || imageSearchAbortError()); return }
+    controller.signal.addEventListener('abort', abort, { once: true })
+    Promise.resolve(promise).then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', abort))
+  })
+  try {
+    check()
+    return await wait(task({ signal: controller.signal, wait, check, remaining: () => Math.max(1, deadline - Date.now()) }))
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
 
 /**
  * 接口错误码 → i18n key
@@ -57,12 +101,7 @@ export class ImageSearchError extends Error {
  * @returns {Promise<{ blob: Blob, previewUrl: string, width: number, height: number }>}
  */
 export async function prepareImageFile(file) {
-  if (!file) {
-    throw new ImageSearchError('no file', { i18nKey: 'image_search.error_not_image' })
-  }
-  if (file.type && !file.type.startsWith('image/')) {
-    throw new ImageSearchError('not an image', { i18nKey: 'image_search.error_not_image' })
-  }
+  validateImageFile(file)
 
   const img = await loadImageElement(file)
   const naturalWidth = img.naturalWidth || img.width
@@ -92,19 +131,20 @@ export async function prepareImageFile(file) {
  * @param {Blob} blob  prepareImageFile 产出的 JPEG
  * @returns {Promise<{ works: Array<{name:string,characters:string[],score:number,confident:boolean}>, ai: boolean, traceId: string }>}
  */
-export async function searchByImage(blob) {
-  let payload
-  try {
-    payload = await postWithFetch(blob)
-  } catch (err) {
-    // 「网络层失败」或「WebView fetch 被挂到超时」时，原生平台换 CapacitorHttp 再试一次。
-    // 实测部分设备 WebView 的 fetch 连不上 api.animetrace.com（30s 后 AbortError），
-    // 但系统网络本身是通的，原生 HTTP 能正常拿到结果。
-    const canRetry = isNetworkLayerError(err) || err?.i18nKey === 'image_search.error_timeout'
-    if (!canRetry || !Capacitor.isNativePlatform()) throw err
-    payload = await postWithCapacitorHttp(blob)
-  }
-  return normalizeResult(payload)
+export async function searchByImage(blob, options = {}) {
+  return withImageSearchRequest(async request => {
+    let payload
+    try {
+      payload = await postWithFetch(blob, request)
+    } catch (err) {
+      request.check()
+      // Cancellation and deadline expiry must never trigger another upload.
+      if (err?.name === 'AbortError' || !isNetworkLayerError(err) || !Capacitor.isNativePlatform()) throw err
+      payload = await request.wait(postWithCapacitorHttp(blob, request))
+    }
+    request.check()
+    return normalizeResult(payload)
+  }, options)
 }
 
 function loadImageElement(file) {
@@ -123,45 +163,25 @@ function loadImageElement(file) {
   })
 }
 
-async function postWithFetch(blob) {
+async function postWithFetch(blob, request) {
   const form = new FormData()
   form.append('is_multi', '1')
   form.append('ai_detect', '1')
   form.append('file', blob, 'image.jpg')
-
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
-  let res
-  try {
-    res = await fetch(API_URL, { method: 'POST', body: form, signal: controller.signal })
-  } catch (err) {
-    // fetch 超时抛出的是 AbortError（message 是 "signal is aborted without reason"），
-    // 直接冒到页面会显示英文原文，这里换成本地化的超时提示。
-    if (err && err.name === 'AbortError') {
-      throw new ImageSearchError('timeout', { i18nKey: 'image_search.error_timeout' })
-    }
-    throw err
-  } finally {
-    clearTimeout(timer)
-  }
-
-  const text = await res.text()
+  const res = await request.wait(fetch(API_URL, { method: 'POST', body: form, signal: request.signal }))
+  const text = await request.wait(res.text())
+  request.check()
   let payload = null
-  try {
-    payload = text ? JSON.parse(text) : null
-  } catch {
-    payload = null
-  }
-  if (!payload) {
-    throw new ImageSearchError(`HTTP ${res.status}`, { i18nKey: 'image_search.error_generic' })
-  }
-  // 接口在部分错误下会返回非 2xx 但 body 里仍带 code/message，统一交给 normalizeResult 判断
+  try { payload = text ? JSON.parse(text) : null } catch { /* handled below */ }
+  if (!payload) throw new ImageSearchError(`HTTP ${res.status}`, { i18nKey: 'image_search.error_generic' })
   return payload
 }
 
-async function postWithCapacitorHttp(blob) {
+async function postWithCapacitorHttp(blob, request) {
   const { CapacitorHttp } = await import('@capacitor/core')
-  const base64 = await blobToBase64(blob)
+  request.check()
+  const base64 = await request.wait(blobToBase64(blob))
+  request.check()
   const res = await CapacitorHttp.request({
     url: API_URL,
     method: 'POST',
@@ -173,8 +193,8 @@ async function postWithCapacitorHttp(blob) {
       { type: 'string', key: 'ai_detect', value: '1' },
       { type: 'base64File', key: 'file', value: base64, fileName: 'image.jpg', contentType: 'image/jpeg' }
     ],
-    connectTimeout: REQUEST_TIMEOUT,
-    readTimeout: REQUEST_TIMEOUT
+    connectTimeout: request.remaining(),
+    readTimeout: request.remaining()
   })
   const data = res?.data
   if (typeof data === 'string') {

@@ -6,10 +6,17 @@ import { vndbPaths } from '@/utils/vndbLink'
 import { useWords } from '@/composables/useWords'
 import { useFollowing } from '@/composables/useFollowing'
 import { autoBackup } from '@/utils/localArchive'
+import GlobalPlayTimer from '@/components/GlobalPlayTimer.vue'
+import { usePlayLog } from '@/composables/usePlayLog'
 
 const w = useWords()
+const { timer } = usePlayLog()
 const shared = ref([])
-let listener
+let listener, appListener, backupInterval
+function checkBackup() {
+  if (document.visibilityState === 'hidden') return
+  autoBackup().catch(() => useToast().showToast(w('自动备份失败','Backup failed','バックアップ失敗'), 'error'))
+}
 onMounted(() => {
   if (Capacitor.getPlatform() === 'android') {
     listener = documents.addListener('sharedText', async ({ text }) => {
@@ -20,10 +27,20 @@ onMounted(() => {
       if (!paths.length) useToast().showToast(w('未找到 VNDB 链接','No VNDB link found','VNDB リンクがありません'), 'error')
     })
   }
-  autoBackup().catch(() => useToast().showToast(w('自动备份失败','Backup failed','バックアップ失敗'), 'error'))
+  checkBackup()
+  document.addEventListener('visibilitychange', checkBackup)
+  window.addEventListener('focus', checkBackup)
+  backupInterval = setInterval(checkBackup, 60000)
+  if (Capacitor.isNativePlatform()) appListener = import('@capacitor/app').then(({ App }) => App.addListener('appStateChange', ({ isActive }) => { if (isActive) checkBackup() })).catch(() => null)
   useFollowing().checkFollowing().catch(() => {})
 })
-onBeforeUnmount(() => listener?.then(handle => handle.remove()))
+onBeforeUnmount(() => {
+  listener?.then(handle => handle.remove())
+  appListener?.then(handle => handle?.remove())
+  clearInterval(backupInterval)
+  document.removeEventListener('visibilitychange', checkBackup)
+  window.removeEventListener('focus', checkBackup)
+})
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -62,7 +79,7 @@ function navigate(path) {
 </script>
 
 <template>
-  <ion-app class="font-sans antialiased">
+  <ion-app class="font-sans antialiased" :class="{ 'has-play-timer':timer }">
     <!-- 全局自定义背景：始终 object-cover，可调透明度 + 高斯模糊 -->
     <div
       v-if="hasCustomBackground"
@@ -73,6 +90,7 @@ function navigate(path) {
     </div>
 
     <ion-router-outlet :animated="true" />
+    <GlobalPlayTimer :above-tabs="showTabBar" />
 
     <div v-if="shared.length" class="fixed inset-0 z-[5000] flex items-end justify-center bg-black/50" @click.self="shared = []">
       <section role="dialog" aria-modal="true" class="w-full max-w-xl max-h-[75vh] overflow-auto rounded-t-3xl bg-white p-5 pb-10 dark:bg-neutral-900 dark:text-white">
@@ -134,6 +152,8 @@ function navigate(path) {
 </template>
 
 <style>
+/* Keep bottom controls reachable behind the persistent timer on cached Ionic pages. */
+.has-play-timer ion-content::part(scroll) { padding-bottom:5rem; }
 /* TabBar 底部安全区：避开 iOS Home Indicator / Android 手势导航条
    同时把这条栏提升成独立合成层：否则在 Android WebView 里，
    fixed 元素会和内容层一起参与滚动重绘，拖动页面时看起来像「跟着走」。

@@ -1,5 +1,21 @@
 import { getServerLabelName, isVotedLabel } from './ulistLabels.js'
 
+// Voted is derived from vote by VNDB; never send it in manual label writes.
+export function manualLabelIds(ids = []) {
+  return [...new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0 && !isVotedLabel(id)))]
+}
+
+export function labelSelectionPatch(previous, selected) {
+  const before = manualLabelIds(previous)
+  const after = manualLabelIds(selected)
+  const patch = {}
+  const unset = before.filter(id => !after.includes(id))
+  const set = after.filter(id => !before.includes(id))
+  if (unset.length) patch.labels_unset = unset
+  if (set.length) patch.labels_set = set
+  return patch
+}
+
 export const systemLabels = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, label: getServerLabelName(i + 1) }))
 
 // Existing VN bookmarks have only a translated title, thumbnail and extra.rating/released.
@@ -19,6 +35,7 @@ export function asListItem(fav, labels) {
     added, lastmod: entry.lastmod || added,
     started: entry.started || null, finished: entry.finished || null,
     notes: entry.notes || null, vote: entry.vote ?? null,
+    voted: entry.voted ?? null,
     labels: labels.filter(l => isVotedLabel(l.id) ? !!entry.vote : ids.has(l.id))
   }
 }
@@ -46,8 +63,13 @@ export function applyAction(item, action, labels) {
     default:
       throw new Error('Unknown collection action')
   }
+  const previousVote = item.vote || null
+  const nextVote = next.vote || null
+  if (!nextVote) next.voted = null
+  else if (nextVote !== previousVote) next.voted = Math.floor(Date.now() / 1000)
+  else next.voted = item.voted ?? next.voted ?? null
   const names = new Map([...systemLabels, ...(item.labels || []), ...labels].map(l => [Number(l.id), l.label]))
-  const manual = ids.filter(id => id > 0 && !isVotedLabel(id))
+  const manual = manualLabelIds(ids)
   if (next.vote) manual.push(7)
   next.labels = [...new Set(manual)].map(id => ({ id, label: names.get(id) || '' }))
   next.lastmod = Math.floor(Date.now() / 1000)
@@ -56,7 +78,7 @@ export function applyAction(item, action, labels) {
 
 export function diffEntry(item, next) {
   const patch = {}
-  const ids = entry => (entry.labels || []).map(l => Number(l.id)).filter(id => !isVotedLabel(id))
+  const ids = entry => manualLabelIds((entry.labels || []).map(l => l.id))
   const before = ids(item)
   const after = ids(next)
   const set = after.filter(id => !before.includes(id))

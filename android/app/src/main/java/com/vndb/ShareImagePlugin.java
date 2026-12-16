@@ -15,9 +15,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 
 /**
  * 接收系统分享进来的图片（相册、QQ、浏览器……点「分享」后选「以图搜作品」）。
@@ -40,6 +43,10 @@ public class ShareImagePlugin extends Plugin {
 
     private static final String TAG = "ShareImage";
     private static final Object LOCK = new Object();
+    // Do not block intent delivery on file IO; serialize copies/eviction separately.
+    private static final Object COPY_LOCK = new Object();
+    private static final long MAX_IMAGE_BYTES = 20L * 1024 * 1024;
+    private static final int MAX_CACHE_FILES = 10;
     /** 缓存目录里超过这个时间的旧图会被清掉，避免越堆越大 */
     private static final long STALE_FILE_MS = 60 * 60 * 1000L;
 
@@ -88,7 +95,10 @@ public class ShareImagePlugin extends Plugin {
         // 读 content:// 流是 IO，放到 Capacitor 的插件线程上执行
         getBridge().execute(() -> {
             try {
-                JSObject result = copySharedImage(intent);
+                JSObject result;
+                synchronized (COPY_LOCK) {
+                    result = copySharedImage(intent);
+                }
                 call.resolve(result != null ? result : new JSObject());
             } catch (Exception error) {
                 call.reject("读取分享的图片失败", error);
@@ -122,18 +132,34 @@ public class ShareImagePlugin extends Plugin {
         }
         cleanStaleFiles(dir);
 
-        String fileName = "shared-" + System.currentTimeMillis() + "." + extensionOf(mimeType);
-        File target = new File(dir, fileName);
-
-        try (InputStream in = resolver.openInputStream(uri);
-             OutputStream out = new FileOutputStream(target)) {
-            if (in == null) {
-                return null;
+        File target = File.createTempFile("shared-", "." + extensionOf(mimeType), dir);
+        String fileName = target.getName();
+        boolean completed = false;
+        try {
+            try (InputStream in = resolver.openInputStream(uri);
+                 OutputStream out = new FileOutputStream(target)) {
+                if (in == null) {
+                    throw new IOException("Unable to open shared image");
+                }
+                byte[] buffer = new byte[8192];
+                long totalBytes = 0;
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    totalBytes += read;
+                    if (totalBytes > MAX_IMAGE_BYTES) {
+                        throw new IOException("Shared image exceeds 20 MiB");
+                    }
+                    out.write(buffer, 0, read);
+                }
+                if (totalBytes == 0) {
+                    throw new IOException("Shared image is empty");
+                }
             }
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
+            // Closing either stream can fail too; only publish a fully closed copy.
+            completed = true;
+        } finally {
+            if (!completed && !target.delete()) {
+                Log.w(TAG, "Unable to remove partial shared image: " + target.getName());
             }
         }
 
@@ -207,18 +233,30 @@ public class ShareImagePlugin extends Plugin {
         }
     }
 
-    /** 清理一小时前的旧图（不删刚存进来的，避免把正在识别的图删掉） */
-    private void cleanStaleFiles(File dir) {
+    /** Expire old copies and reserve one slot, bounding even rapid repeated shares. */
+    private void cleanStaleFiles(File dir) throws IOException {
         File[] files = dir.listFiles();
         if (files == null) {
             return;
         }
         long threshold = System.currentTimeMillis() - STALE_FILE_MS;
         for (File file : files) {
-            if (file.isFile() && file.lastModified() < threshold) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
+            if (file.isFile() && file.lastModified() < threshold && !file.delete()) {
+                Log.w(TAG, "Unable to expire shared image: " + file.getName());
             }
+        }
+        files = dir.listFiles(File::isFile);
+        if (files == null) {
+            throw new IOException("Unable to inspect shared image cache");
+        }
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        int remaining = files.length;
+        for (File file : files) {
+            if (remaining < MAX_CACHE_FILES) break;
+            if (!file.delete()) {
+                throw new IOException("Unable to make room in shared image cache");
+            }
+            remaining--;
         }
     }
 

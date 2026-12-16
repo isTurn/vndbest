@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
@@ -12,9 +13,14 @@ import LanguageFlag from '@/components/LanguageFlag.vue'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { fetchProducerPage, getCachedProducerPage, clearProducerPageCache, relationCodeOf } from '@/utils/producerInfo'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'ProducerDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t } = useI18n()
 const { showToast } = useToast()
@@ -46,7 +52,7 @@ function handleToggleProducerFavorite() {
 const items = ref([])
 const isLoading = ref(true)
 const hasMore = ref(false)
-const page = ref(1)
+const page = ref(0)
 const resultsPerPage = 20
 
 // 排序状态
@@ -56,11 +62,17 @@ const sortBy = ref('released')
 const reverse = ref(true)
 
 async function fetchProducerInfo() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  producer.value = null
+  currentLoadedId.value = null
   isProducerLoading.value = true
   try {
     const res = await getProducerDetail(producerId.value)
+    if (!owns()) return
     if (res && res.results && res.results.length > 0) {
       producer.value = res.results[0]
+      currentLoadedId.value = requests.activeId()
       recordRecent({
         id: producer.value.id,
         type: 'producer',
@@ -70,29 +82,38 @@ async function fetchProducerInfo() {
       })
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取会社详情失败:', err)
   } finally {
+    if (!owns()) return
     isProducerLoading.value = false
   }
 }
 
 async function fetchList(reset = true) {
+  if (!requests.activeId() || (!reset && (isLoading.value || !hasMore.value))) return
+  const owns = requests.begin('list')
+  const nextPage = reset ? 1 : page.value + 1
   if (reset) {
-    page.value = 1
+    page.value = 0
     items.value = []
+    hasMore.value = false
   }
 
   isLoading.value = true
   try {
     const filters = ['developer', '=', ['id', '=', producerId.value]]
     const res = await getVnList(filters, {
-      page: page.value,
+      page: nextPage,
       results: resultsPerPage,
       sort: sortBy.value,
       reverse: reverse.value
     })
 
+    if (!owns()) return
+    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
     if (res && res.results) {
+      page.value = nextPage
       if (reset) {
         items.value = res.results
       } else {
@@ -101,15 +122,16 @@ async function fetchList(reset = true) {
       hasMore.value = res.more || false
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取开发商VN列表失败:', err)
   } finally {
+    if (!owns()) return
     isLoading.value = false
   }
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value += 1
   await fetchList(false)
 }
 
@@ -166,6 +188,8 @@ const aliasesText = computed(() => {
 })
 
 async function loadProducerPage(force = false) {
+  if (!requests.activeId()) return
+  const owns = requests.begin('producerPage')
   const id = producerId.value
   if (!id) return
   if (force) clearProducerPageCache(id)
@@ -179,14 +203,17 @@ async function loadProducerPage(force = false) {
   pageError.value = ''
   try {
     const res = await fetchProducerPage(id, { useCache: !force })
+    if (!owns()) return
     if (res.ok && res.page) {
       pageInfo.value = res.page
     } else {
       pageError.value = res.error || 'UNKNOWN'
     }
   } catch (e) {
+    if (!owns()) return
     pageError.value = e?.message || String(e)
   } finally {
+    if (!owns()) return
     pageLoading.value = false
   }
 }
@@ -203,6 +230,8 @@ const relationCard = ref(null)
 const relationCardLoading = ref(false)
 
 async function openRelationCard(rel) {
+  if (!requests.activeId()) return
+  const owns = requests.begin('relationCard')
   relationCard.value = {
     id: rel.id,
     name: rel.name,
@@ -215,6 +244,7 @@ async function openRelationCard(rel) {
   relationCardLoading.value = true
   try {
     const res = await getProducerDetail(rel.id)
+    if (!owns()) return
     const p = res?.results?.[0]
     if (p && relationCard.value && relationCard.value.id === rel.id) {
       relationCard.value = {
@@ -229,13 +259,17 @@ async function openRelationCard(rel) {
       relationCard.value.loading = false
     }
   } catch (e) {
+    if (!owns()) return
     if (relationCard.value) relationCard.value.loading = false
   } finally {
+    if (!owns()) return
     relationCardLoading.value = false
   }
 }
 
 function closeRelationCard() {
+  requests.begin('relationCard')
+  relationCardLoading.value = false
   relationCard.value = null
 }
 
@@ -250,23 +284,25 @@ function goRelationDetail() {
 const currentLoadedId = ref(null)
 
 watch(
-  () => route.params.id,
+  requests.activeId,
   (newId) => {
+    requests.invalidate()
     if (newId) {
       // 如果 ID 没变（从子页面返回），跳过重新加载以保留数据/位置状态
-      if (newId === currentLoadedId.value) return
-      currentLoadedId.value = newId
+      if (newId === currentLoadedId.value && !(isProducerLoading.value || isLoading.value || pageLoading.value || relationCardLoading.value)) return
       producerId.value = newId
       // 切换会社时重置折叠区与关联会社数据
       infoExpanded.value = false
       pageInfo.value = null
       pageError.value = ''
+      pageLoading.value = false
+      relationCardLoading.value = false
       relationCard.value = null
       fetchProducerInfo()
       fetchList(true)
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 const sortOptions = [

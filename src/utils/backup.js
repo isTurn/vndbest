@@ -1,5 +1,13 @@
 import { snapshot } from './localArchive.js'
-import { checkData } from '../composables/usePlayLog.js'
+import { checkData, validDay } from '../composables/usePlayLog.js'
+import { isAccountStorageKey } from './accountScope.js'
+
+export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
+export function backupBytes(data) {
+  const bytes = new Blob([typeof data === 'string' ? data : JSON.stringify(data)]).size
+  if (bytes > MAX_BACKUP_BYTES) throw new Error('Backup exceeds 5 MB')
+  return bytes
+}
 
 // Preserve raw Web Storage strings, including 0/1 preferences, without adding JSON quotes.
 export const TEXT_KEYS = new Set([
@@ -17,21 +25,87 @@ const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_
 export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg',
   'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
+const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes']
+export const backupBase = key => scopedBases.find(base => isAccountStorageKey(key, base)) || key
+export const isBackupKey = key => BACKUP_KEYS.includes(backupBase(key)) || series(key)
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
+const forbidden = new Set(['__proto__', 'constructor', 'prototype'])
+const finite = value => typeof value === 'number' && Number.isFinite(value)
+const string = value => typeof value === 'string'
+const vnId = value => string(value) && /^v\d+$/.test(value)
+// All nested data is bounded JSON, with no prototype-bearing or executable keys.
+function safeTree(value, depth = 0) {
+  if (depth > 24) throw new Error('Invalid backup nesting')
+  if (value === null || string(value) || typeof value === 'boolean' || finite(value)) return
+  if (!object(value) && !Array.isArray(value)) throw new Error('Invalid backup value')
+  for (const [key, child] of Object.entries(value)) {
+    if (forbidden.has(key)) throw new Error('Invalid backup property')
+    safeTree(child, depth + 1)
+  }
+}
+function optional(row, fields, invalid) {
+  for (const [field, check] of Object.entries(fields)) if (row[field] != null && !check(row[field])) invalid()
+}
+const strings = value => Array.isArray(value) && value.every(string)
+const nonnegative = value => finite(value) && value >= 0
+const boolean = value => typeof value === 'boolean'
+const entityTypes = { vn:'v', release:'r', character:'c', staff:'s', producer:'p', tag:'g', trait:'i' }
+const dateOrEmpty = value => value === '' || validDay(value)
+function collection(row, invalid) {
+  optional(row, { vote:v => Number.isInteger(v) && v >= 0 && v <= 100, notes:string,
+    started:dateOrEmpty, finished:dateOrEmpty, voted:v => string(v) || nonnegative(v),
+    lastmod:v => string(v) || nonnegative(v), labelIds:v => Array.isArray(v) && v.every(Number.isSafeInteger) }, invalid)
+}
+function entity(row, invalid) {
+  if (!object(row) || !string(row.id) || !/^[vrcspgi]\d+$/.test(row.id)) invalid()
+  optional(row, { type:v => Object.hasOwn(entityTypes, v), title:string, subtitle:string,
+    image:v => string(v) || object(v), createdAt:string, viewedAt:nonnegative, extra:object }, invalid)
+  if (row.type && row.id[0] !== entityTypes[row.type]) invalid()
+  if (row.extra?.collection != null) {
+    if (!object(row.extra.collection)) invalid()
+    collection(row.extra.collection, invalid)
+  }
+  if (object(row.image)) optional(row.image, { url:string, thumbnail:string, sexual:v => nonnegative(v) || (Array.isArray(v) && v.every(nonnegative)) }, invalid)
+}
+function following(value, invalid) {
+  for (const [account, bucket] of Object.entries(value)) {
+    if (!/^(guest|u\d+)$/.test(account) || !object(bucket)) invalid()
+    optional(bucket, { wishlist:boolean, script:v => ['all','zh-Hans','zh-Hant'].includes(v),
+      source:v => ['all','official','unofficial'].includes(v), lastCheck:nonnegative }, invalid)
+    for (const field of ['targets', 'events', 'exclusions']) if (bucket[field] != null && !Array.isArray(bucket[field])) invalid()
+    for (const id of bucket.exclusions || []) if (!vnId(id)) invalid()
+    for (const target of bucket.targets || []) {
+      if (!object(target) || !['vn','producer','staff'].includes(target.type) || !string(target.id) || target.id[0] !== entityTypes[target.type] || !/^[vps]\d+$/.test(target.id)) invalid()
+      optional(target, { title:string, manual:boolean, cursor:nonnegative, releases:object }, invalid)
+      for (const [id, signature] of Object.entries(target.releases || {})) if (!/^r\d+$/.test(id) || !string(signature)) invalid()
+    }
+    for (const event of bucket.events || []) {
+      if (!object(event) || !/^[rv]\d+$/.test(event.id) || !Array.isArray(event.links)) invalid()
+      optional(event, { title:string, released:string, read:boolean, ignored:boolean, time:nonnegative, languages:strings, official:boolean }, invalid)
+      for (const link of event.links) if (!object(link) || !/^[vps]\d+$/.test(link.id) || !strings(link.roles)) invalid()
+    }
+  }
+}
 const keysOf = storage => {
   const keys = new Set(BACKUP_KEYS)
   for (let i = 0; i < storage.length; ++i) {
     const key = storage.key(i)
-    if (series(key)) keys.add(key)
+    if (isBackupKey(key)) keys.add(key)
   }
   return keys
 }
-function validate(key, value) {
-  const invalid = () => { throw new Error(`Invalid backup entry: ${key}`) }
-  if (!BACKUP_KEYS.includes(key) && !series(key)) throw new Error('Backup contains unsupported data')
+function validate(storageKey, value) {
+  const key = backupBase(storageKey)
+  const invalid = () => { throw new Error(`Invalid backup entry: ${storageKey}`) }
+  if (!isBackupKey(storageKey)) throw new Error('Backup contains unsupported data')
+  safeTree(value)
   if (text.has(key)) {
     if (typeof value !== 'string' || value.length > 256) invalid()
     if (key === 'vndb_lang' && !['zh','en','ja'].includes(value)) invalid()
+    if (key === 'vndb_theme' && !['light','dark','system'].includes(value)) invalid()
+    if (['vndb_recent_views_enabled','vndb_latest_chinese_enabled','vndbest_auto_backup','vndb_translator_enabled','vndb_touchgal_inapp'].includes(key) && !['0','1'].includes(value)) invalid()
+    if (key === 'vndb_list_reverse' && !['true','false'].includes(value)) invalid()
+    if (['vndb_link_browser_cross','vndb_link_browser_release'].includes(key) && !['','system','inapp','custom','chooser'].includes(value)) invalid()
   } else if (jsonScalars.has(key)) {
     if (typeof value !== 'boolean') invalid()
   } else if (lists.has(key) || series(key)) {
@@ -39,12 +113,53 @@ function validate(key, value) {
     for (const row of value) {
       if (series(key) || key === 'vndb_search_history' || key === 'vndb_title_lang_priority') {
         if (typeof row !== 'string' || (series(key) && !/^v\d+$/.test(row))) invalid()
-      } else if (!object(row) || !row.id || ['__proto__','constructor','prototype'].includes(row.id)) invalid()
-      if (key === 'vndb_saved_searches' && (!['vn','characters','releases','staff','producers','tags','traits'].includes(row.type) || !object(row.filters))) invalid()
+      } else if (!object(row) || !row.id || forbidden.has(row.id)) invalid()
+      if (key === 'vndb_local_favorites' || key === 'vndb_recent_views') entity(row, invalid)
+      if (key === 'vndb_local_folders' && (!Number.isSafeInteger(row.id) || row.id <= 7 || !string(row.label))) invalid()
+      if (key === 'vndb_home_layout') {
+        if (!['stats','recent','birthday','released','upcoming','saved'].includes(row.id)) invalid()
+        optional(row, { enabled:boolean, count:v => Number.isInteger(v) && v >= 1 && v <= 50, cards:v => Number.isInteger(v) && v >= 0 && v <= 50 }, invalid)
+      }
+      if (key === 'vndb_saved_searches') {
+        if (!string(row.id) || !['vn','characters','releases','staff','producers','tags','traits'].includes(row.type) || !object(row.filters)) invalid()
+        optional(row, { name:string, nameKey:string, createdAt:string, pinned:boolean, showOnHome:boolean }, invalid)
+        for (const [field, filter] of Object.entries(row.filters)) {
+          if (!/^[a-zA-Z][\w]*$/.test(field) || !(filter === null || string(filter) || boolean(filter) || finite(filter) || Array.isArray(filter))) invalid()
+          if (Array.isArray(filter)) for (const item of filter) {
+            if (!(string(item) || finite(item) || object(item))) invalid()
+            if (object(item)) {
+              if (!('id' in item) || !(string(item.id) || finite(item.id))) invalid()
+              optional(item, { name:string, label:string, exclude:boolean, spoiler:nonnegative, rating:nonnegative }, invalid)
+            }
+          }
+        }
+      }
+      if (key === 'vndbest_calendar_reminders') {
+        if (!string(row.title) || !string(row.date) || !['release','birthday','anniversary'].includes(row.kind)) invalid()
+        const prefix = { release:'r', birthday:'c', anniversary:'v' }[row.kind]
+        if (!new RegExp(`^${prefix}\\d+$`).test(row.id) || (row.kind !== 'release' && !validDay(row.date))) invalid()
+        optional(row, { languages:strings, platforms:strings, patch:boolean, trial:boolean }, invalid)
+      }
     }
   } else if (!object(value)) invalid()
-  if (key === 'vndb_play_log') checkData({ books: value.books, timer: null })
-  if (key === 'vndb_custom_bg' && value.image && !/^data:image\/(png|jpeg|webp);base64,/i.test(value.image)) invalid()
+  if (key === 'vndb_play_log') checkData(value)
+  if (key === 'vndb_length_votes') for (const [id, vote] of Object.entries(value)) {
+    if (!vnId(id) || !object(vote) || !nonnegative(vote.minutes)) invalid()
+    optional(vote, { hours:nonnegative, mins:nonnegative, speed:v => [0,1,2].includes(v), private:boolean, notes:string,
+      rid:v => Array.isArray(v) && v.every(id => (string(id) && /^r?\d+$/.test(id)) || (Number.isSafeInteger(id) && id > 0)), lang:strings, updatedAt:nonnegative, syncedAt:nonnegative,
+      revision:string, remoteId:v => string(v) || nonnegative(v) }, invalid)
+  }
+  if (key === 'vndbest_following_v1') following(value, invalid)
+  if (key.startsWith('vndb_privacy_')) for (const [field, setting] of Object.entries(value)) {
+    const fields = key === 'vndb_privacy_screenshots' ? ['sexual_screenshot','nsfw_screenshot'] : ['sexual_vn','sexual_release','nsfw_cover_vn','nsfw_cover_release']
+    const max = key === 'vndb_privacy_card_list' ? 3 : key === 'vndb_privacy_detail' ? 1 : 2
+    if (!fields.includes(field) || !Number.isInteger(setting) || setting < 0 || setting > max) invalid()
+  }
+  if (key === 'vndb_discover_preferences') optional(value, { preferChinese:boolean, length:v => Number.isInteger(v) && v >= 0 && v <= 5 }, invalid)
+  if (key === 'vndb_custom_bg') {
+    if (value.image != null && (!string(value.image) || !/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=\r\n]+$/i.test(value.image))) invalid()
+    optional(value, { opacity:v => finite(v) && v >= 0 && v <= 100, blur:v => finite(v) && v >= 0 && v <= 40 }, invalid)
+  }
 }
 export function capture(storage = globalThis.localStorage) {
   const values = {}
@@ -55,12 +170,33 @@ export function capture(storage = globalThis.localStorage) {
     validate(key, value)
     values[key] = key === 'vndb_play_log' ? { books: value.books, timer: null } : value
   }
-  return { format:'vndbest-backup', version:1, createdAt:new Date().toISOString(), values }
+  const data = { format:'vndbest-backup', version:1, createdAt:new Date().toISOString(), values }
+  backupBytes(data)
+  return data
+}
+// Recovery snapshots are local-only, not an unchecked alternate import format.
+export function captureRaw(storage = globalThis.localStorage) {
+  const rawValues = Object.fromEntries([...keysOf(storage)].map(key => [key, storage.getItem(key)]).filter(([,value]) => value !== null))
+  const data = { format:'vndbest-recovery', version:1, createdAt:new Date().toISOString(), rawValues }
+  backupBytes(data)
+  return data
+}
+export function snapshotBackup(row) {
+  if (row.data?.format === 'vndbest-backup') return inspectBackup(row.data).data
+  const values = {}
+  const rawValues = row.data?.format === 'vndbest-recovery' ? row.data.rawValues : row.data
+  for (const [key, raw] of Object.entries(rawValues || {})) if (isBackupKey(key)) {
+    try {
+      const value = text.has(key) ? String(raw) : JSON.parse(raw)
+      validate(key, value)
+      values[key] = value
+    } catch { /* Raw damaged rows remain available through the recovery download. */ }
+  }
+  return inspectBackup({ format:'vndbest-backup', version:1, createdAt:new Date(row.id).toISOString(), values }).data
 }
 export function inspectBackup(raw) {
   const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
-  const bytes = new Blob([source]).size
-  if (bytes > 5 * 1024 * 1024) throw new Error('Backup exceeds 5 MB')
+  const bytes = backupBytes(source)
   const data = JSON.parse(source)
   if (data?.format !== 'vndbest-backup' || data.version !== 1 || !object(data.values)) throw new Error('Invalid backup file')
   const rows = Object.entries(data.values).map(([key, value]) => {
@@ -79,7 +215,8 @@ function combine(local, incoming) {
   }
   return [...records.values()]
 }
-function merge(key, current, incoming) {
+function merge(storageKey, current, incoming) {
+  const key = backupBase(storageKey)
   if (key === 'vndb_play_log') return { books:{ ...incoming.books, ...current.books }, timer:current.timer || null }
   if (key === 'vndbest_following_v1') {
     const accounts = { ...incoming, ...current }
@@ -98,22 +235,37 @@ export async function restore(raw, mode = 'merge', storage = globalThis.localSto
   if (!['merge','replace'].includes(mode)) throw new Error('Invalid restore mode')
   const { values } = inspectBackup(raw).data
   const previous = new Map(), next = new Map()
-  const log = JSON.parse(storage.getItem('vndb_play_log') || 'null')
+  const rawBefore = captureRaw(storage)
+  const baseline = new Map([...new Set([...keysOf(storage), ...Object.keys(values)])].map(key => [key, storage.getItem(key)]))
+  const identityKeys = ['vndb_api_token', 'vndb_user_id']
+  const identity = identityKeys.map(key => storage.getItem(key))
+  let log
+  try { log = JSON.parse(storage.getItem('vndb_play_log') || 'null') } catch { /* Damaged JSON can be replaced. */ }
   if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
-  for (const key of new Set([...keysOf(storage), ...Object.keys(values)])) {
-    const before = storage.getItem(key)
+  for (const [key, before] of baseline) {
     let value = values[key]
     if (value === undefined && mode === 'merge') continue
-    if (mode === 'merge' && before != null) value = merge(key, text.has(key) ? before : JSON.parse(before), value)
+    if (mode === 'merge' && before != null) {
+      try {
+        const current = text.has(key) ? before : JSON.parse(before)
+        validate(key, current)
+        value = merge(key, current, value)
+      } catch { throw new Error(`Damaged local data: ${key}. Use replace to recover.`) }
+    }
     const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
     if (before === after) continue
     previous.set(key, before)
     next.set(key, after)
   }
   if (next.size) {
-    const before = capture(storage)
-    await saveSnapshot(before, 'before-restore')
-    if ([...previous].some(([key, old]) => storage.getItem(key) !== old)) throw new Error('Local data changed. Retry.')
+    const projected = { ...rawBefore.rawValues }
+    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
+    backupBytes({ ...rawBefore, rawValues:projected })
+    await saveSnapshot(rawBefore, 'before-restore')
+    // Check every owned key, including untouched/new keys and the active timer.
+    const currentKeys = keysOf(storage)
+    if ([...currentKeys].some(key => !baseline.has(key)) || [...baseline].some(([key, old]) => storage.getItem(key) !== old) ||
+      identityKeys.some((key, i) => storage.getItem(key) !== identity[i])) throw new Error('Local data changed. Retry.')
   }
   const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key,value)
   const written = []
@@ -125,7 +277,11 @@ export async function restore(raw, mode = 'merge', storage = globalThis.localSto
       written.push(key)
     }
   } catch (error) {
-    for (const key of written.reverse()) write(key,previous.get(key))
+    const rollbackErrors = []
+    for (const key of written.reverse()) {
+      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
+    }
+    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause:error })
     throw error
   }
   return { mode, keys:next.size }

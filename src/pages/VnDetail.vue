@@ -1,11 +1,15 @@
 <script setup>
 import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
+import { manualLabelIds, labelSelectionPatch } from '@/utils/collection'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, deleteVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
+import PrivacyImage from '@/components/PrivacyImage.vue'
+import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
 import ReleaseCompare from '@/components/ReleaseCompare.vue'
 import SeriesGraph from '@/components/SeriesGraph.vue'
 import OfflineButton from '@/components/OfflineButton.vue'
@@ -21,9 +25,8 @@ import ActionSheet from '@/components/ActionSheet.vue'
 import { getLengthVote, formatPlayTime } from '@/utils/lengthVote'
 import { fetchVnStats, getCachedVnStats } from '@/utils/vnStats'
 import AgeRating from '@/components/AgeRating.vue'
-import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
+import { usePrivacy, privacySettings } from '@/composables/usePrivacy'
 import { useTranslation } from '@/composables/useTranslation'
-import { useImageLoader } from '@/composables/useImageLoader'
 import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import { buildCrossSearchLinks, buildCrossSearchTitles, pickDefaultTitle, openCrossSearchSite } from '@/utils/crossSearch'
@@ -33,19 +36,29 @@ import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useUlistStatus } from '@/composables/useUlistStatus'
-import { IonPage, IonContent, IonImg, IonSpinner, IonToast } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 
 const PhotoGallery = registerPlugin('PhotoGallery')
 
-const { getDetailAction, getScreenshotAction, getCardAction } = usePrivacy()
-const imageLoader = useImageLoader()
+const { getImageAction } = usePrivacy()
 const { copyText } = useClipboard()
 const { showToast: showGlobalToast } = useToast()
 // 相关作品列表要显示「在玩/已通关」等收藏状态，这里把详情页拿到的结果同步进缓存
 const { setStatusLabels } = useUlistStatus()
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'VnDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => {
+  detailActive.value = false
+  requests.invalidate()
+  if (showImageLightbox.value) closeLightbox(true)
+  showEditModal.value = false
+  document.body.style.overflow = ''
+})
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
 const { translateTagName, translateTraitName } = useTranslation()
@@ -83,6 +96,7 @@ function handleToggleVnFavorite() {
     subtitle: getAltTitle(vn.value) || vn.value.id,
     image: vn.value.image?.thumbnail || vn.value.image?.url || '',
     extra: {
+      imageSexual: vn.value.image?.sexual,
       rating: vn.value.rating,
       released: vn.value.released,
       vn: {
@@ -157,19 +171,6 @@ const filteredRelations = computed(() => {
 // 控制角色详情展开/收起 (存储展开的角色 ID)
 const expandedCharIds = ref(new Set())
 
-// 隐私过滤：已揭示的内容 (点击眼睛图标后)
-const revealedItems = ref(new Set())
-
-function toggleReveal(key) {
-  if (revealedItems.value.has(key)) {
-    revealedItems.value.delete(key)
-  } else {
-    revealedItems.value.add(key)
-  }
-  // 触发响应式更新
-  revealedItems.value = new Set(revealedItems.value)
-}
-
 // ==================== 收藏状态管理 ====================
 
 // 用户收藏列表条目（null 表示不在列表中）
@@ -218,6 +219,10 @@ const userLabelsLoading = ref(false)
 
 // 加载用户的全部标签
 const loadUserLabels = async () => {
+  if (!requests.activeId()) return
+  const scope = captureAccountScope()
+  const currentRequest = requests.begin('userLabels')
+  const owns = () => currentRequest() && isCurrentAccountScope(scope)
   const token = localStorage.getItem('vndb_api_token')
   if (!token) {
     userLabels.value = []
@@ -226,12 +231,15 @@ const loadUserLabels = async () => {
   userLabelsLoading.value = true
   try {
     const data = await getUserListLabels()
+    if (!owns()) return
     if (data && data.labels) {
       userLabels.value = data.labels
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取用户全部标签失败:', err)
   } finally {
+    if (!owns()) return
     userLabelsLoading.value = false
   }
 }
@@ -362,6 +370,10 @@ const currentStatusValue = computed(() => currentStatusLabel.value?.id || 0)
 
 // 加载当前 VN 的收藏状态
 const loadCollectionStatus = async (vnId) => {
+  if (requests.activeId() !== vnId) return
+  const scope = captureAccountScope()
+  const currentRequest = requests.begin('collection')
+  const owns = () => currentRequest() && isCurrentAccountScope(scope)
   const token = localStorage.getItem('vndb_api_token')
   if (!token) {
     collectionLoading.value = false
@@ -369,101 +381,66 @@ const loadCollectionStatus = async (vnId) => {
     return
   }
   collectionLoading.value = true
+  collectionLoaded.value = false
   try {
     const data = await getVnListItem(vnId)
+    if (!owns()) return
+    if (!Array.isArray(data?.results)) throw new Error('Invalid collection response')
     if (data && data.results && data.results.length > 0) {
       collectionEntry.value = data.results[0]
       // 顺手把收藏标签与评分写进 VnList 的状态缓存，相关作品列表就能立刻显示状态与自己的评分
-      setStatusLabels(vnId, data.results[0].labels || [], data.results[0].vote ?? null)
+      setStatusLabels(vnId, data.results[0].labels || [], data.results[0].vote ?? null, scope)
     } else {
       collectionEntry.value = null
-      setStatusLabels(vnId, [], null)
+      setStatusLabels(vnId, [], null, scope)
     }
+    collectionLoaded.value = true
   } catch (err) {
+    if (!owns()) return
     console.error('获取收藏状态失败:', err)
   } finally {
+    if (!owns()) return
     collectionLoading.value = false
-    collectionLoaded.value = true
   }
 }
 
-// 处理状态标签多选变更（通过 ActionSheet 多选确认）
+// Clearing manual labels must not delete the entry's vote, notes or dates.
 const handleMultipleLabelsChange = async (selectedLabelIds) => {
-  if (!vn.value?.id) return
-
-  const token = localStorage.getItem('vndb_api_token')
-  if (!token) {
+  const id = vn.value?.id
+  if (!id || requests.activeId() !== id || statusLoading.value || editSaving.value || !collectionLoaded.value) return
+  if (!localStorage.getItem('vndb_api_token')) {
     router.push('/login')
     return
   }
-
+  const scope = captureAccountScope()
+  const currentRequest = requests.begin('collectionWrite')
+  const owns = () => currentRequest() && isCurrentAccountScope(scope)
+  const selected = manualLabelIds(selectedLabelIds || [])
+  const payload = collectionEntry.value
+    ? labelSelectionPatch(currentLabelIds.value, selected)
+    : selected.length ? { labels: selected } : {}
   statusLoading.value = true
-  let patchPayload = null
-  let requestMethod = 'PATCH'
-  let requestTargetId = collectionEntry.value?.id || vn.value?.id || null
-
   try {
-    let updated = false
-    // id=7（Voted）是服务端自动维护的，绝不能出现在 labels_set/labels_unset 里
-    const validSelectedIds = (selectedLabelIds || []).filter(id => id && id > 0 && !isVotedLabel(id))
-
-    if (validSelectedIds.length === 0) {
-      // 没有任何选中的标签 → 从收藏列表移除
-      if (collectionEntry.value) {
-        requestMethod = 'DELETE'
-        requestTargetId = collectionEntry.value.id
-        await deleteVnListItem(collectionEntry.value.id)
-        collectionEntry.value = null
-        updated = true
-      }
-    } else if (collectionEntry.value) {
-      // 已在列表中：全量覆写标签或根据差集更新
-      const oldLabelIds = currentLabelIds.value.filter(id => !isVotedLabel(id))
-      const toUnset = oldLabelIds.filter(id => !validSelectedIds.includes(id))
-      const toSet = validSelectedIds.filter(id => !oldLabelIds.includes(id))
-
-      const data = {}
-      if (toUnset.length > 0) {
-        data.labels_unset = toUnset
-      }
-      if (toSet.length > 0) {
-        data.labels_set = toSet
-      }
-
-      if (Object.keys(data).length > 0) {
-        patchPayload = data
-        requestTargetId = collectionEntry.value.id
-        const response = await patchVnListItem(collectionEntry.value.id, data)
-        updated = response?._status === 204
-      } else {
-        updated = true
-      }
-    } else {
-      // 不在列表中 → 创建新条目并标记多标签
-      patchPayload = { labels: validSelectedIds }
-      requestTargetId = vn.value.id
-      const response = await patchVnListItem(vn.value.id, patchPayload)
-      updated = response?._status === 204
+    if (Object.keys(payload).length) {
+      const response = await patchVnListItem(id, payload)
+      const succeeded = response?._status === 204
+      // The write belongs to the captured account, not to this Ionic view.
+      // Notify other views even after navigation; UI/toast/reload stay view-owned.
+      if (succeeded) notifyCollection(id, scope)
+      if (!owns()) return
+      if (!succeeded) throw new Error('Invalid collection response')
     }
-
-    if (updated) notifyCollection(requestTargetId)
-    // 重新加载状态和标签计数
-    await Promise.all([
-      loadCollectionStatus(vn.value.id),
-      loadUserLabels()
-    ])
-
-    if (updated) {
-      showToast(validSelectedIds.length > 0 ? t('vn.status.update_success') : t('vn.status.remove_success'), 'success')
-    }
+    if (!owns()) return
+    await Promise.all([loadCollectionStatus(id), loadUserLabels()])
+    if (!owns()) return
+    showToast(t(selected.length ? 'vn.status.update_success' : 'vn.status.remove_success'), 'success')
   } catch (err) {
-    console.group('VNDetail Multiple Labels Patch 请求失败')
+    if (!owns()) return
     console.error('更新多标签状态失败:', err)
-    console.groupEnd()
-    const isUnauthorized = err?.status === 401 || err?.message?.includes('401')
-    showToast(isUnauthorized ? t('vn.status.no_permission') : t('vn.status.update_error'), 'error')
+    const unauthorized = err?.status === 401 || err?.message?.includes('401')
+    showToast(t(unauthorized ? 'vn.status.no_permission' : 'vn.status.update_error'), 'error')
   } finally {
-    statusLoading.value = false
+    if (owns()) statusLoading.value = false
   }
 }
 
@@ -598,7 +575,11 @@ const closeEditModal = (fromPopState = false) => {
 
 // 保存编辑弹窗表单
 const saveEditForm = async () => {
-  if (!vn.value?.id) return
+  const id = vn.value?.id
+  if (!id || requests.activeId() !== id || editSaving.value || statusLoading.value || !collectionLoaded.value) return
+  const scope = captureAccountScope()
+  const currentRequest = requests.begin('editWrite')
+  const owns = () => currentRequest() && isCurrentAccountScope(scope)
 
   const token = localStorage.getItem('vndb_api_token')
   if (!token) {
@@ -613,8 +594,8 @@ const saveEditForm = async () => {
     let patchResponse = null
 
     // 处理状态标签变更
-    const newSelectedLabelIds = (form.selectedLabelIds || []).filter(id => id && id > 0)
-    const oldLabelIds = currentLabelIds.value
+    const newSelectedLabelIds = manualLabelIds(form.selectedLabelIds || [])
+    const oldLabelIds = manualLabelIds(currentLabelIds.value)
 
     if (!collectionEntry.value) {
       // 不在列表中 → 创建新条目
@@ -636,7 +617,7 @@ const saveEditForm = async () => {
         patchData.finished = form.finished
       }
       if (Object.keys(patchData).length > 0) {
-        patchResponse = await patchVnListItem(vn.value.id, patchData, { timeout: 15000 })
+        patchResponse = await patchVnListItem(id, patchData, { timeout: 15000 })
       }
     } else {
       // 已在列表中 → 更新（仅发送实际变更的字段）
@@ -682,29 +663,33 @@ const saveEditForm = async () => {
       }
 
       if (Object.keys(patchData).length > 0) {
-        patchResponse = await patchVnListItem(entry.id, patchData, { timeout: 15000 })
+        patchResponse = await patchVnListItem(id, patchData, { timeout: 15000 })
       }
     }
 
-    if (patchResponse?._status === 204 || patchResponse === null) {
-      if (patchResponse) notifyCollection(vn.value.id)
+    const succeeded = patchResponse?._status === 204 || patchResponse === null
+    if (patchResponse?._status === 204) notifyCollection(id, scope)
+    if (!owns()) return
+    if (succeeded) {
       editFeedback.value = {
         type: 'success',
         message: t('vn.status.save_success')
       }
       showToast(t('vn.status.save_success'), 'success')
       await Promise.all([
-        loadCollectionStatus(vn.value.id),
+        loadCollectionStatus(id),
         loadUserLabels()
       ])
+      if (!owns()) return
       editSuccessTimer = setTimeout(() => {
-        closeEditModal()
+        if (owns()) closeEditModal()
       }, 1200)
       return
     }
 
     throw new Error(t('vn.status.save_error'))
   } catch (err) {
+    if (!owns()) return
     console.error('保存收藏信息失败:', err)
     const isUnauthorized = err?.status === 401 || err?.message?.includes('401')
     const message = isUnauthorized ? t('vn.status.no_permission') : t('vn.status.save_error')
@@ -714,15 +699,10 @@ const saveEditForm = async () => {
     }
     showToast(message, 'error')
   } finally {
+    if (!owns()) return
     editSaving.value = false
   }
 }
-
-// 详情页封面过滤动作
-const coverAction = computed(() => {
-  if (!vn.value?.image) return 'show'
-  return getDetailAction('vn', getImageNsfwLevel(vn.value.image))
-})
 
 const toggleCharExpansion = (id) => {
   if (expandedCharIds.value.has(id)) {
@@ -855,12 +835,7 @@ const allCovers = computed(() => {
 
 // 隐私过滤：封面画册图片
 function getCoverAction(cover) {
-  return getCardAction('release', getImageNsfwLevel(cover.image))
-}
-
-function shouldBlurCover(cover) {
-  const action = getCoverAction(cover)
-  return action === 'blur' || action === 'blur_card'
+  return getImageAction(cover.image, { type: 'release' })
 }
 
 function isCoverHidden(cover) {
@@ -871,10 +846,41 @@ const filteredCovers = computed(() => {
   return allCovers.value.filter(cover => !isCoverHidden(cover))
 })
 
+const lightboxImageOptions = (img) => ({
+  context: img?.image ? 'card' : 'screenshot',
+  type: img?.image ? 'release' : 'vn'
+})
+
+const getLightboxImageAction = (img) => getImageAction(img?.image || img, lightboxImageOptions(img))
+
 // 获取当前大图的 URL
-const currentLightboxImageUrl = computed(() => {
-  if (lightboxImagesList.value.length === 0) return ''
-  return lightboxImagesList.value[lightboxImageIndex.value]?.url || ''
+const currentLightboxImage = computed(() => lightboxImagesList.value[lightboxImageIndex.value] || null)
+
+const currentLightboxImageUrl = computed(() => currentLightboxImage.value?.url || '')
+
+// Explicit reveal is scoped to this image, index and current privacy policy.
+const lightboxRevealKey = computed(() => {
+  const img = currentLightboxImage.value
+  if (!img) return ''
+  return `${lightboxImageIndex.value}|${img.url || ''}|${img.image ? 'card:release' : 'screenshot:vn'}|${getLightboxImageAction(img)}|${JSON.stringify(privacySettings)}`
+})
+
+const revealedLightboxKey = ref('')
+watch(lightboxRevealKey, () => { revealedLightboxKey.value = '' }, { flush: 'sync' })
+
+const handleLightboxReveal = () => {
+  const img = currentLightboxImage.value
+  if (!showImageLightbox.value || !img || getLightboxImageAction(img) === 'hide') return
+  revealedLightboxKey.value = lightboxRevealKey.value
+}
+
+const canSaveCurrentLightboxImage = computed(() => {
+  const img = currentLightboxImage.value
+  if (!img?.url) return false
+  const action = getLightboxImageAction(img)
+  if (action === 'hide') return false
+  if (action === 'show') return true
+  return !!revealedLightboxKey.value && revealedLightboxKey.value === lightboxRevealKey.value
 })
 
 // 处理切换剧透级别的点击事件
@@ -895,8 +901,13 @@ const confirmSpoilerLevel = () => {
 
 // 点开大图查看器
 const openLightbox = (index, imagesArray) => {
-  lightboxImagesList.value = imagesArray
-  lightboxImageIndex.value = index
+  const selected = imagesArray[index]
+  const allowed = imagesArray.filter(img => getLightboxImageAction(img) !== 'hide')
+  const selectedIndex = allowed.indexOf(selected)
+  if (!selected || selectedIndex < 0) return
+  lightboxImagesList.value = allowed
+  lightboxImageIndex.value = selectedIndex
+  revealedLightboxKey.value = ''
   window.history.pushState({ vnLightbox: true }, '')
   showImageLightbox.value = true
   
@@ -918,9 +929,9 @@ const openLightbox = (index, imagesArray) => {
   // 绑定键盘监听
   window.addEventListener('keydown', handleKeyDown)
   
-  // 等待 DOM 渲染完成后，滚动到对应图片位置
+  // 等待 DOM 渲染完成后，滚动到过滤后列表中的对应位置
   nextTick(() => {
-    scrollToIndex(index, 'auto')
+    scrollToIndex(selectedIndex, 'auto')
   })
 }
 
@@ -933,6 +944,7 @@ const closeLightbox = (fromPopState = false) => {
   }
 
   showImageLightbox.value = false
+  revealedLightboxKey.value = ''
   // 恢复背景滚动
   document.body.style.overflow = ''
   const ionContent = ionContentRef.value?.$el || ionContentRef.value
@@ -966,7 +978,8 @@ const handlePopState = () => {
   }
 }
 
-function notifyCollection(id) {
+function notifyCollection(id, scope) {
+  if (scope && !isCurrentAccountScope(scope)) return
   window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id, source: 'vn-detail' } }))
 }
 function collectionChanged({ detail }) {
@@ -1018,7 +1031,7 @@ const getImageSaveInfo = (url) => {
 const savingImage = ref(false)
 const saveImageToPhone = async () => {
   const url = currentLightboxImageUrl.value
-  if (!url || savingImage.value) return
+  if (!url || savingImage.value || !canSaveCurrentLightboxImage.value) return
 
   // 仅在原生平台（Android/iOS）上可用
   if (!Capacitor.isNativePlatform()) {
@@ -1254,6 +1267,7 @@ const getPlainTextFromBBCode = (text) => {
 }
 
 const resetDescriptionTranslation = () => {
+  requests.invalidate('translation')
   translatedDescription.value = ''
   translationError.value = ''
   translationLoading.value = false
@@ -1261,15 +1275,18 @@ const resetDescriptionTranslation = () => {
 }
 
 const resetQuoteTranslations = () => {
+  for (const id of Object.keys(quoteTranslations.value)) requests.invalidate(`quote:${id}`)
   quoteTranslations.value = {}
 }
 
 const translateQuote = async (quote) => {
+  if (!requests.activeId()) return
   const sourceText = (quote?.quote || '').trim()
   if (!sourceText || !quote?.id) return
 
   const current = quoteTranslations.value[quote.id] || {}
   if (current.loading) return
+  const owns = requests.begin(`quote:${quote.id}`, () => locale.value)
 
   quoteTranslations.value = {
     ...quoteTranslations.value,
@@ -1298,6 +1315,7 @@ const translateQuote = async (quote) => {
       }
     })
 
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) {
       throw new Error(t('vn.translation.empty'))
@@ -1313,6 +1331,7 @@ const translateQuote = async (quote) => {
       }
     }
   } catch (err) {
+    if (!owns()) return
     console.error('摘录翻译失败:', err)
     quoteTranslations.value = {
       ...quoteTranslations.value,
@@ -1324,6 +1343,7 @@ const translateQuote = async (quote) => {
       }
     }
   } finally {
+    if (!owns()) return
     if (quoteTranslations.value[quote.id]?.loading) {
       quoteTranslations.value = {
         ...quoteTranslations.value,
@@ -1339,10 +1359,12 @@ const translateQuote = async (quote) => {
 }
 
 const translateDescription = async () => {
+  if (!requests.activeId()) return
   const sourceText = getPlainTextFromBBCode(vn.value?.description || '')
   if (!sourceText) return
 
   if (translationLoading.value) return
+  const owns = requests.begin('translation', () => locale.value)
 
   translationLoading.value = true
   translationError.value = ''
@@ -1364,6 +1386,7 @@ const translateDescription = async () => {
       }
     })
 
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) {
       throw new Error(t('vn.translation.empty'))
@@ -1372,9 +1395,11 @@ const translateDescription = async () => {
     translatedDescription.value = content
     translationSourceText.value = sourceText
   } catch (err) {
+    if (!owns()) return
     console.error('简介翻译失败:', err)
     translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
+    if (!owns()) return
     translationLoading.value = false
   }
 }
@@ -1392,17 +1417,33 @@ const translateTraitGroup = (groupName) => {
 }
 
 // 详情可能复用同一组件，迟到的响应不能覆盖新作品。
-let detailSequence = 0
 const loadVnDetail = async (id) => {
-  const seq = ++detailSequence
+  if (requests.activeId() !== id) return
+  requests.invalidate()
+  const owns = requests.begin('detail')
+  currentLoadedId.value = null
+  vn.value = null
+  characters.value = []
+  quotes.value = []
+  collectionEntry.value = null
+  collectionLoaded.value = false
+  statusLoading.value = false
+  editSaving.value = false
+  userLabels.value = []
+  statsLoading.value = false
+  showStatusActionSheet.value = false
+  showEditModal.value = false
+  resetDescriptionTranslation()
+  resetQuoteTranslations()
   loading.value = true
   error.value = null
   invalidateSimilar()
   try {
     const data = await getVnDetail(id)
-    if (seq !== detailSequence) return
+    if (!owns()) return
     if (data && data.results && data.results.length > 0) {
       vn.value = data.results[0]
+      currentLoadedId.value = id
       // 记录到「最近浏览」（标题/封面用当前语言偏好解析后的结果）
       recordRecent({
         id: vn.value.id,
@@ -1440,18 +1481,18 @@ const loadVnDetail = async (id) => {
       error.value = t('vn.not_found')
     }
   } catch (err) {
-    if (seq !== detailSequence) return
+    if (!owns()) return
     console.error('获取VN详情失败:', err)
     error.value = translateError(err, t, 'vn.not_found')
   } finally {
-    if (seq === detailSequence) loading.value = false
+    if (owns()) loading.value = false
   }
 }
 
 // 错误态「重试」：重新拉取当前 VN 详情
 const retryLoad = () => {
   const id = route.params.id
-  if (id) loadVnDetail(id)
+  if (id && requests.activeId() === id) loadVnDetail(id)
 }
 
 const activeReleasePage = computed(() => activeTab.value === 'covers' ? allReleasePages.value : releasePage.value)
@@ -1529,14 +1570,17 @@ watch(
       expandedReleaseGroups.value = new Set([groups[0].lang])
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 // 加载 角色（Characters）列表
 const loadCharacters = async (id) => {
+  if (!requests.activeId() || (id && requests.activeId() !== id)) return
+  const owns = requests.begin('characters')
   charactersLoading.value = true
   try {
     const data = await getVnCharacters(id)
+    if (!owns()) return
     if (data && data.results) {
       // 按照重要程度排序: main -> primary -> side -> appears
       const roleWeight = { 'main': 4, 'primary': 3, 'side': 2, 'appears': 1 }
@@ -1547,23 +1591,30 @@ const loadCharacters = async (id) => {
       })
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取Characters失败:', err)
   } finally {
+    if (!owns()) return
     charactersLoading.value = false
   }
 }
 
 // 加载 摘录（Quotes）列表
 const loadQuotes = async (id) => {
+  if (!requests.activeId() || (id && requests.activeId() !== id)) return
+  const owns = requests.begin('quotes')
   quotesLoading.value = true
   try {
     const data = await getVnQuotes(id)
+    if (!owns()) return
     if (data && data.results) {
       quotes.value = data.results
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取Quotes失败:', err)
   } finally {
+    if (!owns()) return
     quotesLoading.value = false
   }
 }
@@ -1651,6 +1702,8 @@ const translateStatsError = (code) => {
 }
 
 const loadStats = async (id, force = false) => {
+  if (!requests.activeId() || (id && requests.activeId() !== id)) return
+  const owns = requests.begin('stats')
   const vid = id || vn.value?.id
   if (!vid) return
   if (!force && statsLoadedFor.value === vid && statsData.value) return
@@ -1665,6 +1718,7 @@ const loadStats = async (id, force = false) => {
   statsData.value = null
   try {
     const res = await fetchVnStats(vid, { useCache: !force })
+    if (!owns()) return
     if (res.ok && res.stats) {
       statsData.value = res.stats
       statsLoadedFor.value = vid
@@ -1672,8 +1726,10 @@ const loadStats = async (id, force = false) => {
       statsError.value = translateStatsError(res.error || 'ERROR')
     }
   } catch (err) {
+    if (!owns()) return
     statsError.value = translateStatsError(String(err?.message || err))
   } finally {
+    if (!owns()) return
     statsLoading.value = false
   }
 }
@@ -1704,7 +1760,8 @@ watch([spoilerLevel, localItems], invalidateSimilar)
 
 async function loadSimilar(force = false) {
   const id = vn.value?.id
-  if (!id || (!force && (similarLoadedFor.value === id || similarLoading.value))) return
+  if (!id || requests.activeId() !== id || (!force && (similarLoadedFor.value === id || similarLoading.value))) return
+  const owns = requests.begin('similar')
   const seq = ++similarSequence
   similarLoading.value = true
   similarError.value = ''
@@ -1712,15 +1769,15 @@ async function loadSimilar(force = false) {
     const res = await getSimilarVns(vn.value.tags || [], id, {
       results: 20, source: vn.value, spoilerLevel: spoilerLevel.value, localItems: localItems.value
     })
-    if (seq !== similarSequence) return
+    if (seq !== similarSequence || !owns()) return
     similarVns.value = res?.results || []
     similarLoadedFor.value = id
   } catch (err) {
-    if (seq !== similarSequence) return
+    if (seq !== similarSequence || !owns()) return
     similarError.value = translateError(err, t, 'common.error')
     similarVns.value = []
   } finally {
-    if (seq === similarSequence) similarLoading.value = false
+    if (seq === similarSequence && owns()) similarLoading.value = false
   }
 }
 
@@ -1889,17 +1946,49 @@ const showCrossSearch = ref(false)
 const currentLoadedId = ref(null)
 
 watch(
-  () => route.params.id,
+  requests.activeId,
   (newId) => {
-    if (newId && route.name === 'VnDetail') {
+    requests.invalidate()
+    if (newId) {
       // 如果 ID 没变（从子页面返回），跳过重新加载以保留数据/Tab/位置状态
-      if (newId === currentLoadedId.value) return
-      currentLoadedId.value = newId
+      if (newId === currentLoadedId.value && !loading.value && !charactersLoading.value && !quotesLoading.value && !collectionLoading.value && !userLabelsLoading.value && !statsLoading.value && !similarLoading.value && !statusLoading.value && !editSaving.value && !translationLoading.value && !Object.values(quoteTranslations.value).some(q => q.loading)) return
       loadVnDetail(newId)
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
+
+watch(locale, () => {
+  resetDescriptionTranslation()
+  resetQuoteTranslations()
+}, { flush: 'sync' })
+
+watch(() => privacySettings, () => {
+  if (showImageLightbox.value) closeLightbox(true)
+}, { deep: true, flush: 'sync' })
+
+// Account changes must also clear already-rendered private state, not only reject
+// late responses. Public detail data stays cached.
+captureAccountScope()
+const stopAccountScope = onAccountScopeChange(() => {
+  for (const channel of ['collection', 'userLabels', 'collectionWrite', 'editWrite']) requests.invalidate(channel)
+  collectionEntry.value = null
+  userLabels.value = []
+  collectionLoaded.value = false
+  collectionLoading.value = false
+  userLabelsLoading.value = false
+  statusLoading.value = false
+  editSaving.value = false
+  showStatusActionSheet.value = false
+  showEditModal.value = false
+  resetEditFeedback()
+  currentLoadedId.value = null
+  if (requests.activeId() === vn.value?.id) {
+    loadCollectionStatus(vn.value.id)
+    loadUserLabels()
+  }
+})
+onUnmounted(stopAccountScope)
 </script>
 
 <template>
@@ -1955,47 +2044,7 @@ watch(
           class="relative flex-shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm"
           :class="[ vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'w-full max-w-[280px] aspect-[4/3]' : 'w-full max-w-[180px] aspect-[3/4]' ]"
         >
-          <!-- 正常图片 -->
-          <ion-img
-            v-if="vn.image?.url && !(coverAction === 'hide' && !revealedItems.has('cover'))"
-            :key="`vn-cover-${imageLoader.getRetryCount('vn-cover')}`"
-            :src="imageLoader.resolveSrc('vn-cover', vn.image.thumbnail || vn.image.url)"
-            :alt="vn.title"
-            class="h-full w-full object-cover transition-opacity duration-500"
-            :class="{ 'opacity-0': !imageLoader.isSuccess('vn-cover') }"
-            @ionImgWillLoad="imageLoader.onWillLoad('vn-cover')"
-            @ionImgDidLoad="imageLoader.onLoad('vn-cover')"
-            @ionError="imageLoader.onError('vn-cover')"
-          />
-          <ion-spinner
-            v-if="vn.image?.url && imageLoader.isLoading('vn-cover')"
-            name="crescent"
-            class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-            style="width: 24px; height: 24px;"
-          />
-          <div
-            v-if="vn.image?.url && imageLoader.isError('vn-cover')"
-            @click="imageLoader.retry('vn-cover')"
-            class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-          >
-            <Icon icon="lucide:refresh-cw" class="h-5 w-5 text-neutral-400 dark:text-neutral-500" />
-          </div>
-          <!-- 图标占位 -->
-          <div v-if="coverAction === 'hide' && !revealedItems.has('cover')" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10">
-            <Icon icon="lucide:eye-off" class="h-10 w-10 text-neutral-400 dark:text-neutral-500" />
-          </div>
-          <!-- 无封面兜底 -->
-          <div v-if="!vn.image?.url" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
-            <Icon icon="lucide:image" class="h-10 w-10 text-neutral-300 dark:text-neutral-600" />
-          </div>
-          <!-- 小眼睛切换按钮 -->
-          <button
-            v-if="coverAction === 'hide'"
-            @click.stop="toggleReveal('cover')"
-            class="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60 transition z-20"
-          >
-            <Icon :icon="revealedItems.has('cover') ? 'lucide:eye' : 'lucide:eye-off'" class="h-3.5 w-3.5" />
-          </button>
+          <PrivacyImage :image="vn.image" context="detail" :alt="vn.title || ''" class="h-full w-full" />
         </div>
 
         <!-- 基本属性信息 -->
@@ -2596,32 +2645,7 @@ watch(
               class="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition cursor-pointer flex flex-col justify-between items-center text-center space-y-2"
             >
               <div class="h-40 w-full overflow-hidden rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 flex items-center justify-center relative">
-                <ion-img
-                  :key="`cover-${idx}-${imageLoader.getRetryCount('cover-' + idx)}`"
-                  :src="imageLoader.resolveSrc(`cover-${idx}`, cover.thumbnail || cover.url)"
-                  :alt="cover.title || 'cover'"
-                  class="max-h-full max-w-full object-contain transition-opacity duration-500"
-                  :class="{ 'blur-md': shouldBlurCover(cover), 'opacity-0': !imageLoader.isSuccess('cover-' + idx) }"
-                  @ionImgWillLoad="imageLoader.onWillLoad('cover-' + idx)"
-                  @ionImgDidLoad="imageLoader.onLoad('cover-' + idx)"
-                  @ionError="imageLoader.onError('cover-' + idx)"
-                />
-                <ion-spinner
-                  v-if="imageLoader.isLoading('cover-' + idx)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-                  style="width: 20px; height: 20px;"
-                />
-                <div
-                  v-if="imageLoader.isError('cover-' + idx)"
-                  @click.stop="imageLoader.retry('cover-' + idx)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-                </div>
-                <div v-if="shouldBlurCover(cover)" class="absolute inset-0 flex items-center justify-center bg-neutral-100/80 dark:bg-neutral-800/80">
-                  <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-                </div>
+                <PrivacyImage :image="cover.image" type="release" :src="cover.thumbnail || cover.url" :alt="cover.title || ''" class="h-full w-full" />
               </div>
               <div class="w-full text-left">
                 <div class="text-[10px] font-semibold text-neutral-800 dark:text-neutral-200 truncate">{{ cover.title }}</div>
@@ -2705,33 +2729,7 @@ watch(
                 @click="router.push(`/character/${char.id}`)"
                 class="w-16 h-20 rounded-lg overflow-hidden flex-shrink-0 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 cursor-pointer hover:opacity-80 transition"
               >
-                <ion-img
-                  v-if="char.image?.url"
-                  :key="`char-${char.id}-${imageLoader.getRetryCount('char-' + char.id)}`"
-                  :src="char.image.url"
-                  :alt="char.name || ''"
-                  class="w-full h-full object-cover object-top transition-opacity duration-500"
-                  :class="{ 'opacity-0': !imageLoader.isSuccess('char-' + char.id) }"
-                  @ionImgWillLoad="imageLoader.onWillLoad('char-' + char.id)"
-                  @ionImgDidLoad="imageLoader.onLoad('char-' + char.id)"
-                  @ionError="imageLoader.onError('char-' + char.id)"
-                />
-                <ion-spinner
-                  v-if="char.image?.url && imageLoader.isLoading('char-' + char.id)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-                  style="width: 16px; height: 16px;"
-                />
-                <div
-                  v-if="char.image?.url && imageLoader.isError('char-' + char.id)"
-                  @click.stop="imageLoader.retry('char-' + char.id)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-700 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                </div>
-                <div v-else class="w-full h-full flex items-center justify-center">
-                  <Icon icon="lucide:user" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-                </div>
+                <PrivacyImage :image="char?.image" :alt="char?.name || ''" class="h-full w-full" />
               </div>
 
               <!-- 角色档案属性展示 -->
@@ -2847,33 +2845,7 @@ watch(
                   class="h-10 w-10 flex-shrink-0 rounded-full overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
                   @click="actor.character?.id && router.push(`/character/${actor.character.id}`)"
                 >
-                  <ion-img
-                    v-if="actor.character?.image?.url"
-                    :key="`va-char-${idx}-${imageLoader.getRetryCount('va-char-' + idx)}`"
-                    :src="actor.character.image.url"
-                    :alt="actor.character.name || ''"
-                    class="h-full w-full object-cover object-top transition-opacity duration-500"
-                    :class="{ 'opacity-0': !imageLoader.isSuccess('va-char-' + idx) }"
-                    @ionImgWillLoad="imageLoader.onWillLoad('va-char-' + idx)"
-                    @ionImgDidLoad="imageLoader.onLoad('va-char-' + idx)"
-                    @ionError="imageLoader.onError('va-char-' + idx)"
-                  />
-                  <ion-spinner
-                    v-if="actor.character?.image?.url && imageLoader.isLoading('va-char-' + idx)"
-                    name="crescent"
-                    class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-                    style="width: 16px; height: 16px;"
-                  />
-                  <div
-                    v-if="actor.character?.image?.url && imageLoader.isError('va-char-' + idx)"
-                    @click.stop="imageLoader.retry('va-char-' + idx)"
-                    class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-700 z-10 cursor-pointer"
-                  >
-                    <Icon icon="lucide:refresh-cw" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                  </div>
-                  <div v-else class="h-full w-full flex items-center justify-center">
-                    <Icon icon="lucide:user" class="h-5 w-5 text-neutral-300 dark:text-neutral-600" />
-                  </div>
+                  <PrivacyImage :image="actor.character?.image" :alt="actor.character?.name || ''" class="h-full w-full" />
                 </div>
                 
                 <div class="min-w-0 flex-1">
@@ -3029,66 +3001,7 @@ watch(
               @click="openLightbox(idx, vn.screenshots)"
               class="group relative block overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 aspect-video shadow-xs transition hover:opacity-90 cursor-pointer"
             >
-              <!-- 完全屏蔽截图 -->
-              <template v-if="getScreenshotAction(getImageNsfwLevel(scr)) === 'hide'">
-                <div @click.stop class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 cursor-default">
-                  <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-                </div>
-              </template>
-              <!-- 缩略图规避（模糊覆盖，仍可点击打开大图） -->
-              <template v-else-if="getScreenshotAction(getImageNsfwLevel(scr)) === 'blur'">
-                <ion-img
-                  :key="`scr-${idx}-${imageLoader.getRetryCount('scr-' + idx)}`"
-                  :src="imageLoader.resolveSrc(`scr-${idx}`, scr.thumbnail || scr.url)"
-                  :alt="vn.title + ' screenshot'"
-                  class="h-full w-full object-cover blur-xl transition-opacity duration-500"
-                  :class="{ 'opacity-0': !imageLoader.isSuccess('scr-' + idx) }"
-                  @ionImgWillLoad="imageLoader.onWillLoad('scr-' + idx)"
-                  @ionImgDidLoad="imageLoader.onLoad('scr-' + idx)"
-                  @ionError="imageLoader.onError('scr-' + idx)"
-                />
-                <ion-spinner
-                  v-if="imageLoader.isLoading('scr-' + idx)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-                  style="width: 20px; height: 20px;"
-                />
-                <div
-                  v-if="imageLoader.isError('scr-' + idx)"
-                  @click.stop="imageLoader.retry('scr-' + idx)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-700 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-                </div>
-                <div class="absolute inset-0 bg-white/40 dark:bg-neutral-900/40 flex items-center justify-center pointer-events-none">
-                  <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
-                </div>
-              </template>
-              <!-- 正常截图 -->
-              <template v-else>
-                <ion-img
-                  :key="`scr-${idx}-${imageLoader.getRetryCount('scr-' + idx)}`"
-                  :src="imageLoader.resolveSrc(`scr-${idx}`, scr.thumbnail || scr.url)"
-                  :alt="vn.title + ' screenshot'"
-                  class="h-full w-full object-cover transition duration-300 group-hover:scale-105 transition-opacity duration-500"
-                  :class="{ 'opacity-0': !imageLoader.isSuccess('scr-' + idx) }"
-                  @ionImgDidLoad="imageLoader.onLoad('scr-' + idx)"
-                  @ionError="imageLoader.onError('scr-' + idx)"
-                />
-                <ion-spinner
-                  v-if="imageLoader.isLoading('scr-' + idx)"
-                  name="crescent"
-                  class="absolute inset-0 m-auto z-10 text-neutral-400 dark:text-neutral-500"
-                  style="width: 20px; height: 20px;"
-                />
-                <div
-                  v-if="imageLoader.isError('scr-' + idx)"
-                  @click.stop="imageLoader.retry('scr-' + idx)"
-                  class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-700 z-10 cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-                </div>
-              </template>
+              <PrivacyImage :image="scr" context="screenshot" :alt="vn.title + ' screenshot'" class="h-full w-full" />
             </div>
           </div>
         </div>
@@ -3414,7 +3327,7 @@ watch(
         <button
           v-if="Capacitor.isNativePlatform()"
           @click.stop="saveImageToPhone"
-          :disabled="savingImage"
+          :disabled="savingImage || !canSaveCurrentLightboxImage"
           class="absolute top-4 right-16 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full bg-neutral-800/80 text-white hover:bg-neutral-700 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Icon v-if="!savingImage" icon="lucide:download" class="h-5 w-5" />
@@ -3450,38 +3363,7 @@ watch(
           >
             <!-- 大图容器（overflow-hidden 防止模糊溢出） -->
             <div class="relative max-w-full max-h-[72vh] overflow-hidden rounded-lg border border-neutral-800 shadow-2xl">
-              <ion-img
-                :key="`lb-${idx}-${imageLoader.getRetryCount('lb-' + idx)}`"
-                :src="img.url"
-                :alt="img.title || vn.title || 'cover'"
-                class="max-w-full max-h-[72vh] object-contain pointer-events-none transition-all duration-300 transition-opacity duration-500"
-                :class="{ 'blur-xl': getScreenshotAction(getImageNsfwLevel(img)) === 'blur' && !revealedItems.has(`lb-${idx}`), 'opacity-0': !imageLoader.isSuccess('lb-' + idx) }"
-                @ionImgWillLoad="imageLoader.onWillLoad('lb-' + idx)"
-                @ionImgDidLoad="imageLoader.onLoad('lb-' + idx)"
-                @ionError="imageLoader.onError('lb-' + idx)"
-              />
-              <ion-spinner
-                v-if="imageLoader.isLoading('lb-' + idx)"
-                name="crescent"
-                class="absolute inset-0 m-auto z-20"
-                style="width: 28px; height: 28px;"
-                color="light"
-              />
-              <div
-                v-if="imageLoader.isError('lb-' + idx)"
-                @click.stop="imageLoader.retry('lb-' + idx)"
-                class="absolute inset-0 flex items-center justify-center bg-neutral-900/50 z-20 cursor-pointer"
-              >
-                <Icon icon="lucide:refresh-cw" class="h-6 w-6 text-neutral-300" />
-              </div>
-              <!-- 大图模糊时的眼睛图标 -->
-              <button
-                v-if="getScreenshotAction(getImageNsfwLevel(img)) === 'blur' && !revealedItems.has(`lb-${idx}`)"
-                @click.stop="toggleReveal(`lb-${idx}`)"
-                class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 p-3 rounded-full bg-black/50 text-white hover:bg-black/70 transition z-10"
-              >
-                <Icon icon="lucide:eye-off" class="h-6 w-6" />
-              </button>
+              <PrivacyImage v-if="idx === lightboxImageIndex" :key="img.url" :image="img.image || img" :src="img.url" :context="img.image ? 'card' : 'screenshot'" :type="img.image ? 'release' : 'vn'" :alt="img.title || vn.title || 'cover'" class="detail-lightbox-image max-w-full max-h-[72vh] min-w-32 min-h-32" @reveal="handleLightboxReveal" />
             </div>
             <div v-if="img.title" class="text-center max-w-lg px-4 text-xs text-neutral-300 truncate">
               {{ img.title }}
@@ -3712,6 +3594,14 @@ watch(
 </template>
 
 <style scoped>
+.detail-lightbox-image :deep(img) {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+}
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 

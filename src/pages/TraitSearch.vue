@@ -11,8 +11,9 @@ import { searchTraits, getTraitList } from '@/api/vndb'
 import { useTranslation } from '@/composables/useTranslation'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
+import { useSearchPages } from '@/composables/useSearchPages'
 import ErrorState from '@/components/ErrorState.vue'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillLeave } from '@ionic/vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -25,12 +26,14 @@ const query = ref('')
 // 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
 const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 if (routeQuery.value) query.value = routeQuery.value
-const results = ref([])
-const isLoading = ref(false)
-const errorMsg = ref('')
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 25
+const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
+  (request, page) => request.text
+    ? searchTraits(request.text, { page, results: resultsPerPage })
+    : getTraitList([], { page, results: resultsPerPage, sort: 'id', reverse: false }),
+  () => ({ text: reverseLookupTraitName(query.value.trim()) }),
+  { formatError: error => translateError(error, t, 'list.error_fetching'), filterRows: rows => rows.filter(item => item.char_count > 0) }
+)
 
 // i18n 本地{{ t('tag.translation_match') }}结果
 const i18nResults = ref([])
@@ -47,67 +50,21 @@ const filteredI18nResults = computed(() => {
 const sentinel = ref(null)
 let observer = null
 
-async function fetchTraits(q = '', reset = true) {
-  if (isLoading.value && !reset) return
-  
+async function fetchTraits(q = query.value, reset = true) {
   if (reset) {
-    page.value = 1
-    results.value = []
-    hasMore.value = false
+    lookupSerial++
+    loadingI18nKey.value = null
     i18nResults.value = []
+    if (q?.trim()) fetchI18nResults(q.trim())
   }
-  
-  isLoading.value = true
-  errorMsg.value = ''
-  try {
-    let res
-    if (q && q.trim() !== '') {
-      // 将中文搜索词转换为英文原文（如果匹配到翻译）
-      const searchQuery = reverseLookupTraitName(q.trim())
-      res = await searchTraits(searchQuery, {
-        page: page.value,
-        results: resultsPerPage
-      })
-    } else {
-      res = await getTraitList([], { 
-        page: page.value,
-        results: resultsPerPage,
-        sort: 'id',
-        reverse: false
-      })
+  const valid = await fetchPage(reset, reset ? { text: q?.trim() ? reverseLookupTraitName(q.trim()) : '' } : undefined)
+  if (!valid) return
+  nextTick(() => {
+    if (valid() && hasMore.value && !isLoading.value && !errorMsg.value) {
+      const rect = sentinel.value?.getBoundingClientRect()
+      if (rect && rect.top < window.innerHeight + 100) loadMore()
     }
-    
-    if (res && res.results) {
-      const visibleTraits = res.results.filter(item => item.char_count > 0)
-
-      if (reset) {
-        results.value = visibleTraits
-      } else {
-        results.value = [...results.value, ...visibleTraits]
-      }
-      hasMore.value = !!res.more
-    }
-  } catch (err) {
-    console.error('获取特征列表失败:', err)
-    errorMsg.value = translateError(err, t, 'list.error_fetching')
-  } finally {
-    isLoading.value = false
-    
-    // API 搜索完成后，同步执行 i18n 本地搜索
-    if (reset && q && q.trim() !== '') {
-      fetchI18nResults(q.trim())
-    }
-    
-    // 如果首屏没填满，且还有数据，递归加载
-    nextTick(() => {
-      if (hasMore.value && !isLoading.value) {
-        const rect = sentinel.value?.getBoundingClientRect()
-        if (rect && rect.top < window.innerHeight + 100) {
-          loadMore()
-        }
-      }
-    })
-  }
+  })
 }
 
 function fetchI18nResults(keyword) {
@@ -123,8 +80,7 @@ function fetchI18nResults(keyword) {
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value++
-  await fetchTraits(query.value, false)
+  await fetchTraits(undefined, false)
 }
 
 function handleSearch(q) {
@@ -145,12 +101,14 @@ function goToDetail(id) {
 /**
  * 点击 i18n 翻译结果：通过英文名搜索获取 ID 后跳转
  */
+let lookupSerial = 0
 async function goToI18nResult(item) {
+  const ticket = ++lookupSerial
   const key = item.en
   loadingI18nKey.value = key
   try {
     const res = await searchTraits(item.en, { results: 5 })
-    if (res && res.results && res.results.length > 0) {
+    if (ticket === lookupSerial && res && res.results && res.results.length > 0) {
       // 精确匹配英文名
       const exact = res.results.find(r => r.name === item.en)
       const trait = exact || res.results[0]
@@ -159,7 +117,7 @@ async function goToI18nResult(item) {
   } catch (err) {
     console.error('查找特征 ID 失败:', err)
   } finally {
-    loadingI18nKey.value = null
+    if (ticket === lookupSerial) loadingI18nKey.value = null
   }
 }
 
@@ -168,7 +126,7 @@ function setupObserver() {
   if (observer) observer.disconnect()
   
   observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && hasMore.value && !isLoading.value) {
+    if (entries[0].isIntersecting && hasMore.value && !isLoading.value && !errorMsg.value) {
       loadMore()
     }
   }, {
@@ -203,7 +161,15 @@ onMounted(() => {
   setupObserver()
 })
 
+onIonViewWillLeave(() => {
+  // Ionic retains pages in its stack, so Back may not unmount this page.
+  lookupSerial++
+  loadingI18nKey.value = null
+})
+
 onUnmounted(() => {
+  invalidate()
+  lookupSerial++
   if (observer) observer.disconnect()
 })
 
@@ -335,9 +301,9 @@ watch(sentinel, (el) => {
 
       <!-- 错误态：网络/限流失败时显式提示，避免伪装成「查无此项」 -->
       <ErrorState
-        v-if="results.length === 0 && !isLoading && errorMsg"
+        v-if="!isLoading && errorMsg"
         :message="errorMsg"
-        @retry="handleRefresh"
+        @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
       <div v-if="results.length === 0 && filteredI18nResults.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">

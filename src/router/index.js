@@ -206,6 +206,7 @@ const router = createRouter({
 // 需要手动保存/恢复滚动位置
 
 const scrollPositions = new Map()
+let scrollNavigation = 0
 
 /** 获取 ion-page 内的 inner-scroll 元素（Shadow DOM） */
 function getInnerScroll(pageEl) {
@@ -245,6 +246,8 @@ function restoreScrollPosition(fullPath) {
 
 // 导航前：保存当前页面的滚动位置
 router.beforeEach((to, from) => {
+  // Invalidate old rAF/timers as soon as the next navigation starts.
+  scrollNavigation++
   if (from === START_LOCATION) return
   const activePage = getActivePage()
   if (!activePage) return
@@ -257,24 +260,21 @@ router.beforeEach((to, from) => {
 // 导航后：恢复或重置滚动位置
 // - 返回已访问页面：恢复之前保存的滚动位置（Bug 1 修复）
 // - 前进到新页面：确保从顶部开始（Bug 2 修复）
-router.afterEach((to) => {
-  const savedPos = scrollPositions.get(to.fullPath)
-  const hasSavedPos = savedPos != null
+router.afterEach((to, from, failure) => {
+  if (failure) return
+  const navigation = scrollNavigation
+  const hasSavedPos = scrollPositions.has(to.fullPath)
+  const applyScroll = () => {
+    // A path check alone cannot distinguish A -> B -> A from the first A.
+    if (navigation !== scrollNavigation || router.currentRoute.value.fullPath !== to.fullPath) return
+    if (hasSavedPos) restoreScrollPosition(to.fullPath)
+    else resetScrollToTop()
+  }
 
   requestAnimationFrame(() => {
-    if (hasSavedPos) {
-      // 返回已访问页面：恢复滚动位置，Ionic 过渡动画可能重置，需多次尝试
-      restoreScrollPosition(to.fullPath)
-      setTimeout(() => restoreScrollPosition(to.fullPath), 50)
-      setTimeout(() => restoreScrollPosition(to.fullPath), 150)
-      setTimeout(() => restoreScrollPosition(to.fullPath), 300)
-    } else {
-      // 前进到新页面：确保从顶部开始，Ionic 过渡动画可能干扰，需多次尝试
-      resetScrollToTop()
-      setTimeout(() => resetScrollToTop(), 50)
-      setTimeout(() => resetScrollToTop(), 150)
-      setTimeout(() => resetScrollToTop(), 300)
-    }
+    if (navigation !== scrollNavigation) return
+    applyScroll()
+    for (const delay of [50, 150, 300]) setTimeout(applyScroll, delay)
   })
 })
 

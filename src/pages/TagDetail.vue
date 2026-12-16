@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { CapacitorHttp } from '@capacitor/core'
@@ -11,16 +12,22 @@ import SkeletonCard from '@/components/SkeletonCard.vue'
 import { getTagList, getVnList } from '@/api/vndb'
 import { translateError } from '@/utils/errorMessage'
 import { useTranslation } from '@/composables/useTranslation'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'TagDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
 const { translateTagName } = useTranslation()
 
-const tagId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
+const tagId = computed(requests.activeId)
 
 const tag = ref(null)
+const currentLoadedId = ref(null)
 const tagLoading = ref(true)
 const tagError = ref('')
 
@@ -28,7 +35,7 @@ const vns = ref([])
 const vnsLoading = ref(true)
 const vnsError = ref('')
 const vnsHasMore = ref(false)
-const page = ref(1)
+const page = ref(0)
 const RESULTS_PER_PAGE = 25
 // vn 端点支持的排序字段（length / lastmod / added 在 /vn 上会 400）
 const sortOptions = [
@@ -72,6 +79,10 @@ function cleanDescription(desc) {
 const descriptionText = computed(() => cleanDescription(tag.value?.description))
 
 async function fetchTag() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  tag.value = null
+  currentLoadedId.value = null
   if (!tagId.value) return
   tagLoading.value = true
   tagError.value = ''
@@ -82,24 +93,31 @@ async function fetchTag() {
       fields: 'id, name, description, category, vn_count, aliases, applicable, searchable',
       results: 1
     })
+    if (!owns()) return
     const item = res?.results?.[0]
     if (item) {
       tag.value = item
+      currentLoadedId.value = tagId.value
     } else {
       tagError.value = t('vn.not_found')
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取标签详情失败:', err)
     tagError.value = translateError(err, t, 'common.error')
   } finally {
+    if (!owns()) return
     tagLoading.value = false
   }
 }
 
 async function fetchVns(reset = true) {
+  if (!requests.activeId() || (!reset && (vnsLoading.value || !vnsHasMore.value))) return
+  const owns = requests.begin('list')
+  const nextPage = reset ? 1 : page.value + 1
   if (!tagId.value) return
   if (reset) {
-    page.value = 1
+    page.value = 0
     vns.value = []
     vnsHasMore.value = false
   }
@@ -107,25 +125,29 @@ async function fetchVns(reset = true) {
   vnsError.value = ''
   try {
     const res = await getVnList(['tag', '=', tagId.value], {
-      page: page.value,
+      page: nextPage,
       results: RESULTS_PER_PAGE,
       sort: sortBy.value,
       reverse: reverse.value
     })
-    const list = res?.results || []
+    if (!owns()) return
+    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
+    page.value = nextPage
+    const list = res.results
     vns.value = reset ? list : [...vns.value, ...list]
     vnsHasMore.value = !!res?.more
   } catch (err) {
+    if (!owns()) return
     console.error('获取标签作品失败:', err)
     vnsError.value = translateError(err, t, 'list.error_fetching')
   } finally {
+    if (!owns()) return
     vnsLoading.value = false
   }
 }
 
 function loadMore() {
   if (vnsLoading.value || !vnsHasMore.value) return
-  page.value += 1
   fetchVns(false)
 }
 
@@ -141,7 +163,8 @@ function handleReverseChange(r) {
 
 async function translateDescription() {
   const sourceText = descriptionText.value
-  if (!sourceText || translating.value) return
+  if (!sourceText || translating.value || !requests.activeId()) return
+  const owns = requests.begin('translation', () => locale.value)
   if (translated.value && translateSource.value === sourceText) {
     translated.value = ''
     translateSource.value = ''
@@ -158,14 +181,17 @@ async function translateDescription() {
         messages: [{ role: 'user', content: sourceText }]
       }
     })
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) throw new Error(t('vn.translation.empty'))
     translated.value = content
     translateSource.value = sourceText
   } catch (err) {
+    if (!owns()) return
     console.error('翻译标签简介失败:', err)
     translateError2.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
+    if (!owns()) return
     translating.value = false
   }
 }
@@ -173,17 +199,31 @@ async function translateDescription() {
 watch(
   tagId,
   (id) => {
+    requests.invalidate()
+    translated.value = ''
+    translateSource.value = ''
+    translateError2.value = ''
+    translating.value = false
     if (!id) return
+    if (currentLoadedId.value === id && !tagLoading.value && !vnsLoading.value && !vnsError.value) return
     fetchTag()
     fetchVns(true)
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 function goBack() {
   if (window.history.length > 1) router.back()
   else router.replace('/browse/tags')
 }
+
+watch(locale, () => {
+  requests.invalidate('translation')
+  translated.value = ''
+  translateSource.value = ''
+  translateError2.value = ''
+  translating.value = false
+}, { flush: 'sync' })
 </script>
 
 <template>

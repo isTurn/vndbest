@@ -8,6 +8,7 @@ import AppHeader from '@/components/AppHeader.vue'
 import { getAuthInfo } from '@/api/vndb'
 import { cacheManager } from '@/utils/cacheManager'
 import { IonPage, IonContent } from '@ionic/vue'
+import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/accountScope'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -35,13 +36,17 @@ onMounted(async () => {
   // 如果有 token，尝试静默拉取/更新一下用户信息
   if (token.value && !username.value) {
     isLoading.value = true
+    const scope = captureAccountScope()
     try {
       const info = await getAuthInfo()
+      if (!isCurrentAccountScope(scope)) return
       username.value = info.username
       userId.value = info.id
       localStorage.setItem('vndb_username', info.username)
       localStorage.setItem('vndb_user_id', info.id)
+      refreshAccountScope()
     } catch (e) {
+      if (!isCurrentAccountScope(scope)) return
       // 如果 token 失效，清除并硬刷新客户端
       clearAuthStorage()
       hardRefreshApp('/settings')
@@ -58,6 +63,7 @@ function clearAuthStorage() {
   localStorage.removeItem('vndb_api_token')
   localStorage.removeItem('vndb_username')
   localStorage.removeItem('vndb_user_id')
+  refreshAccountScope()
   // 登出/失效时清理内存与持久化缓存，确保用户隔离
   cacheManager.clear().catch(() => {})
 }
@@ -72,15 +78,23 @@ async function handleLogin() {
   errorMsg.value = ''
   successMsg.value = ''
 
+  const scope = captureAccountScope()
+  const submittedToken = token.value.trim()
   try {
-    const info = await getAuthInfo(token.value)
-    username.value = info.username
-    userId.value = info.id
-
+    const info = await getAuthInfo(submittedToken)
+    if (!isCurrentAccountScope(scope)) throw new Error('账号或环境已变更，请重试。')
+    if (!/^u\d+$/.test(info.id)) throw new Error('无法验证账号 ID。')
     // 持久化登录状态
-    localStorage.setItem('vndb_api_token', token.value.trim())
+    // First invalidate the previous identity. A partial storage failure must
+    // never pair a new token with the previous account's ID/private cache.
+    localStorage.removeItem('vndb_user_id')
+    refreshAccountScope()
+    localStorage.setItem('vndb_api_token', submittedToken)
     localStorage.setItem('vndb_username', info.username)
     localStorage.setItem('vndb_user_id', info.id)
+    refreshAccountScope()
+    username.value = info.username
+    userId.value = info.id
 
     successMsg.value = t('login.login_success')
     // 短暂展示成功提示后硬刷新，重建所有页面状态
@@ -88,6 +102,7 @@ async function handleLogin() {
       hardRefreshApp('/settings')
     }, 800)
   } catch (e) {
+    refreshAccountScope()
     errorMsg.value = t('login.login_failed', { error: translateError(e, t, 'login.invalid_token') })
     isLoading.value = false
   }

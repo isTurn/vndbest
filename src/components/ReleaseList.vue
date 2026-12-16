@@ -8,14 +8,16 @@ import AgeRating from './AgeRating.vue'
 import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
-import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
+import { usePrivacy } from '@/composables/usePrivacy'
 import { useImageLoader } from '@/composables/useImageLoader'
 import { prefetchFromItems } from '@/utils/imagePrefetch'
 import { getReleaseImage } from '@/utils/releaseImage'
 import SkeletonCard from './SkeletonCard.vue'
 import ErrorState from './ErrorState.vue'
 
-const { getCardAction } = usePrivacy()
+const { getImageAction, privacySettings } = usePrivacy()
+const revealedCovers = ref(new Set())
+function revealCover(item) { revealedCovers.value = new Set([...revealedCovers.value, item]) }
 const imageLoader = useImageLoader()
 
 const props = defineProps({
@@ -76,6 +78,8 @@ const props = defineProps({
     default: ''
   }
 })
+
+watch([() => props.items, () => privacySettings], () => { revealedCovers.value = new Set() }, { deep: true, flush: 'sync' })
 
 const emit = defineEmits(['loadMore', 'sortChange', 'reverseChange', 'retry'])
 
@@ -141,7 +145,7 @@ function getImage(item) {
 
 // 数据一到就预热封面，抵消 ion-img 的 IntersectionObserver 延迟
 watch(
-  () => props.items,
+  () => props.items.filter(item => getItemAction(item) === 'show'),
   (list) => {
     prefetchFromItems(
       list,
@@ -182,26 +186,26 @@ function getMediumLabel(medium) {
 
 // ── 隐私过滤 ──
 function getItemAction(item) {
-  return getCardAction('release', getImageNsfwLevel(getImage(item)))
+  return getImageAction(getImage(item), { type: 'release' })
 }
 
 function shouldBlurCover(item) {
   const action = getItemAction(item)
-  return action === 'blur' || action === 'blur_card'
+  return !revealedCovers.value.has(item) && (action === 'blur' || action === 'blur_card')
 }
 
 function shouldBlurCard(item) {
-  return getItemAction(item) === 'blur_card'
+  return !revealedCovers.value.has(item) && getItemAction(item) === 'blur_card'
 }
 
 function isIconPlaceholder(item) {
-  return shouldBlurCover(item) && !shouldBlurCard(item)
+  return shouldBlurCover(item)
 }
 
 // 隐私过滤：过滤掉需要隐藏的项目
 const filteredItems = computed(() => {
   return props.items.filter(item => {
-    const action = getCardAction('release', getImageNsfwLevel(getImage(item)))
+    const action = getImageAction(getImage(item), { type: 'release' })
     return action !== 'hide'
   })
 })
@@ -238,6 +242,11 @@ function handleSortSelect(value) {
 function toggleReverse() {
   emit('reverseChange', !props.reverse)
 }
+
+// A page containing only hidden cards must not strand pagination.
+watch([filteredItems, () => props.hasMore, () => props.isLoading], () => {
+  if (props.items.length && !filteredItems.value.length && props.hasMore && !props.isLoading && !props.errorMsg) emit('loadMore')
+}, { immediate: true, flush: 'post' })
 
 // ── 触底加载 ──
 const sentinel = ref(null)
@@ -336,9 +345,9 @@ onUnmounted(() => {
               :class="isCompact ? 'h-20 w-14' : 'h-28 w-20'"
             >
               <template v-if="isIconPlaceholder(item)">
-                <div class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
+                <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
                   <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
-                </div>
+                </button>
               </template>
               <template v-else>
                 <div class="relative h-full w-full">
@@ -467,9 +476,9 @@ onUnmounted(() => {
           </div>
 
           <!-- 整卡模糊遮罩 -->
-          <div v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10 pointer-events-none">
+          <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
             <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400" />
-          </div>
+          </button>
         </div>
       </div>
 
@@ -490,9 +499,9 @@ onUnmounted(() => {
               <!-- 固定纵向 3:2 封面占位 -->
               <div class="w-full relative" style="padding-top: 150%;">
                 <template v-if="isIconPlaceholder(item)">
-                  <div class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 border-b border-neutral-100 dark:border-neutral-800">
+                  <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 border-b border-neutral-100 dark:border-neutral-800">
                     <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-                  </div>
+                  </button>
                 </template>
                 <template v-else>
                   <div class="absolute inset-0">
@@ -569,9 +578,9 @@ onUnmounted(() => {
               </div>
             </div>
             <!-- 整卡模糊遮罩 -->
-            <div v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10 pointer-events-none">
+            <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
               <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400" />
-            </div>
+            </button>
           </div>
         </div>
       </div>
@@ -581,9 +590,12 @@ onUnmounted(() => {
         <div
           v-for="item in filteredItems"
           :key="item.id"
-          class="px-3.5 py-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-3"
+          class="relative px-3.5 py-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-3"
           @click="handleItemClick(item)"
         >
+          <button v-if="shouldBlurCard(item)" type="button" aria-label="Reveal card" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md" @click.stop="revealCover(item)">
+            <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
+          </button>
           <div class="flex flex-col gap-0.5 min-w-0 flex-1">
             <div class="flex items-center gap-2 overflow-hidden">
               <span class="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(item) }}</span>
@@ -647,7 +659,7 @@ onUnmounted(() => {
     />
 
     <!-- 触底加载哨兵 & 状态 -->
-    <div ref="sentinel" class="py-6 flex justify-center" v-show="filteredItems.length > 0">
+    <div ref="sentinel" class="py-6 flex justify-center" v-show="filteredItems.length > 0 || hasMore">
       <template v-if="showFooterStatus">
         <div v-if="isLoading" class="flex items-center gap-2 text-xs text-neutral-400 dark:text-neutral-500">
           <Icon icon="eos-icons:loading" class="h-4 w-4" />
@@ -660,7 +672,7 @@ onUnmounted(() => {
     </div>
 
     <!-- 空状态 -->
-    <div v-if="filteredItems.length === 0 && !isLoading && !errorMsg" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-12 text-center shadow-xs space-y-3">
+    <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-12 text-center shadow-xs space-y-3">
       <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700">
         <Icon icon="lucide:file" class="h-5 w-5 text-neutral-400" />
       </div>

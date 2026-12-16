@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { CapacitorHttp } from '@capacitor/core'
@@ -10,19 +11,24 @@ import SkeletonCard from '@/components/SkeletonCard.vue'
 import { getTraitList, getCharacterList } from '@/api/vndb'
 import { translateError } from '@/utils/errorMessage'
 import { useTranslation } from '@/composables/useTranslation'
-import { useImageLoader } from '@/composables/useImageLoader'
+import PrivacyImage from '@/components/PrivacyImage.vue'
 import { SEX_ICONS } from '@/icons/icon-names'
-import { IonPage, IonContent, IonImg, IonSpinner } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'TraitDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
 const { translateTraitName } = useTranslation()
-const imageLoader = useImageLoader()
 
-const traitId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
+const traitId = computed(requests.activeId)
 
 const trait = ref(null)
+const currentLoadedId = ref(null)
 const traitLoading = ref(true)
 const traitError = ref('')
 
@@ -30,7 +36,7 @@ const chars = ref([])
 const charsLoading = ref(true)
 const charsError = ref('')
 const charsHasMore = ref(false)
-const page = ref(1)
+const page = ref(0)
 const RESULTS_PER_PAGE = 24
 
 // 简介翻译（与 TagDetail 一致：用户主动点击才请求）
@@ -69,6 +75,10 @@ function getSexClass(sex) {
 }
 
 async function fetchTrait() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  trait.value = null
+  currentLoadedId.value = null
   if (!traitId.value) return
   traitLoading.value = true
   traitError.value = ''
@@ -80,24 +90,31 @@ async function fetchTrait() {
       fields: 'id, name, description, group_id, group_name, char_count, aliases, applicable, searchable',
       results: 1
     })
+    if (!owns()) return
     const item = res?.results?.[0]
     if (item) {
       trait.value = item
+      currentLoadedId.value = traitId.value
     } else {
       traitError.value = t('vn.not_found')
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取特征详情失败:', err)
     traitError.value = translateError(err, t, 'common.error')
   } finally {
+    if (!owns()) return
     traitLoading.value = false
   }
 }
 
 async function fetchChars(reset = true) {
+  if (!requests.activeId() || (!reset && (charsLoading.value || !charsHasMore.value))) return
+  const owns = requests.begin('list')
+  const nextPage = reset ? 1 : page.value + 1
   if (!traitId.value) return
   if (reset) {
-    page.value = 1
+    page.value = 0
     chars.value = []
     charsHasMore.value = false
   }
@@ -105,29 +122,34 @@ async function fetchChars(reset = true) {
   charsError.value = ''
   try {
     const res = await getCharacterList(['trait', '=', traitId.value], {
-      page: page.value,
+      page: nextPage,
       results: RESULTS_PER_PAGE
     })
-    const list = res?.results || []
+    if (!owns()) return
+    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
+    page.value = nextPage
+    const list = res.results
     chars.value = reset ? list : [...chars.value, ...list]
     charsHasMore.value = !!res?.more
   } catch (err) {
+    if (!owns()) return
     console.error('获取特征角色失败:', err)
     charsError.value = translateError(err, t, 'list.error_fetching')
   } finally {
+    if (!owns()) return
     charsLoading.value = false
   }
 }
 
 function loadMore() {
   if (charsLoading.value || !charsHasMore.value) return
-  page.value += 1
   fetchChars(false)
 }
 
 async function translateDescription() {
   const sourceText = descriptionText.value
-  if (!sourceText || translating.value) return
+  if (!sourceText || translating.value || !requests.activeId()) return
+  const owns = requests.begin('translation', () => locale.value)
   if (translated.value && translateSource.value === sourceText) {
     translated.value = ''
     translateSource.value = ''
@@ -144,14 +166,17 @@ async function translateDescription() {
         messages: [{ role: 'user', content: sourceText }]
       }
     })
+    if (!owns()) return
     const content = response?.data?.choices?.[0]?.message?.content?.trim()
     if (!content) throw new Error(t('vn.translation.empty'))
     translated.value = content
     translateSource.value = sourceText
   } catch (err) {
+    if (!owns()) return
     console.error('翻译特征简介失败:', err)
     translateErr.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
+    if (!owns()) return
     translating.value = false
   }
 }
@@ -159,11 +184,17 @@ async function translateDescription() {
 watch(
   traitId,
   (id) => {
+    requests.invalidate()
+    translated.value = ''
+    translateSource.value = ''
+    translateErr.value = ''
+    translating.value = false
     if (!id) return
+    if (currentLoadedId.value === id && !traitLoading.value && !charsLoading.value && !charsError.value) return
     fetchTrait()
     fetchChars(true)
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 function goBack() {
@@ -174,6 +205,14 @@ function goBack() {
 function goToCharacter(id) {
   router.push(`/character/${id}`)
 }
+
+watch(locale, () => {
+  requests.invalidate('translation')
+  translated.value = ''
+  translateSource.value = ''
+  translateErr.value = ''
+  translating.value = false
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -290,23 +329,7 @@ function goToCharacter(id) {
                   class="group flex items-start gap-3 rounded-xl border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3 shadow-xs transition-all cursor-pointer hover:border-neutral-200 dark:hover:border-neutral-700 hover:shadow-sm active:scale-[0.99]"
                 >
                   <div class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900">
-                    <ion-img
-                      v-if="item.image?.url"
-                      :key="`tr-c-${item.id}-${imageLoader.getRetryCount(`tr-c-${item.id}`)}`"
-                      :src="imageLoader.resolveSrc(`tr-c-${item.id}`, item.image.url)"
-                      :alt="item.name || ''"
-                      class="h-full w-full object-cover transition-opacity duration-500"
-                      :class="{ 'opacity-0': !imageLoader.isSuccess(`tr-c-${item.id}`) }"
-                      @ionImgWillLoad="imageLoader.onWillLoad(`tr-c-${item.id}`)"
-                      @ionImgDidLoad="imageLoader.onLoad(`tr-c-${item.id}`)"
-                      @ionError="imageLoader.onError(`tr-c-${item.id}`)"
-                    />
-                    <ion-spinner
-                      v-if="item.image?.url && imageLoader.isLoading(`tr-c-${item.id}`)"
-                      name="crescent"
-                      class="absolute inset-0 m-auto z-10 text-neutral-400"
-                      style="width: 18px; height: 18px"
-                    />
+                    <PrivacyImage v-if="item.image" :image="item.image" context="card" :alt="item.name || ''" class="h-full w-full" />
                     <div v-if="!item.image?.url" class="flex h-full w-full items-center justify-center">
                       <Icon icon="lucide:user" class="h-5 w-5 text-neutral-200 dark:text-neutral-600" />
                     </div>

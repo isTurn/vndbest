@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
@@ -11,9 +12,14 @@ import VnList from '@/components/VnList.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
 const route = useRoute()
+const detailActive = ref(true)
+const requests = createDetailRequests(route, 'StaffDetail', () => detailActive.value)
+onIonViewWillEnter(() => { detailActive.value = true })
+onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t } = useI18n()
 const { showToast } = useToast()
@@ -45,7 +51,7 @@ function handleToggleStaffFavorite() {
 const items = ref([])
 const isLoading = ref(true)
 const hasMore = ref(false)
-const page = ref(1)
+const page = ref(0)
 const resultsPerPage = 20
 
 // 排序状态
@@ -55,11 +61,17 @@ const sortBy = ref('released')
 const reverse = ref(true)
 
 async function fetchStaffInfo() {
+  if (!requests.activeId()) return
+  const owns = requests.begin('detail')
+  staff.value = null
+  currentLoadedId.value = null
   isStaffLoading.value = true
   try {
     const res = await getStaffDetail(staffId.value)
+    if (!owns()) return
     if (res && res.results && res.results.length > 0) {
       staff.value = res.results[0]
+      currentLoadedId.value = requests.activeId()
       recordRecent({
         id: staff.value.id,
         type: 'staff',
@@ -69,28 +81,37 @@ async function fetchStaffInfo() {
       })
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取人物详情失败:', err)
   } finally {
+    if (!owns()) return
     isStaffLoading.value = false
   }
 }
 
 async function fetchList(reset = true) {
+  if (!requests.activeId() || (!reset && (isLoading.value || !hasMore.value))) return
+  const owns = requests.begin('list')
+  const nextPage = reset ? 1 : page.value + 1
   if (reset) {
-    page.value = 1
+    page.value = 0
     items.value = []
+    hasMore.value = false
   }
   
   isLoading.value = true
   try {
     const res = await getVnListByStaff(staffId.value, {
-      page: page.value,
+      page: nextPage,
       results: resultsPerPage,
       sort: sortBy.value,
       reverse: reverse.value
     })
     
+    if (!owns()) return
+    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
     if (res && res.results) {
+      page.value = nextPage
       if (reset) {
         items.value = res.results
       } else {
@@ -99,15 +120,16 @@ async function fetchList(reset = true) {
       hasMore.value = res.more || false
     }
   } catch (err) {
+    if (!owns()) return
     console.error('获取人物关联作品失败:', err)
   } finally {
+    if (!owns()) return
     isLoading.value = false
   }
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value += 1
   await fetchList(false)
 }
 
@@ -125,18 +147,18 @@ function handleReverseChange(r) {
 const currentLoadedId = ref(null)
 
 watch(
-  () => route.params.id,
+  requests.activeId,
   (newId) => {
+    requests.invalidate()
     if (newId) {
       // 如果 ID 没变（从子页面返回），跳过重新加载以保留数据/位置状态
-      if (newId === currentLoadedId.value) return
-      currentLoadedId.value = newId
+      if (newId === currentLoadedId.value && !(isStaffLoading.value || isLoading.value)) return
       staffId.value = newId
       fetchStaffInfo()
       fetchList(true)
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 const sortOptions = [

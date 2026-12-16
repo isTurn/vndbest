@@ -137,7 +137,18 @@ function generateCacheKey(path, method, body) {
 }
 
 // A refresh owns the next cache write; an older response must not replace it.
-const cacheWriteOwners = new Map()
+const cacheWriteOwners = cacheManager.cacheWriteOwners
+const cacheWriteSequences = new Map()
+let cacheWriteSequence = 0
+
+function cleanupWriteSequence(cacheKey) {
+  if (!cacheKey) return
+  if (!cacheManager.inFlightRequests.has(`${cacheKey}:read`)
+      && !cacheManager.inFlightRequests.has(`${cacheKey}:refresh`)
+      && !cacheWriteOwners.has(cacheKey)) {
+    cacheWriteSequences.delete(cacheKey)
+  }
+}
 
 /**
  * 通用请求发送函数
@@ -170,8 +181,27 @@ export async function request(path, options = {}) {
   if (inFlightKey && cacheManager.inFlightRequests.has(inFlightKey)) {
     return cacheManager.inFlightRequests.get(inFlightKey)
   }
-  const writeOwner = {}
-  if (cacheKey) cacheWriteOwners.set(cacheKey, writeOwner)
+  const requestSequence = ++cacheWriteSequence
+  const requestGeneration = cacheManager.generation
+  let writeOwner = null
+  let canWrite = () => false
+
+  const claimWriteOwner = () => {
+    if (!cacheKey) return
+    // A clear that happened while the cache lookup was pending still invalidates
+    // this request; do not let a pre-clear request claim a fresh owner.
+    if (requestGeneration !== cacheManager.generation) return
+    const latestSequence = cacheWriteSequences.get(cacheKey)
+    // A newer network request already owns the next write. Do not let an older
+    // request whose cache lookup finished late replace it.
+    if (latestSequence !== undefined && latestSequence >= requestSequence) return
+    const previousOwner = cacheWriteOwners.get(cacheKey)
+    if (previousOwner) previousOwner.valid = false
+    writeOwner = { valid: true, sequence: requestSequence }
+    cacheWriteOwners.set(cacheKey, writeOwner)
+    cacheWriteSequences.set(cacheKey, requestSequence)
+    canWrite = () => writeOwner.valid && requestGeneration === cacheManager.generation
+  }
 
   const executeRequest = async () => {
     // Coalesce the cache lookup too, before any asynchronous work starts.
@@ -183,6 +213,9 @@ export async function request(path, options = {}) {
         console.warn('[VNDB API Cache] Read error:', e)
       }
     }
+
+    // Cache hits must not invalidate a previous response's pending persistent write.
+    claimWriteOwner()
 
     let signal
     let timer
@@ -291,12 +324,18 @@ export async function request(path, options = {}) {
       }
 
       // 3. 请求成功，写入两级缓存
-      if (cachePolicy && cacheKey && result && cacheWriteOwners.get(cacheKey) === writeOwner) {
+      if (cachePolicy && cacheKey && result && writeOwner && canWrite() && cacheWriteOwners.get(cacheKey) === writeOwner) {
+        writeOwner.pendingWrite = true
         cacheManager.set(cacheKey, result, {
           ttl: cachePolicy.ttl,
           persistent: cachePolicy.persistent,
+          isCurrent: canWrite,
         }).catch((err) => {
           console.warn('[VNDB API Cache] Set error:', err)
+        }).finally(() => {
+          writeOwner.pendingWrite = false
+          if (cacheWriteOwners.get(cacheKey) === writeOwner) cacheWriteOwners.delete(cacheKey)
+          cleanupWriteSequence(cacheKey)
         })
       }
 
@@ -328,7 +367,8 @@ export async function request(path, options = {}) {
       if (cacheManager.inFlightRequests.get(inFlightKey) === promise) {
         cacheManager.inFlightRequests.delete(inFlightKey)
       }
-      if (cacheWriteOwners.get(cacheKey) === writeOwner) cacheWriteOwners.delete(cacheKey)
+      if (writeOwner && !writeOwner.pendingWrite && cacheWriteOwners.get(cacheKey) === writeOwner) cacheWriteOwners.delete(cacheKey)
+      cleanupWriteSequence(cacheKey)
     })
     cacheManager.inFlightRequests.set(inFlightKey, promise)
     return promise

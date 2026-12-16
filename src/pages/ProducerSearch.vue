@@ -8,10 +8,11 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
-import { searchProducers, getProducerList } from '@/api/vndb'
+import { getProducerList } from '@/api/vndb'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
+import { useSearchPages } from '@/composables/useSearchPages'
 import ErrorState from '@/components/ErrorState.vue'
 
 const { t } = useI18n()
@@ -26,12 +27,12 @@ const query = ref('')
 // 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
 const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 if (routeQuery.value) query.value = routeQuery.value
-const results = ref([])
-const isLoading = ref(false)
-const errorMsg = ref('')
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 25
+const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
+  (request, page) => getProducerList(request.filters, { ...request.params, page, results: resultsPerPage }),
+  () => buildSearchQuery(),
+  { formatError: error => translateError(error, t, 'list.error_fetching') }
+)
 
 // 筛选状态
 const showAdvancedFilters = ref(false)
@@ -76,74 +77,44 @@ function clearAllFilters() {
 const sentinel = ref(null)
 let observer = null
 
-async function fetchData(q = '', reset = true) {
-  if (isLoading.value && !reset) return
-  
-  if (reset) {
-    page.value = 1
-    results.value = []
-    hasMore.value = false
+function buildSearchQuery(q = query.value) {
+  const filters = []
+  const searchQ = q
+
+  if (searchQ && searchQ.trim() !== '') {
+    filters.push(['search', '=', searchQ])
   }
-  
-  isLoading.value = true
-  errorMsg.value = ''
-  try {
-    const filters = []
-    const searchQ = q || query.value
 
-    if (searchQ && searchQ.trim() !== '') {
-      filters.push(['search', '=', searchQ])
-    }
-
-    // 语言
-    if (selectedLang.value !== 'all') {
-      filters.push(['lang', '=', selectedLang.value])
-    }
-
-    // 类型
-    if (selectedType.value !== 'all') {
-      filters.push(['type', '=', selectedType.value])
-    }
-
-    const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters.length === 1 ? filters[0] : [])
-
-    const res = await getProducerList(finalFilters, {
-      page: page.value,
-      results: resultsPerPage,
-      sort: searchQ && searchQ.trim() !== '' ? 'searchrank' : 'id',
-      reverse: false
-    })
-    
-    if (res && res.results) {
-      if (reset) {
-        results.value = res.results
-      } else {
-        results.value = [...results.value, ...res.results]
-      }
-      hasMore.value = !!res.more
-    }
-  } catch (err) {
-    console.error('获取会社列表失败:', err)
-    errorMsg.value = translateError(err, t, 'list.error_fetching')
-  } finally {
-    isLoading.value = false
-    
-    // 如果首屏没填满，且还有数据，递归加载
-    nextTick(() => {
-      if (hasMore.value && !isLoading.value) {
-        const rect = sentinel.value?.getBoundingClientRect()
-        if (rect && rect.top < window.innerHeight + 100) {
-          loadMore()
-        }
-      }
-    })
+  // 语言
+  if (selectedLang.value !== 'all') {
+    filters.push(['lang', '=', selectedLang.value])
   }
+
+  // 类型
+  if (selectedType.value !== 'all') {
+    filters.push(['type', '=', selectedType.value])
+  }
+
+  const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters.length === 1 ? filters[0] : [])
+  return { filters: finalFilters, params: { sort: q?.trim() ? 'searchrank' : 'id', reverse: false } }
+}
+
+async function fetchData(q = query.value, reset = true) {
+  const valid = await fetchPage(reset, reset ? buildSearchQuery(q) : undefined)
+  // Only a successful current page may trigger viewport autofill. Errors remain
+  // retryable at the same cursor instead of creating an automatic retry loop.
+  if (!valid) return
+  nextTick(() => {
+    if (valid() && hasMore.value && !isLoading.value && !errorMsg.value) {
+      const rect = sentinel.value?.getBoundingClientRect()
+      if (rect && rect.top < window.innerHeight + 100) loadMore()
+    }
+  })
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value++
-  await fetchData(query.value, false)
+  await fetchData(undefined, false)
 }
 
 function handleSearch(q) {
@@ -153,7 +124,7 @@ function handleSearch(q) {
 
 function handleClear() {
   query.value = ''
-  fetchData('', true)
+  fetchData(query.value, true)
 }
 
 function goToDetail(id) {
@@ -169,7 +140,7 @@ function setupObserver() {
   if (observer) observer.disconnect()
   
   observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && hasMore.value && !isLoading.value) {
+    if (entries[0].isIntersecting && hasMore.value && !isLoading.value && !errorMsg.value) {
       loadMore()
     }
   }, {
@@ -190,7 +161,7 @@ function applyFilters(filters) {
 }
 
 function handleRefresh() {
-  fetchData('', true)
+  fetchData(query.value, true)
 }
 
 onMounted(() => {
@@ -201,11 +172,12 @@ onMounted(() => {
       applyFilters(saved.filters)
     }
   }
-  fetchData('', true)
+  fetchData(query.value, true)
   setupObserver()
 })
 
 onUnmounted(() => {
+  invalidate()
   if (observer) observer.disconnect()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 })
@@ -213,6 +185,7 @@ onUnmounted(() => {
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发请求）
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
     fetchData()
@@ -375,9 +348,9 @@ watch(sentinel, (el) => {
 
       <!-- 错误态：网络/限流失败时显式提示，避免伪装成「查无此项」 -->
       <ErrorState
-        v-if="results.length === 0 && !isLoading && errorMsg"
+        v-if="!isLoading && errorMsg"
         :message="errorMsg"
-        @retry="handleRefresh"
+        @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
       <div v-if="results.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">

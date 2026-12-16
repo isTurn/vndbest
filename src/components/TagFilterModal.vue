@@ -1,9 +1,10 @@
 <script setup>
-import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { Icon } from '@iconify/vue'
 import { searchTags, getTagList } from '@/api/vndb'
 import { useI18n } from 'vue-i18n'
 import { useTranslation } from '@/composables/useTranslation'
+import { useSearchPages } from '@/composables/useSearchPages'
 
 const { translateTagName } = useTranslation()
 const { t } = useI18n()
@@ -23,60 +24,31 @@ const props = defineProps({
 const emit = defineEmits(['close', 'confirm', 'update:selectedTags'])
 
 const searchQuery = ref('')
-const results = ref([])
-const isLoading = ref(false)
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 30
+const { items: results, loading: isLoading, more: hasMore, error: errorMsg, fetchPage, invalidate } = useSearchPages(
+  (request, page) => request.text
+    ? searchTags(request.text, { page, results: resultsPerPage })
+    : getTagList([], { page, results: resultsPerPage, sort: 'vn_count', reverse: true }),
+  () => ({ text: searchQuery.value })
+)
+let modalSerial = 0
+
 const localSelected = ref([...props.selectedTags])
 
 // 频繁标签（热门标签）
 const popularTags = ref([])
 
-async function fetchTags(q = '', reset = true) {
-  if (isLoading.value && !reset) return
-
+function fetchTags(q = searchQuery.value, reset = true) {
+  if (!props.show) return
   if (reset) {
-    page.value = 1
-    results.value = []
+    modalSerial++
   }
-
-  isLoading.value = true
-  try {
-    let res
-    if (q && q.trim() !== '') {
-      res = await searchTags(q, {
-        page: page.value,
-        results: resultsPerPage
-      })
-    } else {
-      res = await getTagList([], {
-        page: page.value,
-        results: resultsPerPage,
-        sort: 'vn_count',
-        reverse: true
-      })
-    }
-
-    if (res && res.results) {
-      if (reset) {
-        results.value = res.results
-      } else {
-        results.value = [...results.value, ...res.results]
-      }
-      hasMore.value = !!res.more
-    }
-  } catch (err) {
-    console.error('获取标签列表失败:', err)
-  } finally {
-    isLoading.value = false
-  }
+  return fetchPage(reset, reset ? { text: q?.trim() ? q.trim() : '' } : undefined)
 }
 
 async function loadMore() {
   if (isLoading.value || !hasMore.value) return
-  page.value++
-  await fetchTags(searchQuery.value, false)
+  await fetchTags(undefined, false)
 }
 
 function handleSearchInput() {
@@ -99,10 +71,12 @@ function isSelected(tag) {
 function handleConfirm() {
   emit('update:selectedTags', [...localSelected.value])
   emit('confirm', [...localSelected.value])
+  resetModal()
   emit('close')
 }
 
 function handleClose() {
+  resetModal()
   emit('close')
 }
 
@@ -120,27 +94,33 @@ function cleanDescription(desc) {
   return desc.replace(/\[\/?\w+.*?\]/g, '').trim()
 }
 
-// 监听 show 打开时加载热门标签
-watch(() => props.show, (val) => {
-  if (val) {
+function resetModal() {
+  invalidate()
+  modalSerial++
+  results.value = []
+  popularTags.value = []
+}
+
+watch(() => props.show, (show) => {
+  resetModal()
+  if (show) {
     searchQuery.value = ''
     localSelected.value = [...props.selectedTags]
     fetchPopularTags()
   }
-})
+}, { immediate: true })
+onUnmounted(resetModal)
 
 async function fetchPopularTags() {
+  const ticket = ++modalSerial
   try {
-    const res = await getTagList([], {
-      results: 20,
-      sort: 'vn_count',
-      reverse: true
-    })
-    if (res && res.results) {
+    const res = await getTagList([], { results: 20, sort: 'vn_count', reverse: true })
+    if (ticket !== modalSerial || !props.show) return
+    if (Array.isArray(res?.results)) {
       popularTags.value = res.results
     }
   } catch (err) {
-    console.error('获取热门标签失败:', err)
+    if (ticket === modalSerial) console.error('Failed to fetch popular tags:', err)
   }
 }
 </script>
@@ -311,8 +291,12 @@ async function fetchPopularTags() {
               <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
             </div>
 
+            <button v-if="!isLoading && errorMsg" @click="fetchPage()" class="w-full py-3 text-sm text-red-500 cursor-pointer">
+              {{ errorMsg }} · {{ t('common.retry') }}
+            </button>
+
             <!-- 空状态 -->
-            <div v-if="!isLoading && searchQuery && results.length === 0" class="py-8 text-center">
+            <div v-if="!isLoading && !errorMsg && searchQuery && results.length === 0" class="py-8 text-center">
               <Icon icon="lucide:tags" class="h-8 w-8 text-neutral-300 dark:text-neutral-600 mx-auto mb-2" />
               <p class="text-xs text-neutral-400 dark:text-neutral-500">{{ t('filter.no_tags_found') }}</p>
             </div>

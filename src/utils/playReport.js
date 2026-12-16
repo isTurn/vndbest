@@ -15,10 +15,19 @@ export async function loadLibrary(fetchPage, isCurrent, progress) {
   return []
 }
 
-function voteDay(voted) {
+export function voteDay(voted) {
   if (validDay(voted)) return voted
-  if (Number(voted) > 0) return localDay(voted < 1e11 ? voted * 1000 : Number(voted))
+  const time = Number(voted)
+  if (Number.isFinite(time) && time > 0) {
+    const date = localDay(time < 1e11 ? time * 1000 : time)
+    return validDay(date) ? date : ''
+  }
   return ''
+}
+
+export function chartHeight(count, counts, max = 70) {
+  const peak = Math.max(0, ...counts.filter(Number.isFinite))
+  return Number.isFinite(count) && peak > 0 ? Math.max(0, count) / peak * max : 0
 }
 
 export function collectTitles(remote, local, books, votes, priority) {
@@ -28,12 +37,14 @@ export function collectTitles(remote, local, books, votes, priority) {
     return rows.get(id)
   }
   for (const item of [...local, ...remote]) {
-    const row = ensure(item.vn?.id || item.id)
+    const id = item?.vn?.id || item?.id
+    if (!/^v\d+$/.test(id)) continue
+    const row = ensure(id)
     const names = item.vn?.titles || []
     const lang = priority.find(l => names.some(n => n.lang === l && n.title))
-    row.title = names.find(n => n.lang === lang)?.title || item.vn?.title || row.title
+    row.title = names.find(n => n.lang === lang)?.title || item.vn?.title || item.title || row.title
     const image = item.vn?.image || item.image
-    if (image) row.image = { ...(row.image || {}), ...image }
+    if (image) row.image = typeof image === 'string' ? { url:image } : { ...image }
     if (validDay(item.finished)) row.finished = item.finished
     if (item.labels?.some(l => Number(l.id) === 2)) row.done = true
     if (item.vote >= 10 && item.vote <= 100) {
@@ -58,7 +69,8 @@ const yearOf = date => Number(date?.slice(0, 4))
 export function reportYears(rows, current) {
   const years = new Set([current])
   for (const row of rows) {
-    if (row.finished || row.voted) years.add(yearOf(row.finished || row.voted))
+    if (validDay(row.finished)) years.add(yearOf(row.finished))
+    if (validDay(row.voted)) years.add(yearOf(row.voted))
     for (const date of Object.keys(row.days || {})) years.add(yearOf(date))
   }
   return [...years].filter(Boolean).sort((a, b) => b - a)
@@ -69,7 +81,7 @@ export function buildReport(rows, year) {
   const scores = Array(10).fill(0)
   const activity = {}
   const rated = []
-  let completed = 0, ms = 0, sum = 0
+  let completed = 0, ms = 0, sum = 0, ratingFallback = 0, ratingUndated = 0
   const all = { count: rows.length, completed: 0, ms: 0, rated: 0, scores: Array(10).fill(0) }
   for (const row of rows) {
     const dates = new Set()
@@ -80,12 +92,16 @@ export function buildReport(rows, year) {
       months[Number(row.finished.slice(5, 7)) - 1]++
       dates.add(row.finished)
     }
-    if (row.score) {
+    if (Number.isFinite(row.score) && row.score >= 1 && row.score <= 10) {
       all.rated++
-      const bucket = Math.floor(row.score) - 1
+      const bucket = Math.min(9, Math.floor(row.score) - 1)
       all.scores[bucket]++
-      if (yearOf(row.finished || row.voted) === year) {
-        rated.push(row)
+      const ratingDate = validDay(row.voted) ? row.voted : validDay(row.finished) ? row.finished : ''
+      const ratingDateSource = validDay(row.voted) ? 'voted' : ratingDate ? 'finished-fallback' : 'unknown'
+      if (!ratingDate) ratingUndated++
+      if (yearOf(ratingDate) === year) {
+        rated.push({ ...row, ratingDate, ratingDateSource })
+        if (ratingDateSource === 'finished-fallback') ratingFallback++
         sum += row.score
         scores[bucket]++
       }
@@ -94,7 +110,7 @@ export function buildReport(rows, year) {
     if (finished && !row.ms) ms += row.lengthMs || 0
     for (const [date, day] of Object.entries(row.days || {})) {
       if (yearOf(date) !== year) continue
-      dates.add(date)
+      if (day.ms > 0) dates.add(date)
       ms += day.ms
     }
     for (const date of dates) activity[date] = (activity[date] || 0) + 1
@@ -109,6 +125,7 @@ export function buildReport(rows, year) {
   }
   rated.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
   return { year, all, completed, months, scores, ms, calendar, offset, active: Object.keys(activity).length,
+    ratingFallback, ratingUndated, rated: rated.length,
     mean: rated.length ? (sum / rated.length).toFixed(2) : '—', top: rated.slice(0, 10) }
 }
 

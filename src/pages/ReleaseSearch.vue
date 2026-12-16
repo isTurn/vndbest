@@ -12,7 +12,10 @@ import { Icon } from '@iconify/vue'
 import { getReleaseList } from '@/api/vndb.js'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
+import ErrorState from '@/components/ErrorState.vue'
 import { translateError } from '@/utils/errorMessage'
+import { useSearchPages } from '@/composables/useSearchPages'
+import { buildReleaseFilters } from '@/utils/releaseFilters'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -26,12 +29,21 @@ const query = ref('')
 // 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
 const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 if (routeQuery.value) query.value = routeQuery.value
-const items = ref([])
-const isLoading = ref(false)
-const errorMsg = ref('')
-const hasMore = ref(false)
-const page = ref(1)
 const resultsPerPage = 20
+const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
+  (request, page) => getReleaseList(request.filters, { ...request.params, page, results: resultsPerPage }),
+  () => ({
+    filters: buildReleaseFilters({
+      query: query.value, selectedLang: selectedLang.value, selectedPlatform: selectedPlatform.value,
+      selectedMinAge: selectedMinAge.value, selectedPatch: selectedPatch.value,
+      selectedOfficial: selectedOfficial.value, selectedFreeware: selectedFreeware.value,
+      selectedVoiced: selectedVoiced.value, selectedEngine: selectedEngine.value,
+      selectedDateFrom: selectedDateFrom.value, selectedDateTo: selectedDateTo.value
+    }),
+    params: { sort: sortBy.value, reverse: reverse.value }
+  }),
+  { formatError: error => translateError(error, t, 'list.error_fetching') }
+)
 
 // 筛选和排序状态
 const sortBy = ref('released')
@@ -180,100 +192,8 @@ function clearAllFilters() {
   fetchData()
 }
 
-async function fetchData(isLoadMore = false) {
-  if (isLoading.value) return
-
-  isLoading.value = true
-  try {
-    errorMsg.value = ''
-    if (!isLoadMore) {
-      page.value = 1
-    }
-
-    const filters = []
-    
-    if (query.value) {
-      filters.push(['search', '=', query.value])
-    }
-    
-    if (selectedLang.value !== 'all') {
-      filters.push(['lang', '=', selectedLang.value])
-    }
-    
-    if (selectedPlatform.value !== 'all') {
-      filters.push(['platform', '=', selectedPlatform.value])
-    }
-
-    // 年龄分级
-    if (selectedMinAge.value !== 'all') {
-      filters.push(['minage', '=', parseInt(selectedMinAge.value)])
-    }
-
-    // 补丁
-    if (selectedPatch.value === 'yes') {
-      filters.push(['patch', '=', 1])
-    } else if (selectedPatch.value === 'no') {
-      filters.push(['patch', '!=', 1])
-    }
-
-    // 官方
-    if (selectedOfficial.value === 'yes') {
-      filters.push(['official', '=', 1])
-    } else if (selectedOfficial.value === 'no') {
-      filters.push(['official', '!=', 1])
-    }
-
-    // 免费
-    if (selectedFreeware.value === 'yes') {
-      filters.push(['freeware', '=', 1])
-    } else if (selectedFreeware.value === 'no') {
-      filters.push(['freeware', '!=', 1])
-    }
-
-    // 配音
-    if (selectedVoiced.value !== 'all') {
-      filters.push(['voiced', '=', parseInt(selectedVoiced.value)])
-    }
-
-    // 引擎
-    if (selectedEngine.value !== 'all') {
-      filters.push(['engine', '=', selectedEngine.value])
-    }
-
-    // 发布日期范围（'today' 为特殊状态，API 调用时解析为当天日期）
-    if (selectedDateFrom.value) {
-      const dateFrom = selectedDateFrom.value === 'today' ? getTodayStr() : selectedDateFrom.value
-      filters.push(['released', '>=', dateFrom.replace(/-/g, '')])
-    }
-    if (selectedDateTo.value) {
-      const dateTo = selectedDateTo.value === 'today' ? getTodayStr() : selectedDateTo.value
-      filters.push(['released', '<=', dateTo.replace(/-/g, '')])
-    }
-
-    const params = {
-      results: resultsPerPage,
-      page: page.value,
-      sort: sortBy.value,
-      reverse: reverse.value
-    }
-    
-    const finalFilters = filters.length > 1 ? ['and', ...filters] : (filters[0] || [])
-
-    const res = await getReleaseList(finalFilters, params)
-    
-    if (isLoadMore) {
-      items.value = [...items.value, ...res.results]
-    } else {
-      items.value = res.results
-    }
-    
-    hasMore.value = res.more
-  } catch (error) {
-    console.error('Failed to search releases:', error)
-    errorMsg.value = translateError(error, t, 'list.error_fetching')
-  } finally {
-    isLoading.value = false
-  }
+function fetchData(isLoadMore = false) {
+  return fetchPage(!isLoadMore)
 }
 
 function handleSearch() {
@@ -281,8 +201,7 @@ function handleSearch() {
 }
 
 function handleLoadMore() {
-  if (hasMore.value && !isLoading.value) {
-    page.value++
+  if (hasMore.value && !isLoading.value && !errorMsg.value) {
     fetchData(true)
   }
 }
@@ -306,6 +225,7 @@ function handleClear() {
 // 筛选器统一防抖，避免连点/多选时并发请求
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
     fetchData()
@@ -319,6 +239,7 @@ watch([selectedLang, selectedPlatform, selectedMinAge, selectedPatch, selectedOf
 // 发布日期使用防抖
 let dateDebounceTimer = null
 watch([selectedDateFrom, selectedDateTo], () => {
+  invalidate()
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   dateDebounceTimer = setTimeout(() => {
     fetchData()
@@ -399,6 +320,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  invalidate()
+  if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 })
 </script>
@@ -618,8 +541,9 @@ onUnmounted(() => {
       @load-more="handleLoadMore"
       @sort-change="handleSortChange"
       @reverse-change="handleReverseChange"
-      @retry="handleSearch"
+      @retry="fetchPage()"
     />
+    <ErrorState v-if="items.length > 0 && !isLoading && errorMsg" :message="errorMsg" @retry="fetchPage()" />
   </SearchBase>
   </div>
   </ion-content>

@@ -18,6 +18,7 @@ import { useCollectionPages } from '@/composables/useCollectionPages'
 import { useUlistStatus } from '@/composables/useUlistStatus'
 import { useToast } from '@/composables/useToast'
 import messages from '@/i18n/collection'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 
 const router = useRouter()
 const { t } = useI18n({ useScope: 'global' })
@@ -48,8 +49,8 @@ const folderError = ref('')
 let account, active = false, dirty = false, labelRequest = 0, operationId = 0
 
 function session() {
-  const token = localStorage.getItem('vndb_api_token')?.trim()
-  return token ? `${localStorage.getItem('vndb_user_id') || ''}:${token}` : ''
+  const scope = captureAccountScope()
+  return `${scope.environment}:${scope.account}:${scope.generation}`
 }
 const query = () => ({
   fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang},vn.titles{lang,title,latin}',
@@ -115,9 +116,9 @@ function syncAccount() {
   account = key
   operationId++
   busy.value = false
-  loggedIn.value = !!key
+  loggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
   remoteLabels.value = []
-  switchSource(!!key)
+  switchSource(loggedIn.value)
   return true
 }
 function enter() {
@@ -141,8 +142,9 @@ function remoteChanged(e) {
   else dirty = true
 }
 function storageChanged(e) {
-  if (e.key == null || ['vndb_api_token', 'vndb_user_id'].includes(e.key)) syncAccount()
+  if (e.key == null || ['vndb_api_token', 'vndb_user_id', 'vndb_use_sandbox'].includes(e.key)) syncAccount()
 }
+const unsubscribeScope = onAccountScopeChange(syncAccount)
 onIonViewWillEnter(enter)
 onIonViewWillLeave(leave)
 onMounted(() => {
@@ -152,6 +154,7 @@ onMounted(() => {
   window.addEventListener('vndb:ulist-changed', remoteChanged)
 })
 onUnmounted(() => {
+  unsubscribeScope()
   leave()
   operationId++
   window.removeEventListener('storage', storageChanged)
@@ -221,14 +224,15 @@ async function exportSelected() {
   }
 }
 async function updateRemote(row, action) {
+  const scope = captureAccountScope()
   const removing = action.type === 'remove'
   const next = removing ? null : applyAction(row, action, labels.value)
   const patch = removing ? null : diffEntry(row, next)
   if (patch && !Object.keys(patch).length) return
   const result = removing ? await deleteVnListItem(row.id) : await patchVnListItem(row.id, patch)
   if (result?._status !== 204) throw new Error()
-  if (account !== session()) return
-  setStatusLabels(row.id, next?.labels || [], next?.vote ?? null)
+  if (!isCurrentAccountScope(scope) || account !== session()) return
+  setStatusLabels(row.id, next?.labels || [], next?.vote ?? null, scope)
   dirty = true
   window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id: row.id, source: 'list' } }))
   if (removing || (activeLabel.value != null && !next.labels.some(l => l.id === activeLabel.value))) {
