@@ -438,9 +438,9 @@ const { favorites: favList, counts: favCounts, removeFavorite: removeFav, clearF
 const favActiveType = ref('all')
 const localScopeNotice = computed(() => {
   const messages = {
-    en: 'Local favorites, folders and playtime are separate for each account and environment (live/sandbox). Older unattributed data stays on this device and is available when signed out; it is not deleted or moved into a new account.',
-    ja: 'ローカルのお気に入り・フォルダー・プレイ時間は、アカウントと環境（本番／サンドボックス）ごとに保存されます。以前のアカウント未指定データは端末に残り、ログアウト時に利用できます。削除や新しいアカウントへの移動は行いません。',
-    zh: '本地收藏、文件夹和游玩时长按账号及环境（正式／沙盒）分别保存。旧版未归属账号的数据仍保留在本机，退出登录后可查看；不会被删除，也不会自动迁入新账号。'
+    en: 'Local data is separate for each account and environment. Older device favorites and folders are copied locally once into each verified live account, with existing account entries taking priority. The originals stay unchanged; deleted imports will not return on reload. Nothing is automatically uploaded to VNDB. Playtime and private caches are not imported; sandbox and unverified sessions stay separate.',
+    ja: 'ローカルデータはアカウント・環境ごとに保存されます。以前の端末のお気に入りとフォルダーは、確認済みの本番アカウントごとに一度だけ端末内でコピーされ、既存のアカウントデータが優先されます。元データは変更されず、コピー後に削除した項目は再読み込みで復活しません。VNDBへの自動アップロードは行いません。プレイ時間と非公開キャッシュはコピーせず、サンドボックスと未確認セッションも分離されます。',
+    zh: '本地数据按账号及环境分别保存。旧版设备收藏和文件夹会一次性复制到每个已验证的正式账号本地，重复条目以账号现有数据为准；原始数据保持不变，复制后删除的收藏不会因重新加载而恢复。不会自动上传到 VNDB。游玩时长和私有缓存不会导入，沙盒及未验证会话仍保持隔离。'
   }
   return messages[String(locale.value).split('-')[0]] || messages.zh
 })
@@ -478,14 +478,12 @@ function handleNavigateFavorite(item) {
 
 function handleRemoveFavorite(id, event) {
   event?.stopPropagation?.()
-  removeFav(id)
-  showToast(t('common.favorite_removed'), 'info')
+  if (removeFav(id)) showToast(t('common.favorite_removed'), 'info')
 }
 
 function handleClearAllFavorites() {
   if (confirm(t('favorites.clear_confirm_message'))) {
-    clearFavs('all')
-    showToast(t('favorites.empty'), 'info')
+    if (clearFavs('all')) showToast(t('favorites.empty'), 'info')
   }
 }
 

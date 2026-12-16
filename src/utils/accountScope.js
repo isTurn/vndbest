@@ -1,6 +1,7 @@
 // Private local data is partitioned by API environment and verified account.
-// Unscoped legacy data has unknown ownership: it belongs ONLY to this device,
-// never to whichever account happens to log in first. Keep the originals intact.
+// Unscoped legacy data has unknown ownership. Private caches remain device-only.
+// Only favorites/folders are explicitly copied locally into verified production accounts;
+// the original unscoped strings are never modified.
 const listeners = new Set()
 let current
 let signature
@@ -33,7 +34,10 @@ export function accountStorageKey(base, scope = captureAccountScope()) {
   return `${base}:scope:${encodeURIComponent(scope.environment)}:${encodeURIComponent(scope.account)}`
 }
 
-// Backup allowlists should match ONLY these five known bases and this exact suffix.
+export const LEGACY_FAVORITES_IMPORT_KEY = 'vndb_legacy_favorites_import'
+export const isLegacyFavoritesImportKey = key => /^vndb_legacy_favorites_import:scope:production:u[0-9]+$/.test(key)
+
+// Backup allowlists should match ONLY these known bases and this exact suffix.
 export const ACCOUNT_STORAGE_BASES = Object.freeze([
   'vndb_local_favorites', 'vndb_local_folders', 'vndb_ulist_status_cache',
   'vndb_length_votes', 'vndb_length_votes_fetched_at'
@@ -56,6 +60,90 @@ export function writeAccountStorage(base, value, scope = captureAccountScope()) 
   if (!isCurrentAccountScope(scope)) throw new Error('账号或环境已变更，请重试。')
   if (scope.account === 'unverified') throw new Error('请先验证账号，原有设备数据不会自动转入账号。')
   localStorage.setItem(accountStorageKey(base, scope), value)
+}
+
+// A one-time LOCAL copy, not a cloud sync or a generic private-data fallback.
+// Commit all three keys before publishing collection state. Keep the durable marker
+// separate from the arrays so replacing/clearing favorites cannot resurrect deletions.
+export function importLegacyLocalCollection(scope = captureAccountScope()) {
+  if (scope.environment !== 'production' || !/^u\d+$/.test(scope.account)) return
+  const markerKey = accountStorageKey(LEGACY_FAVORITES_IMPORT_KEY, scope)
+  if (localStorage.getItem(markerKey) === '1') return
+  const favoritesKey = accountStorageKey('vndb_local_favorites', scope)
+  const foldersKey = accountStorageKey('vndb_local_folders', scope)
+  const legacyFavoritesRaw = localStorage.getItem('vndb_local_favorites')
+  const legacyFoldersRaw = localStorage.getItem('vndb_local_folders')
+  if (legacyFavoritesRaw === null && legacyFoldersRaw === null) return
+  const previous = new Map([favoritesKey, foldersKey, markerKey].map(key => [key, localStorage.getItem(key)]))
+  const parseRows = (raw, folder = false) => {
+    const rows = JSON.parse(raw ?? '[]')
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' ||
+      (folder ? !Number.isSafeInteger(row.id) || row.id <= 7 || typeof row.label !== 'string' : typeof row.id !== 'string'))) {
+      throw new Error('Invalid local collection; legacy data was not imported.')
+    }
+    if (folder && new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('Duplicate local folder IDs')
+    return rows
+  }
+  const existing = parseRows(previous.get(favoritesKey))
+  const legacy = parseRows(legacyFavoritesRaw)
+  const folders = parseRows(previous.get(foldersKey), true)
+  const legacyFolders = parseRows(legacyFoldersRaw, true)
+  const membershipIds = rows => rows.flatMap(row => Array.isArray(row.extra?.collection?.labelIds) ? row.extra.collection.labelIds : [])
+  // Reserve even orphan memberships, so new IDs never accidentally attach account rows.
+  const accountIds = new Set([...folders.map(row => row.id), ...membershipIds(existing)])
+  const used = new Set([...accountIds, ...legacyFolders.map(row => row.id), ...membershipIds(legacy)])
+  const remap = new Map()
+  const nextFolders = [...folders]
+  let availableId = 8
+  for (const folder of legacyFolders) {
+    let id = folder.id
+    if (accountIds.has(id)) {
+      const same = folders.find(row => row.id === id && row.label === folder.label)
+      if (same) continue
+      while (used.has(availableId)) ++availableId
+      id = availableId
+      used.add(id)
+      remap.set(folder.id, id)
+    }
+    nextFolders.push({ ...folder, id })
+  }
+  const seen = new Set()
+  const nextFavorites = []
+  for (const row of existing) {
+    if (!seen.has(row.id)) { seen.add(row.id); nextFavorites.push(row) }
+  }
+  for (const row of legacy) {
+    if (seen.has(row.id)) continue
+    seen.add(row.id)
+    const entry = row.extra?.collection
+    nextFavorites.push(Array.isArray(entry?.labelIds)
+      ? { ...row, extra: { ...row.extra, collection: { ...entry, labelIds: entry.labelIds.map(id => remap.get(id) ?? id) } } }
+      : row)
+  }
+  const next = new Map([
+    [favoritesKey, JSON.stringify(nextFavorites)],
+    [foldersKey, JSON.stringify(nextFolders)],
+    [markerKey, '1']
+  ])
+  const written = []
+  try {
+    for (const [key, value] of next) {
+      if (previous.get(key) === value) continue
+      writeAccountStorage(key === markerKey ? LEGACY_FAVORITES_IMPORT_KEY : key === foldersKey ? 'vndb_local_folders' : 'vndb_local_favorites', value, scope)
+      written.push(key)
+    }
+  } catch (error) {
+    const rollbackErrors = []
+    for (const key of written.reverse()) {
+      try {
+        const raw = previous.get(key)
+        if (raw === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, raw)
+      } catch (failure) { rollbackErrors.push(failure) }
+    }
+    if (rollbackErrors.length) throw new Error('Legacy import failed and storage blocked rollback; originals are unchanged.', { cause: error })
+    throw error
+  }
 }
 
 if (typeof window !== 'undefined') {

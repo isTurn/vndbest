@@ -1,6 +1,6 @@
 import { snapshot } from './localArchive.js'
 import { checkData, validDay } from '../composables/usePlayLog.js'
-import { isAccountStorageKey } from './accountScope.js'
+import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey } from './accountScope.js'
 
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
 export function backupBytes(data) {
@@ -26,8 +26,8 @@ export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_lo
   'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
 const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes']
-export const backupBase = key => scopedBases.find(base => isAccountStorageKey(key, base)) || key
-export const isBackupKey = key => BACKUP_KEYS.includes(backupBase(key)) || series(key)
+export const backupBase = key => isLegacyFavoritesImportKey(key) ? LEGACY_FAVORITES_IMPORT_KEY : scopedBases.find(base => isAccountStorageKey(key, base)) || key
+export const isBackupKey = key => isLegacyFavoritesImportKey(key) || BACKUP_KEYS.includes(backupBase(key)) || series(key)
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
 const forbidden = new Set(['__proto__', 'constructor', 'prototype'])
 const finite = value => typeof value === 'number' && Number.isFinite(value)
@@ -99,7 +99,9 @@ function validate(storageKey, value) {
   const invalid = () => { throw new Error(`Invalid backup entry: ${storageKey}`) }
   if (!isBackupKey(storageKey)) throw new Error('Backup contains unsupported data')
   safeTree(value)
-  if (text.has(key)) {
+  if (key === LEGACY_FAVORITES_IMPORT_KEY) {
+    if (value !== 1) invalid()
+  } else if (text.has(key)) {
     if (typeof value !== 'string' || value.length > 256) invalid()
     if (key === 'vndb_lang' && !['zh','en','ja'].includes(value)) invalid()
     if (key === 'vndb_theme' && !['light','dark','system'].includes(value)) invalid()

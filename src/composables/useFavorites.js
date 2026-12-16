@@ -4,7 +4,7 @@
  */
 
 import { ref, computed } from 'vue'
-import { captureAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange } from '../utils/accountScope.js'
+import { captureAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange, importLegacyLocalCollection } from '../utils/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')
@@ -20,6 +20,8 @@ const STORAGE_KEY = 'vndb_local_favorites'
  * @returns {Array}
  */
 function loadFromStorage() {
+  storageError.value = ''
+  try { importLegacyLocalCollection() } catch (err) { reportStorageError(err) }
   try {
     const raw = readAccountStorage(STORAGE_KEY, { legacyDevice: true })
     if (raw) {
@@ -49,7 +51,7 @@ function commit(list, scope = captureAccountScope()) {
 
 // Scope changes publish a different list; never reuse another account's singleton.
 const favorites = ref(loadFromStorage())
-onAccountScopeChange(() => { favorites.value = loadFromStorage(); storageError.value = '' })
+onAccountScopeChange(() => { favorites.value = loadFromStorage() })
 
 export function useFavorites() {
   /** 所有收藏列表 */

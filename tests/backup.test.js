@@ -129,6 +129,52 @@ test('scoped personal data uses the same deep schemas and excludes all status ca
   assert.throws(() => inspectBackup(backup({ 'vndb_local_favorites:scope:other:u1':[] })), /unsupported/)
 })
 
+test('legacy import markers survive export, recovery snapshots and merge/replace restores', async () => {
+  const marker = 'vndb_legacy_favorites_import:scope:production:u1'
+  const favorites = 'vndb_local_favorites:scope:production:u1'
+  const folders = 'vndb_local_folders:scope:production:u1'
+  const source = new Storage()
+  source.setItem('vndb_local_favorites', '[{"id":"v1","type":"vn"}]')
+  source.setItem(favorites, '[]') // an imported favorite was deleted
+  source.setItem(folders, '[{"id":20,"label":"Imported folder"}]')
+  source.setItem(marker, '1')
+  const exported = capture(source)
+  assert.equal(exported.values[marker], 1)
+  assert.equal(captureRaw(source).rawValues[marker], '1')
+  assert.equal(snapshotBackup({ id: Date.now(), data: captureRaw(source) }).values[marker], 1)
+  for (const mode of ['merge', 'replace']) {
+    const target = new Storage()
+    await restore(exported, mode, target, async () => {})
+    assert.equal(target.getItem(marker), '1')
+    assert.equal(target.getItem(favorites), '[]')
+    assert.deepEqual(capture(target).values, exported.values)
+    await restore(exported, 'merge', target, async () => {})
+    assert.equal(target.getItem(marker), '1')
+  }
+  for (const key of ['vndb_legacy_favorites_import', 'vndb_legacy_favorites_import:scope:sandbox:u1', 'vndb_legacy_favorites_import:scope:production:device', marker + ':extra']) {
+    assert.throws(() => inspectBackup(backup({ [key]: 1 })), /unsupported/)
+  }
+  for (const value of [0, true, '1', [], { version: 1 }]) assert.throws(() => inspectBackup(backup({ [marker]: value })), /Invalid/)
+})
+
+test('restored import marker prevents legacy resurrection in an active verified account', async () => {
+  const oldStorage = globalThis.localStorage
+  const storage = new Storage()
+  const marker = 'vndb_legacy_favorites_import:scope:production:u99'
+  const favorites = 'vndb_local_favorites:scope:production:u99'
+  globalThis.localStorage = storage
+  try {
+    storage.setItem('vndb_api_token', 'verified-token')
+    storage.setItem('vndb_user_id', 'u99')
+    await restore(backup({ vndb_local_favorites: [{ id: 'v1', type: 'vn' }], [favorites]: [], [marker]: 1 }), 'replace', storage, async () => {})
+    const { importLegacyLocalCollection } = await import('../src/utils/accountScope.js')
+    const before = storage.writes.length
+    importLegacyLocalCollection()
+    assert.equal(storage.writes.length, before)
+    assert.equal(storage.getItem(favorites), '[]')
+  } finally { globalThis.localStorage = oldStorage }
+})
+
 test('replace repairs damaged local JSON while preserving exact raw recovery snapshot', async () => {
   const storage = new Storage()
   storage.setItem('vndb_play_log', '{damaged')

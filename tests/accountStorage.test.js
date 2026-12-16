@@ -8,9 +8,11 @@ import * as scope from '../src/utils/accountScope.js'
 
 const storage = new Map()
 let failWrites = false
+let failKey = ''
+const writes = []
 const storageMock = {
   getItem: key => storage.get(key) ?? null,
-  setItem: (key, value) => { if (failWrites) throw Error('quota'); storage.set(key, String(value)) },
+  setItem: (key, value) => { writes.push(key); if (failWrites || key === failKey) throw Error('quota'); storage.set(key, String(value)) },
   removeItem: key => storage.delete(key)
 }
 globalThis.localStorage = storageMock
@@ -45,27 +47,28 @@ test('private storage and length safety regressions', async t => {
   lengthSource = lengthSource.replace("import { Capacitor } from '@capacitor/core'", 'const Capacitor = { isNativePlatform: () => true }').replaceAll('await runHiddenPage(', 'await globalThis.__hiddenPage(')
   const length = await dataModule(resolveImports(lengthSource, new URL('../src/utils/', import.meta.url)))
 
-  await t.test('unknown legacy remains device-local, scoped accounts/environments restore separately', () => {
+  await t.test('legacy favorites copy locally into verified live accounts; private data and environments stay separate', () => {
     assert.equal(favorites.favorites.value[0].title, 'Legacy')
     assert.equal(local.folders.value[0].label, 'Legacy folder')
     assert.equal(length.getLengthVote('v1').notes, 'unknown owner')
     account('u1')
-    assert.deepEqual(favorites.favorites.value, [])
-    assert.deepEqual(local.folders.value, [])
+    assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v1'])
+    assert.equal(local.folders.value[0].label, 'Legacy folder')
     assert.equal(length.getLengthVote('v1'), null)
+    assert.equal(storage.get(scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY)), '1')
     favorites.addFavorite({ id: 'v2', type: 'vn', title: 'Account 1' })
     local.saveFolder('Private folder')
     length.saveLengthVote('v2', { hours: 2, notes: 'Account 1 draft' })
     account('u2')
-    assert.deepEqual(favorites.favorites.value, [])
-    assert.deepEqual(local.folders.value, [])
+    assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v1'])
+    assert.deepEqual(local.folders.value.map(row => row.label), ['Legacy folder'])
     assert.equal(length.getLengthVote('v2'), null)
     account('u1', true)
     assert.deepEqual(favorites.favorites.value, [])
     assert.equal(length.getLengthVote('v2'), null)
     account('u1')
     assert.equal(favorites.favorites.value[0].title, 'Account 1')
-    assert.equal(local.folders.value[0].label, 'Private folder')
+    assert.deepEqual(local.folders.value.map(row => row.label), ['Legacy folder', 'Private folder'])
     assert.equal(length.getLengthVote('v2').notes, 'Account 1 draft')
     account()
     assert.equal(favorites.favorites.value[0].title, 'Legacy')
@@ -73,6 +76,171 @@ test('private storage and length safety regressions', async t => {
     assert(scope.isAccountStorageKey(scope.accountStorageKey('vndb_length_votes')))
     assert(!scope.isAccountStorageKey('vndb_api_token'))
     assert(!scope.isAccountStorageKey('vndb_length_votes:scope:production:u1:extra'))
+  })
+
+  await t.test('legacy merge preserves account metadata and folder names, remapping only imported memberships', () => {
+    const legacyRaw = ' [\n' + JSON.stringify({ id: 'v10', type: 'vn', title: 'Legacy duplicate', extra: { collection: { labelIds: [20], notes: 'legacy' } } }) + ',' +
+      JSON.stringify({ id: 'v11', type: 'vn', title: 'Imported', extra: { vn: { title: 'Original metadata' }, collection: { labelIds: [2, 20, 21], vote: 90, notes: 'keep', started: '2025-01-01' } } }) + ',' +
+      JSON.stringify({ id: 'c11', type: 'character', title: 'Character' }) + '\n] '
+    const foldersRaw = ' [ {"id":20,"label":"Legacy custom","color":"red"}, {"id":21,"label":"Other legacy"} ] '
+    const existing = [
+      { id: 'v10', type: 'vn', title: 'Account wins', image: 'account.jpg', createdAt: '2024-01-01', extra: { custom: 'keep', collection: { labelIds: [20], notes: 'account', vote: 80 } } },
+      { id: 'v12', type: 'vn', title: 'Account only', extra: { collection: { labelIds: [8] } } }
+    ]
+    const accountFolders = [{ id: 20, label: 'Account custom', color: 'blue' }]
+    storage.set('vndb_local_favorites', legacyRaw)
+    storage.set('vndb_local_folders', foldersRaw)
+    const target = { environment: 'production', account: 'u10' }
+    storage.set(scope.accountStorageKey('vndb_local_favorites', target), JSON.stringify(existing))
+    storage.set(scope.accountStorageKey('vndb_local_folders', target), JSON.stringify(accountFolders))
+    account('u10')
+    assert.deepEqual(favorites.favorites.value.slice(0, 2), existing)
+    assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v10', 'v12', 'v11', 'c11'])
+    assert.deepEqual(local.folders.value[0], accountFolders[0])
+    const importedFolder = local.folders.value.find(row => row.label === 'Legacy custom')
+    assert.notEqual(importedFolder.id, 20)
+    assert.notEqual(importedFolder.id, 8) // account orphan membership must not attach
+    assert.equal(importedFolder.color, 'red')
+    assert.deepEqual(favorites.favorites.value[2].extra.collection.labelIds, [2, importedFolder.id, 21])
+    assert.deepEqual(local.getLocalItem('v11').labels.map(row => row.label), ['Finished', 'Voted', 'Legacy custom', 'Other legacy'])
+    assert.equal(local.getLocalItem('v11').notes, 'keep')
+    assert.equal(local.getLocalItem('v11').started, '2025-01-01')
+    assert.equal(storage.get('vndb_local_favorites'), legacyRaw)
+    assert.equal(storage.get('vndb_local_folders'), foldersRaw)
+    // Other account scopes are not a source for this account's local import.
+    account('u11')
+    assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v10', 'v11', 'c11'])
+    assert.equal(local.folders.value.find(row => row.id === 20).label, 'Legacy custom')
+    account('u10')
+    assert.equal(favorites.favorites.value[0].title, 'Account wins')
+    storage.set('vndb_local_favorites', legacyFavorites)
+    storage.set('vndb_local_folders', JSON.stringify([{ id: 20, label: 'Legacy folder' }]))
+    account()
+  })
+
+  await t.test('deleted imports stay deleted after scope reload, cold reload and calendar replacement', async () => {
+    account('u20')
+    assert.equal(favorites.isFavorite('v1'), true)
+    assert.equal(favorites.removeFavorite('v1'), true)
+    const marker = scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY)
+    assert.equal(storage.get(marker), '1')
+    account('u21')
+    assert.equal(favorites.isFavorite('v1'), true)
+    account('u20')
+    assert.deepEqual(favorites.favorites.value, [])
+    const reloaded = (await import('../src/composables/useFavorites.js?legacy-reload')).useFavorites()
+    assert.deepEqual(reloaded.favorites.value, [])
+    favorites.replaceFavorites([{ id: 'v22', type: 'vn', title: 'Calendar update' }])
+    const writesBefore = writes.length
+    scope.importLegacyLocalCollection()
+    assert.equal(writes.length, writesBefore)
+    account('u21')
+    account('u20')
+    assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v22'])
+    assert.equal(storage.get(marker), '1')
+    assert.equal(storage.get('vndb_local_favorites'), legacyFavorites)
+    assert.equal(favorites.clearFavorites(), true)
+    account('u21')
+    account('u20')
+    assert.deepEqual(favorites.favorites.value, [])
+    account()
+  })
+
+  await t.test('sandbox and unverified token sessions cannot import legacy favorites or folders', () => {
+    account('u30', true)
+    assert.deepEqual(favorites.favorites.value, [])
+    assert.deepEqual(local.folders.value, [])
+    assert.equal(storage.has(scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY)), false)
+    account()
+    storage.set('vndb_api_token', 'pending-verification')
+    const writesBefore = writes.length
+    scope.refreshAccountScope()
+    assert.deepEqual(favorites.favorites.value, [])
+    assert.deepEqual(local.folders.value, [])
+    assert.equal(writes.length, writesBefore)
+    assert.equal(favorites.addFavorite({ id: 'v30', type: 'vn' }), false)
+    account('u30')
+    assert.equal(favorites.isFavorite('v1'), true)
+    assert.equal(length.getLengthVote('v1'), null)
+    assert.equal(scope.readAccountStorage('vndb_length_votes', { legacyDevice: true }), null)
+    assert.equal(scope.readAccountStorage('vndb_ulist_status_cache', { legacyDevice: true }), null)
+    account()
+  })
+
+  await t.test('failure at any import write rolls back exact scoped strings and never publishes imported state', () => {
+    for (const [index, base] of ['vndb_local_favorites', 'vndb_local_folders', scope.LEGACY_FAVORITES_IMPORT_KEY].entries()) {
+      const target = { environment: 'production', account: `u${40 + index}` }
+      const favoriteKey = scope.accountStorageKey('vndb_local_favorites', target)
+      const folderKey = scope.accountStorageKey('vndb_local_folders', target)
+      const markerKey = scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY, target)
+      const favoritesRaw = ' [ {"id":"v40","type":"vn","title":"Existing"} ] '
+      const foldersRaw = ' [ {"id":40,"label":"Existing folder"} ] '
+      storage.set(favoriteKey, favoritesRaw)
+      storage.set(folderKey, foldersRaw)
+      failKey = scope.accountStorageKey(base, target)
+      try {
+        account(target.account)
+        assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v40'])
+        assert.deepEqual(local.folders.value.map(row => row.id), [40])
+        assert.equal(storage.get(favoriteKey), favoritesRaw)
+        assert.equal(storage.get(folderKey), foldersRaw)
+        assert.equal(storage.has(markerKey), false)
+        assert.match(favorites.storageError.value, /quota/)
+        assert.equal(storage.get('vndb_local_favorites'), legacyFavorites)
+      } finally { failKey = '' }
+      account()
+      account(target.account)
+      assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v40', 'v1'])
+      assert.equal(storage.get(markerKey), '1')
+      account()
+    }
+    // Missing scoped rows must also be removed again, not left as partial imports.
+    const target = { environment: 'production', account: 'u43' }
+    failKey = scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY, target)
+    try {
+      account('u43')
+      assert.deepEqual(favorites.favorites.value, [])
+      assert.deepEqual(local.folders.value, [])
+      for (const base of ['vndb_local_favorites', 'vndb_local_folders', scope.LEGACY_FAVORITES_IMPORT_KEY]) assert.equal(storage.has(scope.accountStorageKey(base, target)), false)
+    } finally { failKey = ''; account() }
+  })
+
+  await t.test('matching folder IDs/names reuse account definitions and folder-only legacy data is retained', () => {
+    const target = { environment: 'production', account: 'u44' }
+    const existingFolder = { id: 20, label: 'Legacy folder', color: 'account metadata' }
+    storage.set(scope.accountStorageKey('vndb_local_folders', target), JSON.stringify([existingFolder]))
+    storage.set('vndb_local_favorites', '[{"id":"v1","type":"vn","extra":{"collection":{"labelIds":[20]}}}]')
+    account('u44')
+    assert.deepEqual(local.folders.value, [existingFolder])
+    assert.deepEqual(favorites.favorites.value[0].extra.collection.labelIds, [20])
+    assert.deepEqual(local.getLocalItem('v1').labels, [existingFolder])
+    account()
+    storage.delete('vndb_local_favorites')
+    account('u45')
+    assert.deepEqual(favorites.favorites.value, [])
+    assert.deepEqual(local.folders.value, [{ id: 20, label: 'Legacy folder' }])
+    assert.equal(storage.get(scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY)), '1')
+    storage.set('vndb_local_favorites', legacyFavorites)
+    account()
+  })
+
+  await t.test('damaged legacy arrays abort without overwriting account data or setting marker', () => {
+    for (const [index, damaged] of ['{bad', '{}'].entries()) {
+      const target = { environment: 'production', account: `u${46 + index}` }
+      const key = scope.accountStorageKey('vndb_local_favorites', target)
+      storage.set(key, ' [{"id":"v46","type":"vn","title":"Keep"}] ')
+      storage.set('vndb_local_folders', damaged)
+      const before = storage.get(key)
+      const writesBefore = writes.length
+      account(target.account)
+      assert.equal(writes.length, writesBefore)
+      assert.equal(storage.get(key), before)
+      assert.equal(storage.has(scope.accountStorageKey(scope.LEGACY_FAVORITES_IMPORT_KEY, target)), false)
+      assert.deepEqual(favorites.favorites.value.map(row => row.id), ['v46'])
+      assert.notEqual(favorites.storageError.value, '')
+      storage.set('vndb_local_folders', JSON.stringify([{ id: 20, label: 'Legacy folder' }]))
+      account()
+    }
   })
 
   await t.test('failed local writes never publish changes and expose error', () => {
