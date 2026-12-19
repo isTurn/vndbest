@@ -1,4 +1,6 @@
 import { localDay, totalTime, validDay } from '../composables/usePlayLog.js'
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { getImageAction } from '../composables/usePrivacy.js'
 
 export async function loadLibrary(fetchPage, isCurrent, progress) {
   const all = new Map()
@@ -131,8 +133,65 @@ export function buildReport(rows, year) {
 
 export function hours(ms) { return `${(ms / 3600000).toFixed(1)} h` }
 
-// Draw only public title metadata and aggregate numbers. No images, notes or network access.
-export function renderPoster(report, t) {
+// Load a cover into a same-origin/blob-backed image so canvas export stays readable on Android.
+async function posterImage(item) {
+  const image = item?.image
+  const url = typeof image === 'string' ? image : image?.thumbnail || image?.url || ''
+  if (!url) return null
+  const action = getImageAction(image, { context: 'card', type: 'vn' })
+  if (action === 'hide') return null
+  let source = url
+  let objectUrl = ''
+  try {
+    if (!url.startsWith('data:')) {
+      if (Capacitor.isNativePlatform()) {
+        const response = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 10000, readTimeout: 15000 })
+        if (response.status !== 200 || typeof response.data !== 'string' || !response.data) return null
+        const type = response.headers?.['Content-Type'] || response.headers?.['content-type'] || 'image/jpeg'
+        source = `data:${type};base64,${response.data}`
+      } else {
+        const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
+        if (!response.ok) return null
+        objectUrl = URL.createObjectURL(await response.blob())
+        source = objectUrl
+      }
+    }
+    const loaded = await new Promise(resolve => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => resolve(null)
+      img.src = source
+    })
+    return loaded ? { image: loaded, blur: action === 'blur' || action === 'blur_card' } : null
+  } catch {
+    return null
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+  }
+}
+
+function drawPosterCover(ctx, cover, x, y, width, height) {
+  ctx.fillStyle = '#0f766e22'
+  ctx.fillRect(x, y, width, height)
+  if (!cover) return
+  const image = cover.image
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+  const sourceWidth = width / scale
+  const sourceHeight = height / scale
+  const sourceX = (image.naturalWidth - sourceWidth) / 2
+  const sourceY = (image.naturalHeight - sourceHeight) / 2
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, width, height)
+  ctx.clip()
+  if (cover.blur) ctx.filter = 'blur(5px)'
+  ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height)
+  ctx.restore()
+}
+
+// Draw public title metadata, aggregate numbers and the report covers.
+export async function renderPoster(report, t) {
+  const covers = await Promise.all(report.top.map(posterImage))
   const canvas = document.createElement('canvas')
   canvas.width = 1080
   canvas.height = 540 + 150 * report.top.length
@@ -152,11 +211,16 @@ export function renderPoster(report, t) {
   text(`${t('done')}  ${report.completed}     /     ${hours(report.ms)}     /     ${t('mean')}  ${report.mean}`, 80, 322, 36, '#99f6e4')
   report.top.forEach((item, i) => {
     const y = 395 + i * 150
+    const coverX = 185
+    const coverY = y + 10
+    const coverWidth = 72
+    const coverHeight = 110
     ctx.fillStyle = '#ffffff0f'
     ctx.fillRect(60, y, 960, 130)
     text(String(i + 1).padStart(2, '0'), 86, y + 80, 44, i < 3 ? '#fcd34d' : '#94a3b8')
-    text(item.title, 185, y + 62, 38, '#ffffff', 665)
-    text(item.id, 185, y + 103, 26, '#99f6e4')
+    drawPosterCover(ctx, covers[i], coverX, coverY, coverWidth, coverHeight)
+    text(item.title, 280, y + 62, 38, '#ffffff', 575)
+    text(item.id, 280, y + 103, 26, '#99f6e4', 575)
     text(item.score.toFixed(1), 880, y + 80, 46, '#fcd34d', 120)
   })
   text('VNDBest   ·   ' + t('days', { n: report.active }), 80, canvas.height - 60, 30, '#99f6e4')
