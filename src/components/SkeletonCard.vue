@@ -40,7 +40,7 @@ defineProps({
   </div>
 
   <!-- 纵向网格卡 -->
-  <div v-else-if="layout === 'card'" class="grid grid-cols-2 gap-3">
+  <div v-else-if="layout === 'card'" class="grid grid-cols-3 md:grid-cols-4 gap-3">
     <div
       v-for="i in count"
       :key="i"
