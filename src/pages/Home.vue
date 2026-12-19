@@ -30,7 +30,7 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { t: label } = useI18n({ useScope: 'local', messages: dashboardMessages })
 const { showToast } = useToast()
-const { getCardAction } = usePrivacy()
+const { getCardAction, getImageAction } = usePrivacy()
 const { list: searches } = useSavedSearches()
 const { list: recent, isEmpty: recentEmpty, clear, toPath } = useRecentViews()
 const { reverseLookupTagName, reverseLookupTraitName, translateTagName, translateTraitName } = useTranslation()
@@ -155,7 +155,10 @@ async function load(job, state) {
 function recentCards(count) {
   return recent.value.flatMap(item => {
     if (!item.image) return [item]
-    const action = item.sexual == null ? 'blur' : getCardAction(item.type === 'release' ? 'release' : 'vn', getImageNsfwLevel(item))
+    // 最近浏览的旧记录可能没有保存 sexual；交给统一隐私判定，
+    // 这样用户把 NSFW 封面设置为显示后，旧记录也能恢复封面。
+    const type = item.type === 'release' ? 'release' : 'vn'
+    const action = getImageAction({ url: item.image, sexual: item.sexual }, { context: 'card', type })
     if (action === 'hide') return []
     return [action === 'show' ? item : { ...item, image: '', masked: true, title: action === 'blur_card' ? item.id : item.title }]
   }).slice(0, count)
