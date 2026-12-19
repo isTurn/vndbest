@@ -211,7 +211,7 @@ const filteredItems = computed(() => {
 })
 
 // ── 瀑布流列数：手机 3 列，平板（>=768px）4 列 ──
-const waterfallColumnCount = ref(3)
+const waterfallColumnCount = ref(typeof window !== 'undefined' && window.innerWidth >= 768 ? 4 : 3)
 function updateWaterfallColumns() {
   if (typeof window === 'undefined') return
   waterfallColumnCount.value = window.innerWidth >= 768 ? 4 : 3
