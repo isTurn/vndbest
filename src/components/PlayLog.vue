@@ -23,15 +23,38 @@ const open = ref(false)
 const selected = computed(() => book.value.days[date.value])
 const displayMinutes = ms => Math.round(ms / 60000 * 100) / 100
 const elapsedText = computed(() => clock(totalTime(book.value) + (active.value ? elapsed.value : 0)))
+const dayValues = day => ({ ms: day?.ms || 0, note: day?.note || '' })
+let baseline
 function loadDay() {
-  minutes.value = displayMinutes(selected.value?.ms || 0)
-  note.value = selected.value?.note || ''
+  baseline = dayValues(selected.value)
+  minutes.value = displayMinutes(baseline.ms)
+  note.value = baseline.note
 }
-watch(date, loadDay, { immediate: true })
+function refreshDay() {
+  const latest = dayValues(selected.value)
+  // Advance each clean field's baseline, but retain edits and their original value.
+  if (minutes.value === displayMinutes(baseline.ms)) {
+    minutes.value = displayMinutes(latest.ms)
+    baseline.ms = latest.ms
+  }
+  if (note.value === baseline.note) {
+    note.value = latest.note
+    baseline.note = latest.note
+  }
+}
+watch(date, loadDay, { immediate: true, flush: 'sync' })
+watch(() => [selected.value?.ms, selected.value?.note], refreshDay, { flush: 'sync' })
 watch(open, val => {
-  if (val) today.value = localDay()
-})
-watch(() => props.vn?.id, () => { open.value = false })
+  if (val) {
+    today.value = localDay()
+    refreshDay()
+  }
+}, { flush: 'sync' })
+watch(() => props.vn?.id, () => {
+  open.value = false
+  name.value = ''
+  loadDay()
+}, { flush: 'sync' })
 function onKeydown(e) {
   if (e.key === 'Escape') open.value = false
 }
@@ -71,22 +94,42 @@ function removeRoute(index) {
   if (window.confirm(t('confirm'))) edit(b => b.routes.splice(index, 1))
 }
 function saveDay() {
-  if (!validDay(date.value) || date.value > localDay() || !Number.isFinite(minutes.value) || minutes.value < 0 || minutes.value > 1440) return invalid()
-  const ms = selected.value && minutes.value === displayMinutes(selected.value.ms) ? selected.value.ms : Math.round(minutes.value * 60000)
-  if (!ms && !note.value.trim()) return invalid()
-  if (edit(b => { b.days[date.value] = { ms, note: note.value.trim() } })) {
+  if (active.value || !validDay(date.value) || date.value > localDay() || !Number.isFinite(minutes.value) || minutes.value < 0 || minutes.value > 1440) return invalid()
+  const day = date.value
+  const before = { ...baseline }
+  const timeEdited = minutes.value !== displayMinutes(before.ms)
+  const noteEdited = note.value !== before.note
+  const ms = Math.round(minutes.value * 60000)
+  const text = note.value.trim()
+  if (edit((b, data) => {
+    const latest = dayValues(b.days[day])
+    // updateBook rereads storage: merge untouched fields, reject competing edits.
+    if (data.timer?.id === props.vn.id ||
+        (timeEdited && latest.ms !== before.ms) ||
+        (noteEdited && latest.note !== before.note)) throw new Error('Changed play log')
+    const value = { ms: timeEdited ? ms : latest.ms, note: noteEdited ? text : latest.note }
+    if (!value.ms && !value.note.trim()) throw new Error('Empty play log')
+    b.days[day] = value
+  })) {
     loadDay()
     showToast(t('saved'))
   }
 }
 function removeDay() {
-  if (window.confirm(t('confirm')) && edit(b => { delete b.days[date.value] })) loadDay()
+  if (active.value) return invalid()
+  const day = date.value
+  const before = { ...baseline }
+  if (window.confirm(t('confirm')) && edit((b, data) => {
+    const latest = b.days[day]
+    if (data.timer?.id === props.vn.id || !latest || latest.ms !== before.ms || latest.note !== before.note) throw new Error('Changed play log')
+    delete b.days[day]
+  })) loadDay()
 }
 function end(discard) {
   if (discard && !window.confirm(t('discardAsk'))) return
   if (attempt(() => stop(discard))) {
     today.value = localDay()
-    minutes.value = displayMinutes(selected.value?.ms || 0)
+    refreshDay()
   }
 }
 </script>

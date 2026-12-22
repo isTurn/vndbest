@@ -133,48 +133,73 @@ export function buildReport(rows, year) {
 
 export function hours(ms) { return `${(ms / 3600000).toFixed(1)} h` }
 
+async function within(promise, ms) {
+  let timer
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Poster operation timed out')), ms)
+    })])
+  } finally { clearTimeout(timer) }
+}
+
 // Load a cover into a same-origin/blob-backed image so canvas export stays readable on Android.
-async function posterImage(item) {
+// Platform HTTP timeouts alone do not bound a stalled bridge, body read or image decode.
+async function posterImage(item, isCurrent) {
   const image = item?.image
   const url = typeof image === 'string' ? image : image?.thumbnail || image?.url || ''
-  if (!url) return null
-  const action = getImageAction(image, { context: 'card', type: 'vn' })
-  if (action === 'hide') return null
+  if (!url || !isCurrent() || getImageAction(image, { context: 'card', type: 'vn' }) === 'hide') return null
   let source = url
   let objectUrl = ''
+  let controller
   try {
     if (!url.startsWith('data:')) {
       if (Capacitor.isNativePlatform()) {
-        const response = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 10000, readTimeout: 15000 })
+        const response = await within(CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 10000, readTimeout: 15000 }), 15000)
         if (response.status !== 200 || typeof response.data !== 'string' || !response.data) return null
         const type = response.headers?.['Content-Type'] || response.headers?.['content-type'] || 'image/jpeg'
         source = `data:${type};base64,${response.data}`
       } else {
-        const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
-        if (!response.ok) return null
-        objectUrl = URL.createObjectURL(await response.blob())
+        controller = new AbortController()
+        const blob = await within((async () => {
+          const response = await fetch(url, { signal: controller.signal })
+          return response.ok ? response.blob() : null
+        })(), 15000)
+        if (!blob || !isCurrent()) return null
+        objectUrl = URL.createObjectURL(blob)
         source = objectUrl
       }
     }
-    const loaded = await new Promise(resolve => {
+    if (!isCurrent()) return null
+    return await new Promise(resolve => {
       const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => resolve(null)
-      img.src = source
+      const finish = loaded => {
+        clearTimeout(timer)
+        img.onload = img.onerror = null
+        if (!loaded) { try { img.src = '' } catch {} }
+        resolve(loaded)
+      }
+      const timer = setTimeout(() => finish(null), 5000)
+      img.onload = () => finish(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null)
+      img.onerror = () => finish(null)
+      try { img.src = source } catch { finish(null) }
     })
-    return loaded ? { image: loaded, blur: action === 'blur' || action === 'blur_card' } : null
   } catch {
     return null
   } finally {
+    controller?.abort()
     if (objectUrl) URL.revokeObjectURL(objectUrl)
   }
 }
 
-function drawPosterCover(ctx, cover, x, y, width, height) {
+function drawPosterCover(ctx, image, item, x, y, width, height) {
   ctx.fillStyle = '#0f766e22'
   ctx.fillRect(x, y, width, height)
-  if (!cover) return
-  const image = cover.image
+  // Policy may have changed while another cover was loading. Never reuse a cached action.
+  const action = getImageAction(item.image, { context: 'card', type: 'vn' })
+  if (!image || action === 'hide') return
+  const blur = action === 'blur' || action === 'blur_card'
+  // Older canvases without filter support must not silently draw a protected cover raw.
+  if (blur && typeof ctx.filter !== 'string') return
   const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
   const sourceWidth = width / scale
   const sourceHeight = height / scale
@@ -184,14 +209,19 @@ function drawPosterCover(ctx, cover, x, y, width, height) {
   ctx.beginPath()
   ctx.rect(x, y, width, height)
   ctx.clip()
-  if (cover.blur) ctx.filter = 'blur(5px)'
+  if (blur) {
+    ctx.filter = 'blur(5px)'
+    if (ctx.filter !== 'blur(5px)') { ctx.restore(); return }
+  }
   ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height)
   ctx.restore()
 }
 
 // Draw public title metadata, aggregate numbers and the report covers.
-export async function renderPoster(report, t) {
-  const covers = await Promise.all(report.top.map(posterImage))
+export async function renderPoster(report, t, isCurrent = () => true) {
+  if (!isCurrent()) return null
+  const covers = await Promise.all(report.top.map(item => posterImage(item, isCurrent)))
+  if (!isCurrent()) return null
   const canvas = document.createElement('canvas')
   canvas.width = 1080
   canvas.height = 540 + 150 * report.top.length
@@ -218,11 +248,13 @@ export async function renderPoster(report, t) {
     ctx.fillStyle = '#ffffff0f'
     ctx.fillRect(60, y, 960, 130)
     text(String(i + 1).padStart(2, '0'), 86, y + 80, 44, i < 3 ? '#fcd34d' : '#94a3b8')
-    drawPosterCover(ctx, covers[i], coverX, coverY, coverWidth, coverHeight)
+    drawPosterCover(ctx, covers[i], item, coverX, coverY, coverWidth, coverHeight)
     text(item.title, 280, y + 62, 38, '#ffffff', 575)
     text(item.id, 280, y + 103, 26, '#99f6e4', 575)
     text(item.score.toFixed(1), 880, y + 80, 46, '#fcd34d', 120)
   })
   text('VNDBest   ·   ' + t('days', { n: report.active }), 80, canvas.height - 60, 30, '#99f6e4')
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'))
+  if (!isCurrent()) return null
+  const blob = await within(new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png')), 15000)
+  return isCurrent() ? blob : null
 }

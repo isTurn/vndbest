@@ -54,6 +54,294 @@ test('merge deduplicates array entries and preserves current values and active p
   assert.deepEqual(JSON.parse(storage.getItem('vndb_play_log')), { books: { v1: book('local'), v2: book('imported') }, timer: { id: 'v1', start: 123 } })
 })
 
+const favorite = (id, labelIds, fields = {}) => ({
+  id, type:'vn', title:id, ...fields,
+  extra:{ source:'test', collection:{ labelIds, notes:`notes for ${id}`, vote:75 } }
+})
+const freezeTree = value => {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freezeTree)
+    Object.freeze(value)
+  }
+  return value
+}
+
+test('merge remaps conflicting folders only for imported-only favorites and preserves originals', async () => {
+  const storage = new Storage()
+  const localFavorite = favorite('v1', [20, 2], { title:'local title', createdAt:'local date' })
+  const localFolder = { id:20, label:'Work', color:'blue' }
+  storage.setItem('vndb_local_favorites', JSON.stringify([localFavorite]))
+  storage.setItem('vndb_local_folders', JSON.stringify([localFolder]))
+  const before = captureRaw(storage)
+  const imported = favorite('v2', [20, 1], { title:'imported title', createdAt:'imported date' })
+  const input = freezeTree(JSON.parse(backup({
+    vndb_local_favorites:[favorite('v1', [20], { title:'backup title' }), imported],
+    vndb_local_folders:[{ id:20, label:'Old', color:'red' }]
+  })))
+  const originalInput = JSON.stringify(input)
+  let saved
+  const result = await restore(input, 'merge', storage, async data => { saved = data })
+  assert.deepEqual(result, { mode:'merge', keys:2 })
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [
+    localFavorite,
+    { ...imported, extra:{ ...imported.extra, collection:{ ...imported.extra.collection, labelIds:[8, 1] } } }
+  ])
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [localFolder, {
+    id:8, label:'Old', color:'red', backupOrigin:{ id:20, label:'Old' }
+  }])
+  assert.equal(saved.format, before.format)
+  assert.equal(saved.version, before.version)
+  assert.deepEqual(saved.rawValues, before.rawValues)
+  assert.equal(JSON.stringify(input), originalInput)
+  assert.deepEqual(localFavorite.extra.collection.labelIds, [20, 2])
+})
+
+test('merge reuses identical folder ID and label while retaining local metadata', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Work","color":"local"}]')
+  await restore(backup({
+    vndb_local_folders:[{ id:20, label:'Work', color:'backup' }, { id:21, label:'Work' }],
+    vndb_local_favorites:[favorite('v1', [20, 21])]
+  }), 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [
+    { id:20, label:'Work', color:'local' }, { id:21, label:'Work' }
+  ])
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [favorite('v1', [20, 21])])
+})
+
+test('repeated identical collection merges are no-ops, including after backup round-trip', async () => {
+  const scopes = ['', ...['production', 'sandbox'].flatMap(env => ['u1', 'u2', 'device'].map(account => `:scope:${env}:${account}`))]
+  for (const scope of scopes) for (const withFavorites of [false, true]) {
+    const storage = new Storage()
+    const folders = 'vndb_local_folders' + scope, favorites = 'vndb_local_favorites' + scope
+    storage.setItem(folders, '[{"id":20,"label":"Local"}]')
+    const input = freezeTree(JSON.parse(backup({
+      [folders]:[{ id:20, label:'Imported' }],
+      ...(withFavorites ? { [favorites]:[favorite('v2', [20, 2])] } : {})
+    })))
+    await restore(input, 'merge', storage, async () => {})
+    assert.deepEqual(JSON.parse(storage.getItem(folders)), [
+      { id:20, label:'Local' }, { id:8, label:'Imported', backupOrigin:{ id:20, label:'Imported' } }
+    ])
+    const before = new Map(storage.data)
+    storage.writes.length = 0
+    let snapshots = 0
+    const save = async () => { snapshots++ }
+    assert.deepEqual(await restore(input, 'merge', storage, save), { mode:'merge', keys:0 })
+    assert.deepEqual(await restore(capture(storage), 'merge', storage, save), { mode:'merge', keys:0 })
+    assert.deepEqual(storage.data, before)
+    assert.deepEqual(storage.writes, [])
+    assert.equal(snapshots, 0)
+    if (withFavorites) assert.deepEqual(JSON.parse(storage.getItem(favorites)), [favorite('v2', [8, 2])])
+  }
+})
+
+test('newer backups reuse imported folder identity while local rows win and same labels stay distinct', async () => {
+  const storage = new Storage()
+  const local = favorite('v1', [20])
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Local"}]')
+  storage.setItem('vndb_local_favorites', JSON.stringify([local]))
+  await restore(backup({
+    vndb_local_folders:[{ id:20, label:'Imported', color:'old' }],
+    vndb_local_favorites:[favorite('v2', [20])]
+  }), 'merge', storage, async () => {})
+  const folders = JSON.parse(storage.getItem('vndb_local_folders'))
+  folders[1].color = 'local edit'
+  storage.setItem('vndb_local_folders', JSON.stringify(folders))
+  const edited = favorite('v2', [8], { title:'local edit' })
+  storage.setItem('vndb_local_favorites', JSON.stringify([local, edited]))
+  const newer = backup({
+    vndb_local_folders:[{ id:20, label:'Imported', color:'new' }, { id:21, label:'Imported' }],
+    vndb_local_favorites:[favorite('v1', [20]), favorite('v2', [20]), favorite('v3', [20, 21, 1])]
+  })
+  await restore(newer, 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [...folders, { id:21, label:'Imported' }])
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [local, edited, favorite('v3', [8, 21, 1])])
+  assert.deepEqual(await restore(newer, 'merge', storage, async () => {}), { mode:'merge', keys:0 })
+})
+
+test('a newer source folder using an allocated ID stays distinct even with the same label', async () => {
+  for (const reverse of [false, true]) {
+    const storage = new Storage()
+    storage.setItem('vndb_local_folders', '[{"id":20,"label":"Local"}]')
+    await restore(backup({ vndb_local_folders:[{ id:20, label:'Imported' }] }), 'merge', storage, async () => {})
+    const folders = [{ id:20, label:'Imported' }, { id:8, label:'Imported' }]
+    if (reverse) folders.reverse()
+    const newer = backup({ vndb_local_folders:folders, vndb_local_favorites:[favorite('v2', [20, 8])] })
+    await restore(newer, 'merge', storage, async () => {})
+    assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [
+      { id:20, label:'Local' },
+      { id:8, label:'Imported', backupOrigin:{ id:20, label:'Imported' } },
+      { id:9, label:'Imported', backupOrigin:{ id:8, label:'Imported' } }
+    ])
+    assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [favorite('v2', [8, 9])])
+    assert.deepEqual(await restore(newer, 'merge', storage, async () => {}), { mode:'merge', keys:0 })
+  }
+})
+
+test('renamed imports and changed source labels remain conflicts instead of reusing provenance alone', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Local"}]')
+  await restore(backup({ vndb_local_folders:[{ id:20, label:'Imported' }] }), 'merge', storage, async () => {})
+  const folders = JSON.parse(storage.getItem('vndb_local_folders'))
+  folders[1].label = 'Local rename'
+  storage.setItem('vndb_local_folders', JSON.stringify(folders))
+  for (const [index, label] of ['Imported', 'Source rename'].entries()) {
+    const input = backup({ vndb_local_folders:[{ id:20, label }], vndb_local_favorites:[favorite(`v${index + 2}`, [20])] })
+    await restore(input, 'merge', storage, async () => {})
+    folders.push({ id:9 + index, label, backupOrigin:{ id:20, label } })
+    assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), folders)
+    assert.deepEqual(await restore(input, 'merge', storage, async () => {}), { mode:'merge', keys:0 })
+  }
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [favorite('v2', [9]), favorite('v3', [10])])
+})
+
+test('folder remapping pairs only exact unscoped, account and environment keys', async () => {
+  const scopes = ['', ...['production', 'sandbox'].flatMap(env => ['u1', 'u2', 'device'].map(account => `:scope:${env}:${account}`))]
+  const storage = new Storage(), values = {}
+  for (const [index, scope] of scopes.entries()) {
+    const favorites = 'vndb_local_favorites' + scope, folders = 'vndb_local_folders' + scope
+    storage.setItem(favorites, JSON.stringify([favorite('v1', [20])]))
+    storage.setItem(folders, JSON.stringify([{ id:20, label:`Local ${scope}` }, { id:8 + index, label:'Reserved' }]))
+    values[favorites] = [favorite('v2', [20])]
+    values[folders] = [{ id:20, label:`Imported ${scope}` }]
+  }
+  await restore(backup(values), 'merge', storage, async () => {})
+  for (const [index, scope] of scopes.entries()) {
+    const id = index === 0 ? 9 : 8
+    assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites' + scope)), [favorite('v1', [20]), favorite('v2', [id])])
+    assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders' + scope)), [
+      { id:20, label:`Local ${scope}` }, { id:8 + index, label:'Reserved' },
+      { id, label:`Imported ${scope}`, backupOrigin:{ id:20, label:`Imported ${scope}` } }
+    ])
+  }
+})
+
+test('missing collection counterparts never fall back to another scope', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Legacy"}]')
+  storage.setItem('vndb_local_folders:scope:production:u1', '[{"id":20,"label":"Other account"}]')
+  const before = new Map(storage.data)
+  const favorites = 'vndb_local_favorites:scope:sandbox:u1'
+  const folders = 'vndb_local_folders:scope:production:device'
+  await restore(backup({ [favorites]:[favorite('v1', [20])], [folders]:[{ id:20, label:'New device folder' }] }), 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem(favorites)), [favorite('v1', [20])])
+  assert.deepEqual(JSON.parse(storage.getItem(folders)), [{ id:20, label:'New device folder' }])
+  assert.equal(storage.getItem('vndb_local_folders:scope:sandbox:u1'), null)
+  assert.equal(storage.getItem('vndb_local_favorites:scope:production:device'), null)
+  for (const [key, raw] of before) assert.equal(storage.getItem(key), raw)
+})
+
+test('allocation reserves all local and incoming folders and orphan memberships', async () => {
+  const storage = new Storage()
+  const local = favorite('v1', [8, 30])
+  storage.setItem('vndb_local_favorites', JSON.stringify([local]))
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Work"}]')
+  await restore(backup({
+    vndb_local_folders:[{ id:20, label:'Old' }, { id:30, label:'Other' }, { id:8, label:'Imported' }],
+    vndb_local_favorites:[favorite('v2', [20, 30, 8, 9, 40, 2])]
+  }), 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [
+    { id:20, label:'Work' },
+    { id:10, label:'Old', backupOrigin:{ id:20, label:'Old' } },
+    { id:11, label:'Other', backupOrigin:{ id:30, label:'Other' } },
+    { id:12, label:'Imported', backupOrigin:{ id:8, label:'Imported' } }
+  ])
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [local, favorite('v2', [10, 11, 12, 9, 40, 2])])
+})
+
+test('favorites-only imports keep orphan memberships detached from local folders', async () => {
+  const storage = new Storage()
+  const folderRaw = '[ {"id":20,"label":"Work"} ]'
+  storage.setItem('vndb_local_folders', folderRaw)
+  const incoming = favorite('v1', [20, 8, 2])
+  await restore(backup({ vndb_local_favorites:[incoming] }), 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_favorites')), [favorite('v1', [9, 8, 2])])
+  assert.equal(storage.getItem('vndb_local_folders'), folderRaw)
+  assert.deepEqual(incoming.extra.collection.labelIds, [20, 8, 2])
+})
+
+test('folders-only imports avoid attaching existing orphan memberships without rewriting favorites', async () => {
+  const storage = new Storage()
+  const raw = JSON.stringify([favorite('v1', [20, 8])], null, 2)
+  storage.setItem('vndb_local_favorites', raw)
+  await restore(backup({ vndb_local_folders:[{ id:20, label:'Imported' }] }), 'merge', storage, async () => {})
+  assert.equal(storage.getItem('vndb_local_favorites'), raw)
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_local_folders')), [{ id:9, label:'Imported', backupOrigin:{ id:20, label:'Imported' } }])
+})
+
+test('merge imports into entirely absent collections without remapping or creating omitted keys', async () => {
+  for (const values of [
+    { vndb_local_folders:[{ id:20, label:'Imported' }] },
+    { vndb_local_favorites:[favorite('v1', [20])] },
+    { vndb_local_folders:[{ id:20, label:'Imported' }], vndb_local_favorites:[favorite('v1', [20])] }
+  ]) {
+    const storage = new Storage()
+    await restore(backup(values), 'merge', storage, async () => {})
+    assert.deepEqual(capture(storage).values, values)
+    assert.equal(storage.length, Object.keys(values).length)
+  }
+})
+
+test('replace preserves original imported folder IDs and memberships despite local conflicts', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_local_folders', '[{"id":20,"label":"Work"}]')
+  storage.setItem('vndb_local_favorites', JSON.stringify([favorite('v1', [20, 8])]))
+  const values = { vndb_local_folders:[{ id:20, label:'Old' }], vndb_local_favorites:[favorite('v2', [20])] }
+  await restore(backup(values), 'replace', storage, async () => {})
+  assert.deepEqual(capture(storage).values, values)
+})
+
+test('collision remapping rolls back both existing and newly created folder keys on quota failure', async () => {
+  for (const hasFolders of [true, false]) {
+    const storage = new Storage()
+    storage.setItem('vndb_local_favorites', JSON.stringify([favorite('v1', [20])]))
+    if (hasFolders) storage.setItem('vndb_local_folders', '[{"id":20,"label":"Work"}]')
+    const before = new Map(storage.data)
+    storage.writes.length = 0
+    storage.failKey = 'vndb_local_favorites'
+    let saved
+    await assert.rejects(restore(backup({
+      vndb_local_folders:[{ id:20, label:'Old' }],
+      vndb_local_favorites:[favorite('v2', [20], { title:'x'.repeat(200) })]
+    }), 'merge', storage, async data => { saved = data }), /quota/)
+    assert.deepEqual(storage.data, before)
+    assert.equal(storage.writes[0], 'vndb_local_folders')
+    assert.deepEqual(saved.rawValues, Object.fromEntries(before))
+  }
+})
+
+test('paired merge validates local counterparts before snapshotting or writing', async () => {
+  for (const [key, raw, values] of [
+    ['vndb_local_folders', '[{"id":20,"label":{}}]', { vndb_local_favorites:[favorite('v1', [20])] }],
+    ['vndb_local_favorites', '{damaged', { vndb_local_folders:[{ id:20, label:'Old' }] }]
+  ]) {
+    const storage = new Storage()
+    storage.setItem(key, raw)
+    storage.writes.length = 0
+    let snapshots = 0
+    await assert.rejects(restore(backup(values), 'merge', storage, async () => { ++snapshots }), /Damaged local data/)
+    assert.equal(snapshots, 0)
+    assert.deepEqual(storage.writes, [])
+    assert.equal(storage.getItem(key), raw)
+  }
+})
+
+test('paired merge detects concurrent edits to omitted or previously absent folder counterparts', async () => {
+  for (const hasFolders of [true, false]) {
+    const storage = new Storage()
+    const favorites = 'vndb_local_favorites:scope:production:u1'
+    const folders = 'vndb_local_folders:scope:production:u1'
+    const before = JSON.stringify([favorite('v1', [20])])
+    storage.setItem(favorites, before)
+    if (hasFolders) storage.setItem(folders, '[{"id":20,"label":"Work"}]')
+    await assert.rejects(restore(backup({ [favorites]:[favorite('v2', [20])] }), 'merge', storage,
+      async () => storage.setItem(folders, '[{"id":20,"label":"Changed"}]')), /Local data changed/)
+    assert.equal(storage.getItem(favorites), before)
+    assert.equal(storage.getItem(folders), '[{"id":20,"label":"Changed"}]')
+  }
+})
+
 test('rejects unsupported keys and oversize payload before writing', async () => {
   const storage = new Storage()
   storage.setItem('vndb_local_favorites', '[{"id":"keep"}]')

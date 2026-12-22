@@ -23,6 +23,7 @@ import PrivacyImage from '@/components/PrivacyImage.vue'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const isCharacterSearchRoute = () => route.name === 'CharacterSearch' || route.path === '/browse/characters'
 const { getById } = useSavedSearches()
 const searchBaseRef = ref(null)
 const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
@@ -272,6 +273,14 @@ function buildSearchQuery(q = query.value) {
 }
 
 async function fetchData(q = query.value, reset = true) {
+  if (disposed || !isCharacterSearchRoute()) return
+  if (reset) {
+    // Any replacement search satisfies pending filter edits, including a
+    // refresh or changed deep link before the debounce has fired.
+    pendingFilterFetch = false
+    if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
+    filterDebounceTimer = null
+  }
   const valid = await fetchPage(reset, reset ? buildSearchQuery(q) : undefined)
   // Only a successful current page may trigger viewport autofill. Errors remain
   // retryable at the same cursor instead of creating an automatic retry loop.
@@ -361,43 +370,52 @@ function handleRefresh() {
 }
 
 let disposed = false
-onMounted(() => {
-  // 从 URL 解析身体数据筛选参数
+let applyingRouteQuery = false
+let consumedRouteQuery = null
+const routeFilterKeys = ['q', 'trait', 'height', 'weight', 'bust', 'cup', 'birthday', 'savedId']
+
+function consumeRouteQuery() {
+  if (!isCharacterSearchRoute()) return
+  // Ionic keeps this instance alive on detail pages. Only a new search URL may
+  // initialize editable state; returning to the same URL must preserve edits.
+  const signature = JSON.stringify(routeFilterKeys.map(key => route.query[key] ?? null))
+  if (signature === consumedRouteQuery) {
+    // Leaving during the debounce must not lose an invalidated search. Resume
+    // with retained edits, without reapplying the already-consumed URL.
+    if (pendingFilterFetch) fetchData()
+    return
+  }
+  consumedRouteQuery = signature
+  applyingRouteQuery = true
+  if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
+
+  query.value = routeQuery.value
   const hRange = parseRangeParam('height', 100, 200)
-  if (hRange) { heightRange.value = hRange; showBodyFilters.value = true }
-
+  heightRange.value = hRange || [...defaultHeight]
   const wRange = parseRangeParam('weight', 30, 120)
-  if (wRange) { weightRange.value = wRange; showBodyFilters.value = true }
-
+  weightRange.value = wRange || [...defaultWeight]
   const bRange = parseRangeParam('bust', 40, 120)
-  if (bRange) { bustRange.value = bRange; showBodyFilters.value = true }
-
+  bustRange.value = bRange || [...defaultBust]
   const cupParam = route.query.cup
-  if (typeof cupParam === 'string' && cupParam) {
-    selectedCup.value = cupParam.toUpperCase()
-    showBodyFilters.value = true
-  }
+  selectedCup.value = typeof cupParam === 'string' && cupParam ? cupParam.toUpperCase() : 'all'
+  if (hRange || wRange || bRange || selectedCup.value !== 'all') showBodyFilters.value = true
 
-  // 从 URL 解析生日筛选
   const bdFilter = getBirthdayFilter()
-  if (bdFilter) {
-    birthdayMonth.value = bdFilter[0]
-    birthdayDay.value = bdFilter[1]
-    showBirthdayFilters.value = true
-  }
+  birthdayMonth.value = bdFilter?.[0] || 0
+  birthdayDay.value = bdFilter?.[1] || 0
+  if (bdFilter) showBirthdayFilters.value = true
 
   const savedId = route.query.savedId
+  const routeTrait = getSelectedTrait()
+  selectedTraits.value = routeTrait && !savedId ? [{ id: routeTrait, name: routeTrait }] : []
+  // Saved filters take precedence over URL defaults, including on re-entry.
   if (savedId) {
     const saved = getById(savedId)
-    if (saved && saved.filters) {
-      applyFilters(saved.filters)
-    }
+    if (saved?.filters) applyFilters(saved.filters)
   }
-  // Read the URL once into editable state. Enrich only that exact selection;
-  // clearing/replacing it while the name request is pending must stay cleared.
-  const routeTrait = getSelectedTrait()
+  // Enrich only that exact selection; clearing/replacing it while the name
+  // request is pending must stay cleared.
   if (routeTrait && !savedId) {
-    selectedTraits.value = [{ id: routeTrait, name: routeTrait }]
     const initialTraits = selectedTraits.value
     getTraitList(['id', '=', routeTrait], { results: 1 }).then(res => {
       if (!disposed && selectedTraits.value === initialTraits && res?.results?.length) {
@@ -407,7 +425,14 @@ onMounted(() => {
       if (!disposed && selectedTraits.value === initialTraits) console.error('Failed to load trait name:', err)
     })
   }
+  // Queue this after mutations so their watchers flush while consumption is
+  // still guarded. URL/saved initialization is one search, not one per field.
+  nextTick(() => { applyingRouteQuery = false })
   fetchData(query.value, true)
+}
+
+onMounted(() => {
+  consumeRouteQuery()
   setupObserver()
 })
 
@@ -420,10 +445,15 @@ onUnmounted(() => {
 
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发请求）
 let filterDebounceTimer = null
+let pendingFilterFetch = false
 const debouncedFetch = () => {
+  if (applyingRouteQuery || !isCharacterSearchRoute()) return
   invalidate()
+  pendingFilterFetch = true
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
+    filterDebounceTimer = null
+    // fetchData leaves the pending flag intact while this page is off-route.
     fetchData()
   }, 300)
 }
@@ -433,66 +463,27 @@ watch([selectedSex, selectedBloodType, selectedRole], () => {
 })
 
 watch(selectedTraits, () => {
-  fetchData()
+  if (!applyingRouteQuery) fetchData()
 }, { deep: true })
 
 // 身体数据筛选变化时自动重新搜索
 watch([heightRange, weightRange, bustRange], () => {
-  fetchData()
+  if (!applyingRouteQuery) fetchData()
 }, { deep: true })
 
 watch(selectedCup, () => {
-  fetchData()
+  if (!applyingRouteQuery) fetchData()
 })
 
 watch([birthdayMonth, birthdayDay], () => {
-  fetchData()
+  if (!applyingRouteQuery) fetchData()
 })
 
-// 监听身体数据相关的 URL 参数变化（如从生日/身高链接跳转进来）
+// Ignore unrelated routes entirely, but reconsider a changed deep link when
+// this retained page becomes the current route again.
 watch(
-  () => route.query,
-  (newQuery) => {
-    // 身高
-    const hRange = parseRangeParam('height', 100, 200)
-    if (hRange) { heightRange.value = hRange; showBodyFilters.value = true }
-    else { resetHeight() }
-
-    // 体重
-    const wRange = parseRangeParam('weight', 30, 120)
-    if (wRange) { weightRange.value = wRange; showBodyFilters.value = true }
-    else { resetWeight() }
-
-    // 胸围
-    const bRange = parseRangeParam('bust', 40, 120)
-    if (bRange) { bustRange.value = bRange; showBodyFilters.value = true }
-    else { resetBust() }
-
-    // 杯型
-    const cupParam = newQuery.cup
-    if (typeof cupParam === 'string' && cupParam) {
-      selectedCup.value = cupParam.toUpperCase()
-      showBodyFilters.value = true
-    } else {
-      selectedCup.value = 'all'
-    }
-
-    // 生日
-    const bdFilter = getBirthdayFilter()
-    if (bdFilter) {
-      birthdayMonth.value = bdFilter[0]
-      birthdayDay.value = bdFilter[1]
-      showBirthdayFilters.value = true
-    } else {
-      birthdayMonth.value = 0
-      birthdayDay.value = 0
-    }
-
-    // 如果没有任何身体数据参数，检查是否需要关闭面板
-    if (!hRange && !wRange && !bRange && !cupParam && !bdFilter) {
-      // 不关闭面板，因为可能有其他筛选
-    }
-  }
+  () => isCharacterSearchRoute() ? route.query : null,
+  () => consumeRouteQuery()
 )
 
 // 监听 sentinel，确保 DOM 稳定

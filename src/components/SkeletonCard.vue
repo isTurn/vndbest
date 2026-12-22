@@ -76,6 +76,8 @@ defineProps({
 <style scoped>
 /* 骨架占位块的统一外观 + 流光动画 */
 .sk {
+  --sk-base: rgb(229 229 229);
+  --sk-shine: rgb(245 245 245);
   background-image: linear-gradient(
     90deg,
     var(--sk-base) 0%,
@@ -86,12 +88,7 @@ defineProps({
   animation: sk-shimmer 1.4s ease-in-out infinite;
 }
 
-:root {
-  --sk-base: rgb(229 229 229);
-  --sk-shine: rgb(245 245 245);
-}
-
-:global(.dark) .sk {
+.dark .sk {
   --sk-base: rgb(38 38 38);
   --sk-shine: rgb(64 64 64);
 }

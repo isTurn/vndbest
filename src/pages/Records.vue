@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
@@ -10,6 +10,7 @@ import { usePlayLog } from '@/composables/usePlayLog'
 import { getLengthVote, lengthVoteRevision } from '@/utils/lengthVote'
 import { loadLibrary, collectTitles, reportYears, buildReport, hours, renderPoster, chartHeight } from '@/utils/playReport'
 import PrivacyImage from '@/components/PrivacyImage.vue'
+import { usePrivacy } from '@/composables/usePrivacy'
 import { useWords } from '@/composables/useWords'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { messages } from '@/i18n/playLog'
@@ -78,21 +79,40 @@ function topCover(item) {
   const image = item?.image
   return image?.thumbnail || image?.url || ''
 }
+const exporting = ref(false)
+let exportGeneration = 0
+const invalidateExport = () => { ++exportGeneration }
+const { privacySettings } = usePrivacy()
+// Synchronous invalidation also catches a policy change immediately changed back.
+const stopPrivacyWatch = watch(privacySettings, invalidateExport, { deep: true, flush: 'sync' })
 async function exportPoster() {
+  if (exporting.value || !active || !report.value.top.length) return
+  exporting.value = true
+  error.value = ''
+  const run = ++exportGeneration
+  let current = () => active && run === exportGeneration
   try {
-    const blob = await renderPoster(report.value, t)
-    await saveFile(`vndbest-${year.value}-top10.png`, blob, 'image/png')
-  } catch { error.value = t('exportFailed') }
+    const scope = captureAccountScope()
+    current = () => active && isCurrentAccountScope(scope) && run === exportGeneration
+    if (!current()) return
+    const snapshot = JSON.parse(JSON.stringify(report.value))
+    const blob = await renderPoster(snapshot, t, current)
+    // saveFile cannot be recalled after handing off to the platform.
+    if (!current()) return
+    await saveFile(`vndbest-${snapshot.year}-top10.png`, blob, 'image/png')
+  } catch { if (current()) error.value = t('exportFailed') }
+  finally { exporting.value = false }
 }
 const unsubscribeScope = onAccountScopeChange(() => {
+  invalidateExport()
   ++generation
   rows.value = []
   isLoggedIn.value = /^u\d+$/.test(captureAccountScope().account)
   if (active) load()
 })
 onIonViewWillEnter(() => { active = true; load() })
-onIonViewWillLeave(() => { active = false; ++generation; loading.value = false })
-onBeforeUnmount(() => { active = false; ++generation; unsubscribeScope() })
+onIonViewWillLeave(() => { active = false; ++generation; invalidateExport(); loading.value = false })
+onBeforeUnmount(() => { active = false; ++generation; invalidateExport(); stopPrivacyWatch(); unsubscribeScope() })
 </script>
 
 <template>
@@ -114,7 +134,7 @@ onBeforeUnmount(() => { active = false; ++generation; unsubscribeScope() })
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
-        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="!report.top.length" @click="exportPoster"><Icon icon="lucide:download" /> {{ t('export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
+        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p class="muted note">{{ t('noRecords') }}</p>
       </div>
     </ion-content>

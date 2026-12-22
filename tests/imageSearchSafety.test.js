@@ -139,6 +139,45 @@ test('shared-image JS rejects declared and streamed payloads above 20MiB before 
   }
 })
 
+test('overlapping native shares drain after the current read, including a failed read', async () => {
+  const source = readFileSync(new URL('../src/utils/sharedImage.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '')
+  for (const failed of [false, true]) {
+    const first = deferred(), delivered = [], paths = []
+    let listener, nativePending = { path: 'first', name: 'first.jpg', mimeType: 'image/jpeg' }
+    const env = {
+      ref, MAX_IMAGE_BYTES, validateImageFile: file => assert.ok(file.size <= MAX_IMAGE_BYTES),
+      registerPlugin: () => ({
+        getPending: async () => { const item = nativePending; nativePending = null; return item },
+        addListener: (_, fn) => { listener = fn }
+      }),
+      Capacitor: { isNativePlatform: () => true, convertFileSrc: path => path },
+      fetch: async path => { paths.push(path); return path === 'first' ? first.promise : { ok: true, headers: { get: () => null }, blob: async () => blob } },
+      File: class { constructor(parts, name) { this.name = name; this.size = parts[0].size } }, Blob,
+      console: { warn() {} }
+    }
+    // Stub only the optional foreground hook. Native event + cold-start handling stay real.
+    const script = source.replace("import('@capacitor/app')", 'Promise.resolve({ App: { addListener() {} } })')
+    const state = new Function(...Object.keys(env), `${script}\nreturn {installSharedImageWatcher,pendingSharedImage}`)(...Object.values(env))
+    const unwatch = watch(state.pendingSharedImage, file => { if (file) delivered.push(file.name) }, { flush: 'sync' })
+    let navigations = 0
+    const route = { value: { path: '/' } }
+    state.installSharedImageWatcher({ isReady: async () => {}, currentRoute: route, push: async path => { navigations++; route.value.path = path } })
+    await tick()
+    assert.deepEqual(paths, ['first'])
+    nativePending = { path: 'second', name: 'second.jpg', mimeType: 'image/jpeg' }
+    listener(); listener()
+    if (failed) first.reject(Error('read failed'))
+    else first.resolve({ ok: true, headers: { get: () => null }, blob: async () => blob })
+    await tick(); await tick()
+    assert.deepEqual(paths, ['first', 'second'])
+    assert.deepEqual(delivered, failed ? ['second.jpg'] : ['first.jpg', 'second.jpg'])
+    assert.equal(state.pendingSharedImage.value.name, 'second.jpg')
+    assert.equal(navigations, 1)
+    assert.equal(nativePending, null)
+    unwatch()
+  }
+})
+
 test('retained inactive Ionic page does not consume a shared image until re-entry', async () => {
   const p = page()
   p.hooks.leave()

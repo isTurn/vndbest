@@ -99,21 +99,30 @@ export async function consumeSharedImage() {
  * 取图并交给页面。router 用来在收到分享时切到「以图搜作品」页。
  * 已经在那个页面时不重复 push（页面自己会 watch 到新图片）。
  */
+let pulling = false
+let pullAgain = false
 async function pullSharedImage(router) {
-  const file = await consumeSharedImage()
-  if (!file) return
-
-  pendingSharedImage.value = file
-  if (!router) return
-
-  // 冷启动时可能还在初始化，等路由就绪再跳
+  if (pulling) { pullAgain = true; return }
+  pulling = true
   try {
-    await router.isReady()
-  } catch {
-    /* 路由异常时至少图片已经交出去了，页面自己 watch 得到 */
-  }
-  if (router.currentRoute.value.path !== '/browse/image') {
-    router.push('/browse/image')
+    do {
+      pullAgain = false
+      const file = await consumeSharedImage()
+      if (!file) continue
+      pendingSharedImage.value = file
+      if (!router) continue
+
+      // 冷启动时可能还在初始化，等路由就绪再跳。
+      // 读取或跳转期间收到的新分享，在当前任务完成后再取，不能丢掉触发信号。
+      try {
+        await router.isReady()
+        if (router.currentRoute.value.path !== '/browse/image') await router.push('/browse/image')
+      } catch {
+        /* 路由异常时仍保留图片，并继续接收后续分享。 */
+      }
+    } while (pullAgain)
+  } finally {
+    pulling = false
   }
 }
 

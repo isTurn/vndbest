@@ -217,6 +217,83 @@ function combine(local, incoming) {
   }
   return [...records.values()]
 }
+// Folder IDs only identify a folder within one collection and one exact storage scope.
+function mergeCollections(values, baseline) {
+  const favoritesBase = 'vndb_local_favorites', foldersBase = 'vndb_local_folders'
+  const scopes = new Set(Object.keys(values).flatMap(key => {
+    const base = backupBase(key)
+    return base === favoritesBase || base === foldersBase ? [key.slice(base.length)] : []
+  }))
+  const merged = new Map()
+  const read = key => {
+    const raw = baseline.get(key)
+    if (raw == null) return []
+    try {
+      const rows = JSON.parse(raw)
+      validate(key, rows)
+      return rows
+    } catch { throw new Error(`Damaged local data: ${key}. Use replace to recover.`) }
+  }
+  const memberships = rows => rows.flatMap(row => row.extra?.collection?.labelIds || [])
+  // Persist identity across collision remaps, never infer it from a label alone.
+  // Renaming an imported folder makes it a conflict again, just like an original ID.
+  const sourceId = folder => {
+    const origin = folder.backupOrigin
+    return Number.isSafeInteger(origin?.id) && origin.id > 7 && origin.label === folder.label ? origin.id : folder.id
+  }
+  const folderIdentity = folder => JSON.stringify([sourceId(folder), folder.label])
+  for (const scope of scopes) {
+    const favoritesKey = favoritesBase + scope, foldersKey = foldersBase + scope
+    const local = read(favoritesKey), folders = read(foldersKey)
+    const incoming = values[favoritesKey] || [], incomingFolders = values[foldersKey] || []
+    const localFolders = new Map(combine([], folders).map(row => [row.id, row]))
+    const localIdentities = new Map()
+    for (const folder of localFolders.values()) {
+      const identity = folderIdentity(folder)
+      if (!localIdentities.has(identity)) localIdentities.set(identity, folder)
+    }
+    const importedFolders = new Map(combine([], incomingFolders).map(row => [row.id, row]))
+    const localIds = new Set([...localFolders.keys(), ...memberships(local)])
+    // Reserve both sides' orphan memberships as well as every original folder ID.
+    const used = new Set([...localIds, ...importedFolders.keys(), ...memberships(incoming)])
+    const remap = new Map(), nextFolders = combine([], folders)
+    let availableId = 8
+    const reassign = id => {
+      while (used.has(availableId)) ++availableId
+      used.add(availableId)
+      remap.set(id, availableId)
+      return availableId
+    }
+    for (const folder of importedFolders.values()) {
+      const same = localIdentities.get(folderIdentity(folder))
+      if (same) {
+        if (same.id !== folder.id) remap.set(folder.id, same.id)
+        continue
+      }
+      const id = localIds.has(folder.id) ? reassign(folder.id) : folder.id
+      nextFolders.push(id === folder.id ? { ...folder, id } : {
+        ...folder, id, backupOrigin: { id: sourceId(folder), label: folder.label }
+      })
+    }
+    // Favorites-only imports have no folder identity to match. Keep their orphans
+    // orphaned instead of silently attaching them to an existing local folder.
+    for (const id of memberships(incoming)) {
+      if (!importedFolders.has(id) && localFolders.has(id) && !remap.has(id)) reassign(id)
+    }
+    if (Object.hasOwn(values, favoritesKey)) {
+      const existing = new Set(local.map(row => row.id))
+      const imported = incoming.filter(row => !existing.has(row.id)).map(row => {
+        const entry = row.extra?.collection
+        return Array.isArray(entry?.labelIds)
+          ? { ...row, extra:{ ...row.extra, collection:{ ...entry, labelIds:entry.labelIds.map(id => remap.get(id) ?? id) } } }
+          : row
+      })
+      merged.set(favoritesKey, combine(local, imported))
+    }
+    if (Object.hasOwn(values, foldersKey)) merged.set(foldersKey, nextFolders)
+  }
+  return merged
+}
 function merge(storageKey, current, incoming) {
   const key = backupBase(storageKey)
   if (key === 'vndb_play_log') return { books:{ ...incoming.books, ...current.books }, timer:current.timer || null }
@@ -244,10 +321,11 @@ export async function restore(raw, mode = 'merge', storage = globalThis.localSto
   let log
   try { log = JSON.parse(storage.getItem('vndb_play_log') || 'null') } catch { /* Damaged JSON can be replaced. */ }
   if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
+  const collections = mode === 'merge' ? mergeCollections(values, baseline) : new Map()
   for (const [key, before] of baseline) {
-    let value = values[key]
+    let value = collections.has(key) ? collections.get(key) : values[key]
     if (value === undefined && mode === 'merge') continue
-    if (mode === 'merge' && before != null) {
+    if (mode === 'merge' && before != null && !collections.has(key)) {
       try {
         const current = text.has(key) ? before : JSON.parse(before)
         validate(key, current)

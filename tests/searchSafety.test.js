@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import * as Vue from 'vue'
 import { ref, computed, watch, nextTick, effectScope, reactive } from 'vue'
-import { parse, compileScript } from 'vue/compiler-sfc'
+import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useSearchPages } from '../src/composables/useSearchPages.js'
 import { buildReleaseFilters } from '../src/utils/releaseFilters.js'
 import { buildSavedSearchQuery } from '../src/utils/homeSearch.js'
@@ -21,19 +22,20 @@ const files = ['Vn', 'Release', 'Character', 'Producer', 'Staff', 'Tag', 'Trait'
 
 // Exercise the actual script-setup bodies with real Vue refs/watchers, stubbing
 // only external services, lifecycle/DOM and timers. No network or browser needed.
-function component(file, routeQuery = {}) {
+function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
   const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
   const { descriptor } = parse(source, { filename: file })
   const calls = [], mounted = [], unmounted = [], leaves = [], pushed = [], timers = new Map()
   const scope = effectScope()
-  let timerId = 0
+  const timerDue = new Map()
+  let timerId = 0, now = 0
   const request = (...args) => {
     const pending = deferred()
     calls.push({ args, ...pending })
     return pending.promise
   }
   const props = reactive({ show: false, selectedTags: [], selectedTraits: [] })
-  const route = reactive({ query: routeQuery })
+  const route = reactive({ name: file.split('/').at(-1).replace('.vue', ''), path: file === 'pages/CharacterSearch.vue' ? '/browse/characters' : '/', query: routeQuery })
   const translation = {
     translateTagName: text => text, translateTraitName: text => text,
     reverseLookupTagName: text => text === '中文' ? 'translated tag' : text,
@@ -46,10 +48,11 @@ function component(file, routeQuery = {}) {
     onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useI18n: () => ({ t: key => key, locale: ref('en') }),
     useRoute: () => route, useRouter: () => ({ push: (...args) => pushed.push(args) }),
-    useSavedSearches: () => ({ getById() {} }), useTranslation: () => translation,
+    useSavedSearches: () => ({ getById: id => savedSearches[id] }), useTranslation: () => translation,
     useSearchLabels: () => ({}), translateError: error => error.message,
     localStorage: { getItem: () => null, removeItem() {} }, SEX_ICONS: {},
-    setTimeout: fn => { timers.set(++timerId, fn); return timerId }, clearTimeout: id => timers.delete(id),
+    setTimeout: (fn, delay = 0) => { timerDue.set(++timerId, now + delay); timers.set(timerId, fn); return timerId },
+    clearTimeout: id => { timers.delete(id); timerDue.delete(id) },
     IntersectionObserver: class { observe() {} disconnect() {} },
     window: { innerHeight: 800 }, console: { error() {} },
     getVnList: request, getReleaseList: request, getCharacterList: request,
@@ -57,19 +60,70 @@ function component(file, routeQuery = {}) {
     searchTags: request, searchTraits: request
   }
   const script = descriptor.scriptSetup.content.replace(/^import .* from .*\r?\n/gm, '')
-  const names = ['query', 'searchQuery', 'items', 'results', 'isLoading', 'errorMsg', 'hasMore', 'fetchPage', 'invalidate', 'fetchData', 'fetchTags', 'fetchTraits', 'loadMore', 'handleLoadMore', 'selectedTraits', 'selectedLang', 'selectedDateFrom', 'selectedDateTo', 'clearAllFilters', 'i18nResults', 'popularTags', 'popularTraits', 'loadingI18nKey', 'goToI18nResult']
+  const names = ['query', 'searchQuery', 'items', 'results', 'isLoading', 'errorMsg', 'hasMore', 'fetchPage', 'invalidate', 'fetchData', 'fetchTags', 'fetchTraits', 'loadMore', 'handleLoadMore', 'selectedTraits', 'selectedLang', 'selectedDateFrom', 'selectedDateTo', 'clearAllFilters', 'i18nResults', 'popularTags', 'popularTraits', 'loadingI18nKey', 'goToI18nResult', 'heightRange', 'weightRange', 'bustRange', 'selectedCup', 'birthdayMonth', 'birthdayDay', 'selectedSex', 'selectedBloodType', 'selectedRole']
   const returns = names.map(name => `${name}: typeof ${name} === 'undefined' ? undefined : ${name}`).join(',')
-  const state = scope.run(() => new Function(...Object.keys(bindings), `${script}\nreturn { ${returns} }`)(...Object.values(bindings)))
+  let state, app
+  if (runtime) {
+    // Mount the compiled script AND template with real Vue lifecycle/watchers.
+    // Only child components, platform services and timers remain stubbed.
+    const passthrough = { setup: (_, { slots }) => () => Vue.h('div', [slots.filters?.(), slots.default?.()]) }
+    Object.assign(bindings, {
+      onMounted: Vue.onMounted, onUnmounted: Vue.onUnmounted,
+      IonPage: passthrough, IonContent: passthrough, SearchBase: passthrough,
+      ...Object.fromEntries(['Icon', 'AppHeader', 'BaseSelect', 'DualRangeSlider', 'TraitChip', 'TraitFilterModal', 'ErrorState', 'PrivacyImage']
+        .map(name => [name, { render: () => null }]))
+    })
+    const compiled = compileScript(descriptor, { id: 'search-runtime' })
+    const template = compileTemplate({
+      source: descriptor.template.content, filename: file, id: 'search-runtime',
+      compilerOptions: { mode: 'function', bindingMetadata: compiled.bindings }
+    })
+    assert.deepEqual(template.errors, [])
+    const code = compiled.content.replace(/^import .* from .*\r?\n/gm, '').replace('export default', 'return')
+    const view = new Function(...Object.keys(bindings), code)(...Object.values(bindings))
+    const setup = view.setup
+    view.setup = (props, context) => { state = setup(props, context); return state }
+    view.render = new Function('Vue', template.code)(Vue)
+    const element = type => ({ type, children: [], parent: null, getBoundingClientRect: () => ({ top: 2000 }) })
+    const renderer = Vue.createRenderer({
+      createElement: element, createText: text => ({ text }), createComment: text => ({ text }),
+      setText: (node, text) => { node.text = text },
+      setElementText: (node, text) => { node.text = text; node.children = [] },
+      patchProp: (node, key, old, value) => { (node.props ||= {})[key] = value },
+      insert(node, parent, anchor) {
+        if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1)
+        const index = anchor ? parent.children.indexOf(anchor) : -1
+        parent.children.splice(index < 0 ? parent.children.length : index, 0, node)
+        node.parent = parent
+      },
+      remove(node) { node.parent?.children.splice(node.parent.children.indexOf(node), 1) },
+      parentNode: node => node.parent,
+      nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
+    })
+    app = renderer.createApp(view)
+    app.mount(element('root'))
+  } else {
+    state = scope.run(() => new Function(...Object.keys(bindings), `${script}\nreturn { ${returns} }`)(...Object.values(bindings)))
+  }
   const isList = /\/(Vn|Release)Search/.test(file)
   const text = name => { (state.query || state.searchQuery).value = name }
   const reset = () => isList ? state.fetchData() : (state.fetchData || state.fetchTags || state.fetchTraits)((state.query || state.searchQuery).value, true)
   const append = () => isList ? state.fetchData(true) : (state.fetchData || state.fetchTags || state.fetchTraits)(undefined, false)
   return {
     state, calls, props, route, timers, pushed, text, reset, append,
+    advance(ms) {
+      now += ms
+      for (const [id, fn] of [...timers]) {
+        if (timerDue.get(id) > now) continue
+        timers.delete(id)
+        timerDue.delete(id)
+        fn()
+      }
+    },
     rows: () => (state.items || state.results).value,
     mount: () => mounted.forEach(fn => fn()),
     leave: () => leaves.forEach(fn => fn()),
-    stop: () => { unmounted.forEach(fn => fn()); scope.stop() }
+    stop: () => { app?.unmount(); unmounted.forEach(fn => fn()); scope.stop() }
   }
 }
 
@@ -221,6 +275,262 @@ test('character URL trait initializes editable state only; clearing while enrich
     c.route.query.trait = 'i2'
     await flush()
     assert.deepEqual(c.state.selectedTraits.value, [])
+  } finally { c.stop() }
+})
+
+const characterFilters = state => ({
+  query: state.query.value,
+  heightRange: [...state.heightRange.value], weightRange: [...state.weightRange.value],
+  bustRange: [...state.bustRange.value], selectedCup: state.selectedCup.value,
+  birthdayMonth: state.birthdayMonth.value, birthdayDay: state.birthdayDay.value
+})
+const characterRoute = (c, query) => Object.assign(c.route, { name: 'CharacterSearch', path: '/browse/characters', query })
+const characterDetail = (c, query = {}) => Object.assign(c.route, { name: 'CharacterDetail', path: '/character/c1', query })
+
+for (const [field, value, filter] of [
+  ['selectedSex', 'f', 'sex'], ['selectedBloodType', 'a', 'blood_type'], ['selectedRole', 'main', 'role']
+]) {
+  for (const awayMs of [50, 500]) {
+    test(`CharacterSearch SFC resumes pending ${filter} refresh on Back (${awayMs < 300 ? 'before' : 'after'} debounce expires)`, async () => {
+      const entry = { q: 'entry', height: '150-180' }
+      const c = component('pages/CharacterSearch.vue', entry, {}, true)
+      try {
+        await flush()
+        assert.equal(c.calls.length, 1)
+        c.calls[0].resolve(response('old', true))
+        await flush()
+        c.state.query.value = 'edited'
+        c.state[field].value = value
+        await flush()
+        assert.equal(c.state.hasMore.value, false, 'filter edit invalidates the old cursor immediately')
+        assert.equal(c.timers.size, 1)
+        c.advance(100)
+        characterDetail(c)
+        await flush()
+        c.advance(awayMs)
+        await flush()
+        assert.equal(c.calls.length, 1, 'the pending refresh must not fetch on the detail route')
+        assert.deepEqual(c.rows().map(row => row.id), ['old'], 'old rows remain available while away')
+
+        characterRoute(c, { ...entry })
+        await flush()
+        assert.equal(c.calls.length, 2, 'Back must resume the invalidated search despite the consumed URL')
+        assert.equal(c.state[field].value, value)
+        assert.equal(c.state.query.value, 'edited', 'Back must not reapply the original URL query')
+        assert.deepEqual(c.state.heightRange.value, [150, 180])
+        const refresh = c.calls.at(-1)
+        assert.equal(refresh.args[1].page, 1)
+        assert.deepEqual(refresh.args[0], ['and', ['search', '=', 'edited'], [filter, '=', value], ['height', '>=', 150], ['height', '<=', 180]])
+        c.advance(1000)
+        await flush()
+        assert.equal(c.calls.length, 2, 'a resumed refresh must cancel any surviving debounce')
+        refresh.resolve(response('filtered', true))
+        await flush()
+        assert.deepEqual(c.rows().map(row => row.id), ['filtered'])
+        assert.equal(c.state.hasMore.value, true, 'successful refresh restores pagination')
+
+        const append = c.append()
+        assert.equal(c.calls.at(-1).args[1].page, 2)
+        assert.deepEqual(c.calls.at(-1).args[0], refresh.args[0])
+        c.calls.at(-1).resolve(response('next', false))
+        await append
+        assert.deepEqual(c.rows().map(row => row.id), ['filtered', 'next'])
+        characterDetail(c)
+        await flush()
+        characterRoute(c, { ...entry })
+        await flush()
+        assert.equal(c.calls.length, 3, 'a later Back without pending edits preserves the cache')
+      } finally { c.stop() }
+    })
+  }
+}
+
+for (const replacement of ['debounce', 'refresh', 'deep link', 'saved search']) {
+  test(`CharacterSearch SFC ${replacement} consumes pending filter edits without a duplicate fetch`, async () => {
+    let entry = { q: 'entry' }
+    const c = component('pages/CharacterSearch.vue', entry, {
+      saved: { filters: { query: 'saved', selectedSex: 'm', heightRange: [155, 175] } }
+    }, true)
+    try {
+      await flush()
+      c.calls[0].resolve(response('old', true))
+      await flush()
+      c.state.selectedSex.value = 'f'
+      await flush()
+      assert.equal(c.timers.size, 1)
+      let expected = ['and', ['search', '=', 'entry'], ['sex', '=', 'f']]
+      if (replacement === 'debounce') c.advance(300)
+      else if (replacement === 'refresh') c.state.handleRefresh()
+      else {
+        characterDetail(c)
+        await flush()
+        c.advance(100)
+        assert.equal(c.calls.length, 1)
+        entry = replacement === 'deep link'
+          ? { q: 'linked', height: '160-180' }
+          : { savedId: 'saved', q: 'URL default', height: '110-120' }
+        characterRoute(c, entry)
+        expected = replacement === 'deep link'
+          ? ['and', ['search', '=', 'linked'], ['sex', '=', 'f'], ['height', '>=', 160], ['height', '<=', 180]]
+          : ['and', ['search', '=', 'saved'], ['sex', '=', 'm'], ['height', '>=', 155], ['height', '<=', 175]]
+      }
+      await flush()
+      assert.equal(c.calls.length, 2, 'replacement initialization is exactly one request')
+      assert.equal(c.timers.size, 0)
+      assert.deepEqual(c.calls.at(-1).args[0], expected)
+      assert.equal(c.calls.at(-1).args[1].page, 1)
+      c.calls.at(-1).resolve(response('replacement', true))
+      await flush()
+      c.advance(1000)
+      await flush()
+      characterDetail(c)
+      await flush()
+      characterRoute(c, { ...entry })
+      await flush()
+      assert.equal(c.calls.length, 2, 'fulfilled edits leave neither a timer nor a pending refresh on Back')
+      assert.deepEqual(c.rows().map(row => row.id), ['replacement'])
+      assert.equal(c.state.hasMore.value, true)
+    } finally { c.stop() }
+  })
+}
+
+test('retained CharacterSearch preserves edited URL filters, results and cursor through detail and Back', async () => {
+  const entry = { q: 'entry', height: '150-180', weight: '40-80', bust: '60-100', cup: 'b', birthday: '3,14' }
+  const c = component('pages/CharacterSearch.vue', entry, {}, true)
+  try {
+    c.mount()
+    await flush()
+    assert.equal(c.calls.length, 1, 'URL initialization should issue one search')
+    assert.deepEqual(characterFilters(c.state), {
+      query: 'entry', heightRange: [150, 180], weightRange: [40, 80], bustRange: [60, 100],
+      selectedCup: 'B', birthdayMonth: 3, birthdayDay: 14
+    })
+    c.calls[0].resolve(response('entry', false))
+    await flush()
+
+    c.state.query.value = 'edited'
+    c.state.heightRange.value = [160, 175]
+    c.state.weightRange.value = [45, 65]
+    c.state.bustRange.value = [70, 90]
+    c.state.selectedCup.value = 'D'
+    c.state.birthdayMonth.value = 7
+    c.state.birthdayDay.value = 8
+    await flush()
+    const editedSearch = c.calls.at(-1)
+    editedSearch.resolve(response('edited', true))
+    await flush()
+    const edited = characterFilters(c.state), count = c.calls.length
+
+    characterDetail(c)
+    c.leave()
+    await flush()
+    assert.equal(c.calls.length, count, 'detail {} must not launch hidden replacement searches')
+    assert.deepEqual(characterFilters(c.state), edited)
+    assert.deepEqual(c.rows().map(row => row.id), ['edited'])
+
+    // Even matching filter parameter names on a different route are unrelated.
+    c.route.query = { height: '110-120', birthday: '1,1' }
+    await flush()
+    assert.equal(c.calls.length, count)
+    assert.deepEqual(characterFilters(c.state), edited)
+    characterRoute(c, { ...entry })
+    await flush()
+    assert.equal(c.calls.length, count, 'Back to the consumed URL is not a fresh initialization')
+    assert.deepEqual(characterFilters(c.state), edited)
+    assert.deepEqual(c.rows().map(row => row.id), ['edited'])
+    assert.equal(c.state.hasMore.value, true)
+
+    const append = c.append()
+    assert.equal(c.calls.at(-1).args[1].page, 2)
+    assert.deepEqual(c.calls.at(-1).args[0], editedSearch.args[0])
+    c.calls.at(-1).resolve(response('next', false))
+    await append
+    assert.deepEqual(c.rows().map(row => row.id), ['edited', 'next'])
+  } finally { c.stop() }
+})
+
+test('retained CharacterSearch applies changed relevant deep links only on its own route', async () => {
+  const c = component('pages/CharacterSearch.vue', { height: '150-180', cup: 'B', birthday: '3,14' }, {}, true)
+  try {
+    c.mount()
+    await flush()
+    c.calls.at(-1).resolve(response('initial', false))
+    await flush()
+    const count = c.calls.length
+    const changed = { q: 'new link', weight: '50-70', birthday: '12,25' }
+    characterDetail(c, changed)
+    await flush()
+    assert.equal(c.calls.length, count)
+    assert.deepEqual(c.state.heightRange.value, [150, 180])
+
+    // query identity need not change at re-entry: route scope itself matters.
+    Object.assign(c.route, { name: 'CharacterSearch', path: '/browse/characters' })
+    await flush()
+    assert.equal(c.calls.length, count + 1)
+    assert.deepEqual(characterFilters(c.state), {
+      query: 'new link', heightRange: [100, 200], weightRange: [50, 70], bustRange: [40, 120],
+      selectedCup: 'all', birthdayMonth: 12, birthdayDay: 25
+    })
+    assert.deepEqual(c.calls.at(-1).args[0], ['and', ['search', '=', 'new link'], ['weight', '>=', 50], ['weight', '<=', 70], ['birthday', '=', [12, 25]]])
+    c.calls.at(-1).resolve(response('changed', false))
+    await flush()
+
+    c.state.heightRange.value = [165, 185]
+    await flush()
+    const afterEdit = c.calls.length
+    characterRoute(c, { ...changed, unrelated: 'ignored' })
+    await flush()
+    assert.equal(c.calls.length, afterEdit)
+    assert.deepEqual(c.state.heightRange.value, [165, 185])
+
+    characterRoute(c, { cup: 'c' })
+    await flush()
+    assert.equal(c.calls.length, afterEdit + 1, 'active relevant URL changes apply exactly once too')
+    assert.deepEqual(characterFilters(c.state), {
+      query: '', heightRange: [100, 200], weightRange: [30, 120], bustRange: [40, 120],
+      selectedCup: 'C', birthdayMonth: 0, birthdayDay: 0
+    })
+  } finally { c.stop() }
+})
+
+test('CharacterSearch saved initialization wins over URL defaults and is not reapplied on Back', async () => {
+  const filters = { query: 'saved', selectedSex: 'f', heightRange: [155, 175], weightRange: [45, 65], bustRange: [70, 90], selectedCup: 'E', birthdayMonth: 4, birthdayDay: 5 }
+  const entry = { savedId: 'first', height: '110-120', birthday: '1,1' }
+  const c = component('pages/CharacterSearch.vue', entry, {
+    first: { filters }, second: { filters: { ...filters, query: 'second', selectedCup: 'A' } }
+  }, true)
+  try {
+    c.mount()
+    await flush()
+    const { selectedSex, ...savedFilters } = filters
+    assert.deepEqual(characterFilters(c.state), savedFilters)
+    assert.equal(c.state.selectedSex.value, selectedSex)
+    assert.equal(c.calls.length, 1)
+    assert.equal(c.timers.size, 0, 'URL/saved initialization must not schedule a duplicate debounce')
+    c.calls.at(-1).resolve(response('saved', false))
+    await flush()
+    c.state.heightRange.value = [160, 170]
+    await flush()
+    c.calls.at(-1).resolve(response('edited saved', false))
+    await flush()
+    const count = c.calls.length
+    characterDetail(c)
+    await flush()
+    characterRoute(c, { ...entry })
+    await flush()
+    assert.equal(c.calls.length, count)
+    assert.deepEqual(c.state.heightRange.value, [160, 170])
+    assert.equal(c.state.selectedCup.value, 'E')
+    assert.deepEqual(c.rows().map(row => row.id), ['edited saved'])
+
+    characterDetail(c, { savedId: 'second' })
+    await flush()
+    assert.equal(c.calls.length, count)
+    characterRoute(c, { savedId: 'second' })
+    await flush()
+    assert.equal(c.calls.length, count + 1)
+    assert.deepEqual(characterFilters(c.state), { ...savedFilters, query: 'second', selectedCup: 'A' })
+    assert.equal(c.timers.size, 0)
   } finally { c.stop() }
 })
 

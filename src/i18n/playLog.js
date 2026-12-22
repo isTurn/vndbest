@@ -45,10 +45,11 @@ const text = {
   more: ['多', 'More', '多'],
   top: ['年度十佳', 'Top 10', '年間ベスト10'],
   export: ['导出十佳长图', 'Save Top 10 image', 'ベスト10画像を保存'],
+  exporting: ['正在导出…', 'Exporting…', 'エクスポート中…'],
   exportFailed: ['导出取消或失败', 'Export canceled or failed', '保存がキャンセルされたか失敗しました'],
   noScores: ['该年暂无已评分作品', 'No rated titles this year', 'この年の評価作品はありません'],
   noRecords: ['在作品详情页添加路线或开启计时。', 'Add routes or start a timer on a title page.', '作品ページでルートを追加するか計測を開始してください。'],
-  basis: ['通关按结束日或全路线完成日统计，无日期的通关仅计入总数。评分与十佳按通关年归属，缺少日期时采用投票年。按整数部分分组。', 'Completions use finish or all-routes dates. Undated finishes only count in totals. Scores and rankings use finish year, then vote year. Scores are grouped by integer part.', '終了日または全ルートクリア日で集計。日付なしのクリアは総数のみ。評価と順位はクリア年、次に投票年を使用し、評価は整数部で分類します。'],
+  basis: ['通关按结束日或全路线完成日统计，无日期的通关仅计入总数。评分与十佳优先按评分日期归属，缺少日期时采用通关日期；均无日期则不计入年度。按整数部分分组。', 'Completions use finish or all-routes dates. Undated finishes only count in totals. Scores and rankings use vote dates, then completion dates as a fallback; undated ratings are excluded from annual results. Scores are grouped by integer part.', '終了日または全ルートクリア日で集計。日付なしのクリアは総数のみ。評価と順位は評価日を優先し、不明な場合はクリア日を使用。両方不明の評価は年間集計から除外し、評価は整数部で分類します。'],
   timeBasis: ['时长优先采用每日日志，无计时则按通关年计入个人时长投票。热力图显示有日志或通关的作品数。', 'Daily logs take priority. Otherwise personal length votes count in the finish year. Heat shows titles logged or finished each day.', '日別記録を優先し、計測がない作品はクリア年に個人の時間投票を集計します。色は日ごとの記録・クリア作品数を示します。']
 }
 export const messages = Object.fromEntries(['zh', 'en', 'ja'].map((locale, i) => [
