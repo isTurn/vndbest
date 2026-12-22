@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
@@ -7,7 +7,7 @@ import { IonModal, IonContent } from '@ionic/vue'
 import { useSavedSearches, SEARCH_TYPE_MAP, DEFAULT_LATEST_CHINESE_ID } from '@/composables/useSavedSearches'
 import { dashboardMessages } from '@/i18n/homeDashboard'
 
-defineProps({ open: Boolean })
+const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close'])
 const router = useRouter()
 const { t } = useI18n()
@@ -17,6 +17,35 @@ const renaming = ref(null)
 const deleting = ref(null)
 const name = ref('')
 const error = ref('')
+let opening = 0
+let dismissing = null
+
+function resetDraft() {
+  renaming.value = deleting.value = null
+  name.value = error.value = ''
+}
+watch(() => props.open, (open, wasOpen) => {
+  if (open) {
+    opening++
+    resetDraft()
+  } else if (wasOpen) {
+    dismissing ??= opening
+  }
+}, { immediate: true })
+
+function willDismiss() {
+  dismissing ??= opening
+  if (dismissing === opening) emit('close')
+}
+function didDismiss() {
+  const dismissed = dismissing ?? opening
+  dismissing = null
+  // The previous closing animation may finish after a new draft has opened.
+  if (dismissed !== opening) return
+  resetDraft()
+  emit('close')
+}
+
 const title = item => item.nameKey ? t(item.nameKey) : item.name
 function rename(item) {
   if (!name.value.trim()) error.value = 'save_search.name_required'
@@ -32,7 +61,7 @@ function navigate(item, edit = false) {
 </script>
 
 <template>
-  <ion-modal :is-open="open" @didDismiss="renaming = deleting = null; emit('close')" :aria-label="label('manage')">
+  <ion-modal :is-open="props.open" @willDismiss="willDismiss" @didDismiss="didDismiss" :aria-label="label('manage')">
     <ion-content>
       <section class="page-container space-y-3 text-neutral-800 dark:text-neutral-200" style="padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom))">
         <header class="flex items-center justify-between gap-2">

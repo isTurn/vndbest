@@ -4,15 +4,15 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
-import { IonPage, IonContent, IonImg, IonSpinner, onIonViewWillEnter } from '@ionic/vue'
+import { IonPage, IonContent, IonImg, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import FeatureNav from '@/components/FeatureNav.vue'
 import HomeLayout from '@/components/HomeLayout.vue'
 import HomeFeed from '@/components/HomeFeed.vue'
-import HomeSearchManager from '@/components/HomeSearchManager.vue'
 import UpdateDialog from '@/components/UpdateDialog.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { getStats, getReleaseList, getRandomVn, getVnList, getCharacterList, getProducerList, getStaffList, getTagList, getTraitList, searchTags, searchTraits } from '@/api/vndb'
+import { useLazyEditor } from '@/composables/useLazyEditor'
 import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
@@ -37,7 +37,8 @@ const { reverseLookupTagName, reverseLookupTraitName, translateTagName, translat
 const images = useImageLoader()
 const { latestVersion, latestReleaseDate, latestReleaseBody, latestDownloadUrl, ignoredVersion, setIgnoredVersion, checkForUpdate } = useAppUpdate()
 const showUpdate = ref(false)
-const manager = ref(false)
+const { component: SearchManager, open: manager, loading: managerLoading, failed: managerFailed, show: openManager, close: closeManager } = useLazyEditor(() => import('@/components/HomeSearchManager.vue'))
+onIonViewWillLeave(closeManager)
 const layout = ref(readHomeLayout())
 const active = computed(() => layout.value.filter(row => row.enabled && !(row.id === 'recent' && recentEmpty.value)))
 const previews = computed(() => visibleSearches(active.value, searches.value.filter(item => item.showOnHome !== false)))
@@ -226,12 +227,15 @@ function closeUpdate(options) {
       <div class="page-container pb-24 space-y-4">
         <FeatureNav />
         <div class="flex flex-wrap items-center justify-between gap-2 text-neutral-700 dark:text-neutral-300">
-          <button class="flex items-center gap-1.5 py-2 text-xs font-medium" @click="manager = true">
-            <Icon icon="lucide:bookmark" class="size-4" />{{ label('manage') }} ({{ searches.length }})
+          <button class="flex items-center gap-1.5 py-2 text-xs font-medium disabled:opacity-50" :disabled="managerLoading" :aria-busy="managerLoading" @click="openManager">
+            <Icon :icon="managerLoading ? 'eos-icons:loading' : 'lucide:bookmark'" class="size-4" />{{ label('manage') }} ({{ searches.length }})
           </button>
           <HomeLayout v-model="layout" />
         </div>
-        <HomeSearchManager :open="manager" @close="manager = false" />
+        <p v-if="managerFailed" role="alert" class="text-xs text-red-500">
+          {{ label('failed') }} · <button class="underline" @click="openManager">{{ t('common.retry') }}</button>
+        </p>
+        <component :is="SearchManager" v-if="SearchManager" :open="manager" @close="closeManager" />
         <p v-if="!active.length" class="text-sm text-neutral-500">{{ label('noLayout') }}</p>
         <HomeFeed :layout="active">
           <template #stats>
