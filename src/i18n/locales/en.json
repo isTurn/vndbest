@@ -45,6 +45,18 @@
     "settings_saved": "Settings saved!",
     "vn_title_priority": "VN Title Language Priority",
     "vn_title_priority_desc": "Display titles based on the order of languages set",
+    "recovery": {
+      "title_warning": "The saved title language order could not be read. The default order is shown temporarily and has not been saved. Editing it will ask you to confirm replacement and archive the damaged value locally.",
+      "title_confirm": "Replace the unreadable title language order with this edit? The damaged value will be archived locally before replacement. If storage is unavailable, nothing will be replaced.",
+      "environment_warning": "The saved API environment could not be read. API requests are blocked; no environment has been selected automatically. Explicitly choose production or sandbox to repair it.",
+      "production": "production",
+      "sandbox": "sandbox",
+      "repair_production": "Repair: use production",
+      "repair_sandbox": "Repair: use sandbox",
+      "environment_confirm": "Repair the API environment and use {environment}? The damaged value will be archived locally, verified account identity and API caches will be cleared, and the app will reload to login. Your token and existing local user data will be kept. No automatic sync will run. If storage is unavailable, repair will stop.",
+      "environment_success": "API environment repaired. Returning to login.",
+      "failed": "Could not save or repair the setting. Storage may be unavailable or the setting may have changed. Please try again."
+    },
     "add_language": "Add Language",
     "move_up": "Move Up",
     "move_down": "Move Down",
@@ -1006,6 +1018,7 @@
     "manual_check_tip": "You can manually check for updates in Settings - About~"
   },
   "error": {
+    "environment_invalid": "The saved API environment is unreadable. Requests are blocked. Open Settings to explicitly repair the environment.",
     "timeout": "Request timed out. Check your network and retry.",
     "rate_limit": "Too many requests. Please try again later.",
     "network": "Network unavailable. Check your connection."

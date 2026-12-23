@@ -45,6 +45,18 @@
     "settings_saved": "设置已保存！",
     "vn_title_priority": "VN 标题语言优先级",
     "vn_title_priority_desc": "根据设置的顺序显示对应的语言标题",
+    "recovery": {
+      "title_warning": "无法读取已保存的标题语言顺序。当前仅临时显示默认顺序，尚未保存。修改时会先请求确认，并在替换前将损坏的原值保存在本地恢复记录中。",
+      "title_confirm": "要用本次修改替换无法读取的标题语言顺序吗？替换前会将损坏的原值保存在本地恢复记录中。若存储不可用，则不会替换。",
+      "environment_warning": "无法读取已保存的 API 环境设置。API 请求已被阻止，未自动选择任何环境。请明确选择正式环境或沙盒环境进行修复。",
+      "production": "正式环境",
+      "sandbox": "沙盒环境",
+      "repair_production": "修复为正式环境",
+      "repair_sandbox": "修复为沙盒环境",
+      "environment_confirm": "确认修复 API 环境并使用{environment}吗？损坏的原值会保存在本地恢复记录中，已验证的账户身份和 API 缓存将被清除，应用将重新加载至登录页。令牌和现有本地用户数据会保留，不会自动同步。若存储不可用，修复将停止。",
+      "environment_success": "API 环境已修复，即将返回登录页。",
+      "failed": "无法保存或修复设置。存储可能不可用，或设置已发生变化，请重试。"
+    },
     "add_language": "添加语言",
     "move_up": "上移",
     "move_down": "下移",
@@ -1005,6 +1017,7 @@
     "manual_check_tip": "可在设置-关于页面手动检查哦~"
   },
   "error": {
+    "environment_invalid": "无法读取已保存的 API 环境，请求已被阻止。请前往设置，明确选择环境进行修复。",
     "timeout": "请求超时，请检查网络后重试",
     "rate_limit": "请求过于频繁，请稍后重试",
     "network": "网络连接失败，请检查网络设置"

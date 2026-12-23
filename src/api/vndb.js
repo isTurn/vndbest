@@ -6,6 +6,7 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { cacheManager, CACHE_TTL } from '@/utils/cacheManager'
 import { similarWorks } from '@/utils/recommend'
+import { requireApiEnvironment } from '@/utils/persistedSettings'
 
 const BASE_URL = 'https://api.vndb.org/kana'
 const SANDBOX_URL = 'https://beta.vndb.org/api/kana'
@@ -19,7 +20,7 @@ const DEV_SANDBOX_PROXY = '/api/vndb-sandbox'
  * 开发环境通过 Vite proxy 转发请求，生产环境（Capacitor）直接访问
  */
 function getEndpoint() {
-  const useSandbox = JSON.parse(localStorage.getItem('vndb_use_sandbox') || 'false')
+  const useSandbox = requireApiEnvironment()
   const isDev = import.meta.env.DEV
   if (isDev) {
     return useSandbox ? DEV_SANDBOX_PROXY : DEV_PROXY
@@ -51,6 +52,62 @@ function normalizeCapacitorResponseBody(data) {
     }
   }
   return data
+}
+
+function getResponseHeader(headers, name) {
+  if (typeof headers?.get === 'function') return headers.get(name)
+  const entry = Object.entries(headers || {}).find(([key]) => key.toLowerCase() === name.toLowerCase())
+  return entry?.[1] ?? null
+}
+
+function parseRetryAfter(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  if (/^\d+$/.test(text)) {
+    const seconds = Number(text)
+    return Number.isSafeInteger(seconds) ? seconds : null
+  }
+
+  // Date.parse alone also accepts non-HTTP values such as fractions and hex.
+  const weekday = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
+  const month = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+  const time = '(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d'
+  const standard = new RegExp(`^${weekday}, (\\d{2}) (${month}) \\d{4} ${time} GMT$`).exec(text)
+  const obsolete = new RegExp(`^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\\d{2})-(${month})-\\d{2} ${time} GMT$`).exec(text)
+  const asctime = new RegExp(`^${weekday} (${month}) ( [1-9]|[12]\\d|3[01]) ${time} \\d{4}$`).exec(text)
+  if (!standard && !obsolete && !asctime) return null
+  const timestamp = Date.parse(asctime ? `${text} GMT` : text)
+  if (!Number.isFinite(timestamp)) return null
+  const date = new Date(timestamp)
+  const day = Number((standard || obsolete)?.[1] ?? asctime[2])
+  const monthName = (standard || obsolete)?.[2] ?? asctime[1]
+  // Reject dates that the JS parser silently rolls into the following month.
+  if (date.getUTCDate() !== day || date.toUTCString().slice(8, 11) !== monthName) return null
+  return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000))
+}
+
+function createHttpError({ status, statusText, headers, responseBody, url, method, requestBody }) {
+  let responseData = null
+  try {
+    responseData = responseBody ? JSON.parse(responseBody) : null
+  } catch (_) {}
+  const retryAfter = status === 429 ? parseRetryAfter(getResponseHeader(headers, 'Retry-After')) : null
+  const message = status === 429
+    ? (retryAfter > 0 ? `Rate limited, retry after ${retryAfter}s` : 'Rate limited')
+    : responseData?.message || responseBody || `HTTP error! status: ${status}`
+  const error = new Error(message)
+  Object.assign(error, {
+    name: status === 429 ? 'VndbRateLimitError' : 'VndbRequestError',
+    status,
+    statusText: statusText || '',
+    retryAfter,
+    url,
+    method,
+    requestBody,
+    responseBody,
+    responseData,
+  })
+  return error
 }
 
 /**
@@ -246,20 +303,16 @@ export async function request(path, options = {}) {
 
         const normalizedData = normalizeCapacitorResponseBody(nativeResponse?.data)
         if (nativeResponse.status < 200 || nativeResponse.status >= 300) {
-          const responseText = typeof nativeResponse?.data === 'string'
+          const responseBody = typeof nativeResponse?.data === 'string'
             ? nativeResponse.data
-            : JSON.stringify(nativeResponse?.data ?? '')
-          const errorMsg = normalizedData?.message || responseText || `HTTP error! status: ${nativeResponse.status}`
-          const error = new Error(errorMsg)
-          error.name = 'VndbRequestError'
-          error.status = nativeResponse.status
-          error.statusText = ''
-          error.url = url
-          error.method = method
-          error.requestBody = requestBody
-          error.responseBody = responseText
-          error.responseData = normalizedData
-          throw error
+            : nativeResponse?.data == null ? '' : JSON.stringify(nativeResponse.data)
+          throw createHttpError({
+            status: nativeResponse.status,
+            statusText: nativeResponse.statusText,
+            headers: nativeResponse.headers,
+            responseBody,
+            url, method, requestBody,
+          })
         }
 
         if (normalizedData && typeof normalizedData === 'object' && !Array.isArray(normalizedData)) {
@@ -275,43 +328,17 @@ export async function request(path, options = {}) {
         })
 
         if (!response.ok) {
-          let errorMsg = `HTTP error! status: ${response.status}`
-          let errData = null
-          let responseText = ''
-
+          let responseBody = ''
           try {
-            responseText = await response.text()
-            errData = responseText ? JSON.parse(responseText) : null
-            if (errData?.message) {
-              errorMsg = errData.message
-            } else if (responseText) {
-              errorMsg = responseText
-            }
+            responseBody = await response.text()
           } catch (_) {}
-
-          // 429：VNDB 限流，附上 Retry-After 便于 UI 提示
-          if (response.status === 429) {
-            const retryAfter = Number(response.headers.get('Retry-After'))
-            errorMsg = Number.isFinite(retryAfter) && retryAfter > 0
-              ? `Rate limited, retry after ${retryAfter}s`
-              : 'Rate limited'
-          }
-
-          const error = new Error(errorMsg)
-          error.name = 'VndbRequestError'
-          error.status = response.status
-          error.statusText = response.statusText
-          if (response.status === 429) {
-            error.name = 'VndbRateLimitError'
-            const ra = Number(response.headers.get('Retry-After'))
-            error.retryAfter = Number.isFinite(ra) && ra > 0 ? ra : null
-          }
-          error.url = url
-          error.method = method
-          error.requestBody = requestBody
-          error.responseBody = responseText
-          error.responseData = errData
-          throw error
+          throw createHttpError({
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+            responseBody,
+            url, method, requestBody,
+          })
         }
 
         const text = await response.text()
@@ -341,7 +368,11 @@ export async function request(path, options = {}) {
 
       return result
     } catch (err) {
-      const isTimeoutError = err.name === 'AbortError' || err?.message?.toLowerCase?.().includes('timeout')
+      const isHttpError = err?.name === 'VndbRequestError' || err?.name === 'VndbRateLimitError'
+      const isTimeoutError = !isHttpError && (
+        err?.name === 'AbortError' || err?.name === 'TimeoutError'
+        || err?.code === 'ETIMEDOUT' || /timeout|timed out/i.test(err?.message || '')
+      )
       if (isTimeoutError) {
         // 用 i18n 键占位，UI 层通过 translateError() 翻译（API 层不直接依赖 i18n 实例）
         const timeoutError = new Error('error.timeout')

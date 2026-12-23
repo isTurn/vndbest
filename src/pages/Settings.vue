@@ -68,6 +68,8 @@ import { getTranslatorEnabled, setTranslatorEnabled } from '@/utils/vndbTranslat
 import { useRecentViews, setRecentViewsEnabled } from '@/composables/useRecentViews'
 import { latestChineseEnabled, setLatestChineseEnabled } from '@/composables/useSavedSearches'
 import { refreshAllMyLengthVotes } from '@/utils/lengthVote'
+import { readApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority, recoverApiEnvironment } from '@/utils/persistedSettings'
+import { refreshAccountScope } from '@/utils/accountScope'
 
 const route = useRoute()
 const router = useRouter()
@@ -120,9 +122,41 @@ function handleClearBackground() {
   clearBackgroundImage()
 }
 
-const username = ref(localStorage.getItem('vndb_username') || '')
-const useSandbox = ref(JSON.parse(localStorage.getItem('vndb_use_sandbox') || 'false'))
+function readUsername() {
+  try { return localStorage.getItem('vndb_username') || '' }
+  catch (_) { return '' }
+}
+
+const username = ref(readUsername())
+const apiEnvironment = ref(readApiEnvironment())
+const isRecoveringEnvironment = ref(false)
 const currentLang = ref(locale.value)
+
+async function handleRecoverEnvironment(sandbox) {
+  if (isRecoveringEnvironment.value || !apiEnvironment.value.error || typeof sandbox !== 'boolean') return
+  isRecoveringEnvironment.value = true
+  try {
+    const environment = t(sandbox ? 'settings.recovery.sandbox' : 'settings.recovery.production')
+    if (!confirm(t('settings.recovery.environment_confirm', { environment }))) return
+    const current = readApiEnvironment()
+    if (current.error !== 'invalid') throw new Error('Environment recovery unavailable')
+    // Keep requests blocked until cache cleanup succeeds. The recovery helper
+    // rechecks storage after this await before archiving or changing identity.
+    await cacheManager.clear()
+    recoverApiEnvironment(sandbox)
+    username.value = ''
+    refreshAccountScope()
+    showToast(t('settings.recovery.environment_success'), 'success')
+    // Match Login's hard refresh: Ionic caches page instances across router pushes.
+    const { pathname, search } = window.location
+    window.location.replace(`${pathname}${search}#/login`)
+    window.location.reload()
+  } catch (_) {
+    showToast(t('settings.recovery.failed'), 'error')
+  } finally {
+    isRecoveringEnvironment.value = false
+  }
+}
 
 /** 由真实路由驱动：/settings 为 root，/settings/:section 为二级页 */
 const activeSection = computed(() => route.meta.settingsSection || 'root')
@@ -171,7 +205,10 @@ const activeSectionMeta = computed(() => {
 })
 
 // 语言优先级列表
-const titleLangPriority = ref(JSON.parse(localStorage.getItem('vndb_title_lang_priority') || '["zh-Hans", "zh-Hant", "ja", "en"]'))
+const initialTitlePriority = readTitleLanguagePriority()
+const titleLangPriority = ref(initialTitlePriority.value)
+const titlePriorityError = ref(initialTitlePriority.error)
+const isSavingPriority = ref(false)
 
 const languageOptions = [
   { value: 'zh', label: '简体中文', flag: 'zh-Hans' },
@@ -262,7 +299,7 @@ watch(activeSection, (newSection) => {
 }, { immediate: true })
 
 onMounted(() => {
-  username.value = localStorage.getItem('vndb_username') || ''
+  username.value = readUsername()
   if (activeSection.value === 'storage') {
     loadStorageInfo()
   }
@@ -282,33 +319,51 @@ function goBackToRoot() {
 }
 
 function moveLanguage(index, direction) {
+  if (isSavingPriority.value || !Number.isInteger(index) || index < 0 || index >= titleLangPriority.value.length) return
+  if (direction !== -1 && direction !== 1) return
   const newIndex = index + direction
   if (newIndex < 0 || newIndex >= titleLangPriority.value.length) return
-
-  const temp = titleLangPriority.value[index]
-  titleLangPriority.value[index] = titleLangPriority.value[newIndex]
-  titleLangPriority.value[newIndex] = temp
-  savePriority()
+  const next = [...titleLangPriority.value]
+  const moved = next[index]
+  next[index] = next[newIndex]
+  next[newIndex] = moved
+  savePriority(next)
 }
 
 function removeLanguage(index) {
-  titleLangPriority.value.splice(index, 1)
-  savePriority()
+  if (isSavingPriority.value || !Number.isInteger(index) || index < 0 || index >= titleLangPriority.value.length) return
+  const next = [...titleLangPriority.value]
+  next.splice(index, 1)
+  savePriority(next)
 }
 
 const showAddLang = ref(false)
 const selectedNewLang = ref('en')
 
 function addLanguage() {
-  if (!titleLangPriority.value.includes(selectedNewLang.value)) {
-    titleLangPriority.value.push(selectedNewLang.value)
-    savePriority()
-  }
-  showAddLang.value = false
+  if (isSavingPriority.value || !availableTitleLangs.includes(selectedNewLang.value)) return
+  if (titleLangPriority.value.includes(selectedNewLang.value)) return
+  if (savePriority([...titleLangPriority.value, selectedNewLang.value])) showAddLang.value = false
 }
 
-function savePriority() {
-  localStorage.setItem('vndb_title_lang_priority', JSON.stringify(titleLangPriority.value))
+function savePriority(next) {
+  if (isSavingPriority.value) return false
+  isSavingPriority.value = true
+  try {
+    // Recheck before every edit: another page/tab may have damaged the setting.
+    const current = readTitleLanguagePriority()
+    const recover = !!(titlePriorityError.value || current.error)
+    if (recover && !confirm(t('settings.recovery.title_confirm'))) return false
+    saveTitleLanguagePriority(next, { recover })
+    titleLangPriority.value = next
+    titlePriorityError.value = null
+    return true
+  } catch (_) {
+    showToast(t('settings.recovery.failed'), 'error')
+    return false
+  } finally {
+    isSavingPriority.value = false
+  }
 }
 
 // ====== 隐私与内容过滤设置 ======
@@ -501,6 +556,29 @@ const themeOptions = [
         class="page-container space-y-6"
         :class="activeSection === 'root' ? 'pb-24' : 'pb-8'"
       >
+
+        <div
+          v-if="apiEnvironment.error"
+          role="alert"
+          class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100 space-y-3"
+        >
+          <p>{{ t('settings.recovery.environment_warning') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" :disabled="isRecoveringEnvironment" @click="handleRecoverEnvironment(false)" class="rounded-lg border border-current px-3 py-2 font-medium disabled:opacity-50">
+              {{ t('settings.recovery.repair_production') }}
+            </button>
+            <button type="button" :disabled="isRecoveringEnvironment" @click="handleRecoverEnvironment(true)" class="rounded-lg border border-current px-3 py-2 font-medium disabled:opacity-50">
+              {{ t('settings.recovery.repair_sandbox') }}
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="titlePriorityError"
+          role="alert"
+          class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+        >
+          {{ t('settings.recovery.title_warning') }}
+        </div>
 
         <template v-if="activeSection === 'root'">
           <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-3">
@@ -772,6 +850,8 @@ const themeOptions = [
               </div>
               <button
                 @click="showAddLang = !showAddLang"
+                :disabled="isSavingPriority"
+                :aria-label="t('settings.add_language')"
                 class="p-1 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400 transition"
               >
                 <Icon :icon="showAddLang ? 'lucide:x' : 'lucide:plus'" class="h-4 w-4" />
@@ -789,6 +869,7 @@ const themeOptions = [
               </div>
               <button
                 @click="addLanguage"
+                :disabled="isSavingPriority"
                 class="px-3 py-1 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-xs font-medium rounded-md hover:bg-neutral-800 dark:hover:bg-neutral-200"
               >
                 {{ t('settings.add_language') }}
@@ -812,20 +893,24 @@ const themeOptions = [
                 <div class="flex items-center gap-1">
                   <button
                     @click="moveLanguage(index, -1)"
-                    :disabled="index === 0"
+                    :disabled="isSavingPriority || index === 0"
+                    :aria-label="t('settings.move_up')"
                     class="p-1.5 rounded-md hover:bg-white dark:hover:bg-neutral-700 hover:shadow-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 disabled:opacity-30 disabled:hover:bg-transparent"
                   >
                     <Icon icon="lucide:chevron-up" class="h-4 w-4" />
                   </button>
                   <button
                     @click="moveLanguage(index, 1)"
-                    :disabled="index === titleLangPriority.length - 1"
+                    :disabled="isSavingPriority || index === titleLangPriority.length - 1"
+                    :aria-label="t('settings.move_down')"
                     class="p-1.5 rounded-md hover:bg-white dark:hover:bg-neutral-700 hover:shadow-sm text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 disabled:opacity-30 disabled:hover:bg-transparent"
                   >
                     <Icon icon="lucide:chevron-down" class="h-4 w-4" />
                   </button>
                   <button
                     @click="removeLanguage(index)"
+                    :disabled="isSavingPriority"
+                    :aria-label="t('settings.remove')"
                     class="p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-neutral-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400"
                   >
                     <Icon icon="lucide:x" class="h-4 w-4" />

@@ -141,19 +141,7 @@ public class ShareImagePlugin extends Plugin {
                 if (in == null) {
                     throw new IOException("Unable to open shared image");
                 }
-                byte[] buffer = new byte[8192];
-                long totalBytes = 0;
-                int read;
-                while ((read = in.read(buffer)) != -1) {
-                    totalBytes += read;
-                    if (totalBytes > MAX_IMAGE_BYTES) {
-                        throw new IOException("Shared image exceeds 20 MiB");
-                    }
-                    out.write(buffer, 0, read);
-                }
-                if (totalBytes == 0) {
-                    throw new IOException("Shared image is empty");
-                }
+                SharedImageStreams.copy(in, out, MAX_IMAGE_BYTES);
             }
             // Closing either stream can fail too; only publish a fully closed copy.
             completed = true;

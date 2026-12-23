@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { requireApiEnvironment } from '../src/utils/persistedSettings.js'
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const deferred = () => {
@@ -36,6 +37,7 @@ function api(manager, fetch) {
     CACHE_TTL: { SHORT: 300000, LONG: 86400000 },
     Capacitor: { isNativePlatform: () => false }, fetch,
     localStorage: { getItem: () => null },
+    requireApiEnvironment: () => requireApiEnvironment({ getItem: () => null }),
   }).request
 }
 const response = value => ({ ok: true, status: 200, text: async () => JSON.stringify({ value }) })
@@ -361,7 +363,9 @@ test('native image copies bound streamed bytes and cache count and remove partia
   assert.match(code, /MAX_CACHE_FILES = 10/)
   assert.match(code, /synchronized \(COPY_LOCK\)/)
   assert.match(code, /File\.createTempFile/)
-  assert.match(code, /totalBytes > MAX_IMAGE_BYTES[\s\S]*throw new IOException[\s\S]*out\.write/)
+  assert.match(code, /SharedImageStreams\.copy\(in, out, MAX_IMAGE_BYTES\)/)
+  const streams = source('android/app/src/main/java/com/vndb/SharedImageStreams.java')
+  assert.match(streams, /totalBytes > maxBytes[\s\S]*throw new IOException[\s\S]*out\.write/)
   assert.match(code, /finally \{\s*if \(!completed && !target\.delete\(\)\)/)
   assert.match(code, /remaining < MAX_CACHE_FILES/)
 })
