@@ -74,9 +74,24 @@ async function apply(mode, backup = file.value) {
   } catch (error) { showToast(error.message || w('恢复失败，原数据已保留','Restore failed; previous data retained','復元失敗。元データを保持'), 'error') }
   finally { busy.value = false }
 }
-async function refresh() {
+async function refresh(strict = false) {
   try { snapshots.value = (await archive('snapshots','getAll')).sort((a,b)=>b.id-a.id).slice(0,10) }
-  catch { snapshots.value = [] }
+  catch (error) { if (strict === true) throw error; snapshots.value = [] }
+}
+async function deleteSnapshot(row) {
+  if (busy.value) return
+  if (!confirm(w(
+    '删除此本机回滚快照？此操作不可撤销。\n\n可先下载原本。只删除此快照，不影响当前应用数据、其他快照或已导出的文件。',
+    'Delete this local snapshot? This cannot be undone.\n\nYou can download the original first. Only this snapshot will be deleted; current app data, other snapshots, and exported files will not be affected.',
+    'このローカルスナップショットを削除しますか？元に戻せません。\n\n必要に応じて先に原本を保存してください。このスナップショットのみを削除し、現在のアプリデータ、他のスナップショット、エクスポート済みファイルには影響しません。'
+  ))) return
+  busy.value = true
+  try {
+    await archive('snapshots','delete',row.id)
+    await refresh(true)
+    showToast(w('快照已删除','Snapshot deleted','スナップショットを削除しました'))
+  } catch { showToast(w('快照操作失败，请刷新列表后重试','Snapshot operation failed. Refresh the list and try again.','スナップショットの操作に失敗しました。一覧を更新して再試行してください。'), 'error') }
+  finally { busy.value = false }
 }
 async function restoreSnapshot(row) {
   try {
@@ -120,7 +135,14 @@ onIonViewWillEnter(refresh)
         <section class="mt-4 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
           <h2 class="font-semibold">{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>
           <p v-if="!snapshots.length" class="text-xs text-neutral-500 mt-2">{{ w('尚无快照。开启自动备份或导出备份后会在此列出。','No snapshots yet. Enable auto-backup or export a file first.','スナップショットはありません。') }}</p>
-          <div v-for="row in snapshots" :key="row.id" class="flex items-center gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3"><div class="min-w-0 flex-1"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}{{ row.data?.format === 'vndbest-recovery' ? ' · raw recovery' : '' }}</small></div><button class="rounded-lg border px-2 py-2 text-xs" :disabled="busy" @click="downloadSnapshot(row)">{{ w('下载原本','Raw download','原本を保存') }}</button><button class="rounded-lg border border-neutral-300 px-3 py-2 text-xs dark:border-neutral-600" :disabled="busy" @click="restoreSnapshot(row)">{{ w('恢复','Restore','復元') }}</button></div>
+          <div v-for="row in snapshots" :key="row.id" class="flex flex-col gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3 sm:flex-row sm:items-center">
+            <div class="min-w-0 flex-1 break-words"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}{{ row.data?.format === 'vndbest-recovery' ? ' · raw recovery' : '' }}</small></div>
+            <div class="flex flex-wrap gap-2 sm:shrink-0">
+              <button class="rounded-lg border px-2 py-2 text-xs whitespace-nowrap" :disabled="busy" @click="downloadSnapshot(row)">{{ w('下载原本','Raw download','原本を保存') }}</button>
+              <button class="rounded-lg border border-neutral-300 px-3 py-2 text-xs whitespace-nowrap dark:border-neutral-600" :disabled="busy" @click="restoreSnapshot(row)">{{ w('恢复','Restore','復元') }}</button>
+              <button class="rounded-lg border border-rose-300 px-3 py-2 text-xs whitespace-nowrap text-rose-600 dark:border-rose-800 dark:text-rose-400 disabled:opacity-50" :disabled="busy" @click="deleteSnapshot(row)">{{ w('删除','Delete','削除') }}</button>
+            </div>
+          </div>
         </section>
       </main>
     </ion-content>

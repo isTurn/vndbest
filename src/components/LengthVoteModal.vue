@@ -63,6 +63,8 @@
               >{{ t('vn.length_vote.mine_retry') }}</button>
             </div>
 
+            <button v-if="needsWebLogin" type="button" :disabled="loginOpening || syncing || mineLoading" @click="openWebLogin" class="text-xs text-blue-600 dark:text-blue-400 underline disabled:opacity-50">{{ t('vn.length_vote.web_login') }}</button>
+
             <div v-if="pending || conflict || formEdited" role="status" class="rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
               {{ conflict ? '服务器记录与草稿不同，已保留你的修改。同步会提交当前草稿。' : (formEdited ? '有未保存的修改；远程刷新不会覆盖当前填写。' : '本地草稿待同步，远程刷新不会覆盖。') }}
             </div>
@@ -368,6 +370,7 @@ import {
   formatPlayTime
 } from '@/utils/lengthVote'
 import { useToast } from '@/composables/useToast'
+import { openExternalUrl } from '@/utils/linkOpener'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -404,6 +407,20 @@ function switchTab(tab) {
 const mineLoading = ref(false)
 const mineError = ref('')
 const mineLoaded = ref(false)
+const mineErrorCode = ref('')
+const syncErrorCode = ref('')
+const loginOpening = ref(false)
+const sessionErrors = ['NOT_LOGGED_IN', 'FORBIDDEN', 'ACCOUNT_MISMATCH', 'ACCOUNT_UNVERIFIED']
+const needsWebLogin = computed(() => sessionErrors.includes(mineErrorCode.value) || sessionErrors.includes(syncErrorCode.value))
+async function openWebLogin() {
+  if (loginOpening.value || syncing.value || mineLoading.value) return
+  loginOpening.value = true
+  try {
+    await openExternalUrl('https://vndb.org/u/login', { forceInApp: true })
+  } catch {
+    showToast(t('vn.length_vote.web_login_failed'), 'error')
+  } finally { loginOpening.value = false }
+}
 const pending = ref(false)
 const conflict = ref(false)
 const baseline = ref('')
@@ -429,6 +446,7 @@ async function loadMine() {
   const initialForm = JSON.stringify(form.value)
   mineLoading.value = true
   mineError.value = ''
+  mineErrorCode.value = ''
   try {
     const res = await fetchMyLengthVote(id)
     if (!isActive(request, id, scope)) return
@@ -450,6 +468,7 @@ async function loadMine() {
       mineError.value = ''
       mineLoaded.value = false
     } else {
+      mineErrorCode.value = res.error
       mineError.value = translateSyncError(res.error)
     }
   } catch (e) {
@@ -678,6 +697,7 @@ watch(
     // 每次打开都先清空上一次的远程状态，再本地回填，最后异步拉服务器记录覆盖
     mineLoaded.value = false
     mineError.value = ''
+    mineErrorCode.value = syncErrorCode.value = ''
     remoteReleases.value = []
     resetForm(true)
     loadMine()
@@ -791,6 +811,10 @@ function translateSyncError(code) {
     TIMEOUT: 'sync_timeout',
     FORBIDDEN: 'sync_forbidden',
     NOT_LOGGED_IN: 'sync_not_logged_in',
+    ACCOUNT_MISMATCH: 'sync_account_mismatch',
+    ACCOUNT_UNVERIFIED: 'sync_account_unverified',
+    ACCOUNT_CHANGED: 'sync_account_changed',
+    ENVIRONMENT_UNSUPPORTED: 'sync_environment_unsupported',
     NO_PAGEVARS: 'sync_not_logged_in',
     NO_WIDGET: 'sync_no_widget',
     NO_RELEASES: 'sync_no_widget',
@@ -803,8 +827,9 @@ function translateSyncError(code) {
 }
 
 async function sync() {
-  if (!validate()) return
+  if (syncing.value || saving.value || !validate()) return
   syncing.value = true
+  syncErrorCode.value = ''
   feedback.value = ''
   const request = session
   const id = props.vnId
@@ -817,6 +842,7 @@ async function sync() {
     const res = await syncLengthVote(id, entry, scope)
     if (!isActive(request, id, scope)) return
     if (res.ok) {
+      mineError.value = mineErrorCode.value = ''
       const edited = submittedForm !== JSON.stringify(form.value)
       pending.value = !!res.pending || edited
       conflict.value = false
@@ -831,6 +857,7 @@ async function sync() {
       }
     } else {
       feedbackType.value = 'error'
+      syncErrorCode.value = res.error
       feedback.value = translateSyncError(res.error)
     }
   } catch (e) {

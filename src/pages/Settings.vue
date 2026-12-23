@@ -436,14 +436,6 @@ function goToLogin() {
 // ====== 本地收藏管理 ======
 const { favorites: favList, counts: favCounts, removeFavorite: removeFav, clearFavorites: clearFavs } = useFavorites()
 const favActiveType = ref('all')
-const localScopeNotice = computed(() => {
-  const messages = {
-    en: 'Local data is separate for each account and environment. Older device favorites and folders are copied locally once into each verified live account, with existing account entries taking priority. The originals stay unchanged; deleted imports will not return on reload. Nothing is automatically uploaded to VNDB. Playtime and private caches are not imported; sandbox and unverified sessions stay separate.',
-    ja: 'ローカルデータはアカウント・環境ごとに保存されます。以前の端末のお気に入りとフォルダーは、確認済みの本番アカウントごとに一度だけ端末内でコピーされ、既存のアカウントデータが優先されます。元データは変更されず、コピー後に削除した項目は再読み込みで復活しません。VNDBへの自動アップロードは行いません。プレイ時間と非公開キャッシュはコピーせず、サンドボックスと未確認セッションも分離されます。',
-    zh: '本地数据按账号及环境分别保存。旧版设备收藏和文件夹会一次性复制到每个已验证的正式账号本地，重复条目以账号现有数据为准；原始数据保持不变，复制后删除的收藏不会因重新加载而恢复。不会自动上传到 VNDB。游玩时长和私有缓存不会导入，沙盒及未验证会话仍保持隔离。'
-  }
-  return messages[String(locale.value).split('-')[0]] || messages.zh
-})
 const favFilterTypes = computed(() => [
   { key: 'all', label: `${t('favorites.all')} (${favCounts.value.all})` },
   { key: 'vn', label: `${t('favorites.item_types.vn')} (${favCounts.value.vn})` },
@@ -939,15 +931,6 @@ const themeOptions = [
 
         <template v-else-if="activeSection === 'favorites'">
           <div class="space-y-4">
-            <!-- 提示小字 -->
-            <div class="flex items-start gap-2 rounded-xl border border-amber-200/60 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 text-xs text-amber-800 dark:text-amber-300">
-              <Icon icon="lucide:info" class="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-              <div class="leading-relaxed">
-                <span>{{ t('favorites.notice') }}</span>
-                <p class="mt-1.5">{{ localScopeNotice }}</p>
-              </div>
-            </div>
-
             <!-- 分类筛选器与清空按钮 -->
             <div class="flex items-center justify-between gap-2 overflow-x-auto pb-1 no-scrollbar">
               <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">

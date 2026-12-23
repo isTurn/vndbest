@@ -366,7 +366,8 @@ export async function fetchMyLengthVote(vnId) {
 
   const res = await runHiddenPage(`https://vndb.org/${vid}/lengthvote`, buildReadMineScript(vid, scope.account), {
     timeout: 20000,
-    fallbackDelay: 5000
+    fallbackDelay: 5000,
+    isCurrent: () => isCurrentAccountScope(scope)
   })
   if (!res.ok) return { ok: false, error: res.error }
   if (!isCurrentAccountScope(scope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
@@ -394,6 +395,35 @@ export async function fetchMyLengthVote(vnId) {
  * - private=true 时服务端会强制 speed=null；
  * - 未保留的旧记录会被 DELETE，所以必须把已有的 votes 全量回传。
  */
+// VNWeb/HTML.pm renders this POST form from auth->uid in the navigation.
+// VN/Length.pm does not put a logged-in uid in pagevars; pagevars.uid on other
+// pages can identify the viewed user instead. Never use it as session identity.
+function buildAccountCheckScript(expectedUid) {
+  return `
+    if (location.origin !== 'https://vndb.org') { send({ok:false, error:'ACCOUNT_UNVERIFIED'}); return; }
+    var account = '';
+    var forms = document.querySelectorAll('nav form[action]');
+    for (var f = 0; f < forms.length; f++) {
+      if ((forms[f].getAttribute('method') || '').toLowerCase() !== 'post') continue;
+      var action = new URL(forms[f].getAttribute('action'), location.href);
+      var match = action.pathname.match(/^\\/(u[1-9]\\d*)\\/logout$/);
+      if (action.origin !== location.origin || !match) continue;
+      if (account && account !== match[1]) { send({ok:false, error:'ACCOUNT_UNVERIFIED'}); return; }
+      account = match[1];
+    }
+    if (!account) {
+      var login = location.pathname === '/u/login';
+      var links = document.querySelectorAll('nav a[href]');
+      for (var l = 0; l < links.length; l++) {
+        var href = new URL(links[l].getAttribute('href'), location.href);
+        if (href.origin === location.origin && href.pathname === '/u/login') login = true;
+      }
+      send({ok:false, error:login ? 'NOT_LOGGED_IN' : 'ACCOUNT_UNVERIFIED'}); return;
+    }
+    if (account !== ${JSON.stringify(expectedUid)}) { send({ok:false, error:'ACCOUNT_MISMATCH'}); return; }
+  `
+}
+
 function buildInjectScript(vid, payload, expectedUid) {
   const payloadJson = JSON.stringify(payload)
   const vidJson = JSON.stringify(vid)
@@ -403,13 +433,13 @@ function buildInjectScript(vid, payload, expectedUid) {
   function send(obj){ try { obj.__vndbestLengthVote = 1; window.mobileApp.postMessage({detail: obj}); } catch(e){} }
   try {
     // 没登录时页面会落在登录页 / 没有 pagevars
+    ${buildAccountCheckScript(expectedUid)}
     var el = document.getElementById('pagevars');
     if (!el) { send({ok:false, error: (location.pathname.indexOf('login') >= 0 ? 'NOT_LOGGED_IN' : 'NO_PAGEVARS')}); return; }
     var pv = JSON.parse(el.textContent || el.innerText || '{}');
-    if (String(pv.uid || '').replace(/^u/, '') !== ${JSON.stringify(String(expectedUid).replace(/^u/, ''))}) { send({ok:false, error:'ACCOUNT_MISMATCH'}); return; }
     var w = pv.widget && pv.widget.VNLengthVote;
     var d = w && w[0] && w[0][1];
-    if (!d) { send({ok:false, error: (pv.uid ? 'NO_WIDGET' : 'NOT_LOGGED_IN')}); return; }
+    if (!d) { send({ok:false, error:'NO_WIDGET'}); return; }
 
     // 页面给的「可投票版本」才是权威白名单
     var avail = d.releases || [];
@@ -658,13 +688,13 @@ function buildReadMineScript(vid, expectedUid) {
   var vid = ${vidJson};
   function send(obj){ try { obj.__vndbestLengthVote = 1; window.mobileApp.postMessage({detail: obj}); } catch(e){} }
   try {
+    ${buildAccountCheckScript(expectedUid)}
     var el = document.getElementById('pagevars');
     if (!el) { send({ok:false, error: (location.pathname.indexOf('login') >= 0 ? 'NOT_LOGGED_IN' : 'NO_PAGEVARS')}); return; }
     var pv = JSON.parse(el.textContent || el.innerText || '{}');
-    if (String(pv.uid || '').replace(/^u/, '') !== ${JSON.stringify(String(expectedUid).replace(/^u/, ''))}) { send({ok:false, error:'ACCOUNT_MISMATCH'}); return; }
     var w = pv.widget && pv.widget.VNLengthVote;
     var d = w && w[0] && w[0][1];
-    if (!d) { send({ok:false, error: (pv.uid ? 'NO_WIDGET' : 'NOT_LOGGED_IN')}); return; }
+    if (!d) { send({ok:false, error:'NO_WIDGET'}); return; }
     var votes = (d.votes || []).map(function(v){
       return {
         id: v.id,
