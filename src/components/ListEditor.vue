@@ -52,7 +52,7 @@ onMounted(() => dialog.value.showModal())
           {{ t('vn.status.my_vote') }} (1–10)
           <input v-model.number="vote" type="number" inputmode="decimal" min="1" max="10" step="0.1" :placeholder="t('vn.status.no_vote')" class="w-28" />
         </label>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="date-fields grid gap-3">
           <label>{{ t('vn.status.started') }}<input v-model="started" type="date" class="mt-1 w-full min-w-0" /></label>
           <label>{{ t('vn.status.finished_date') }}<input v-model="finished" type="date" class="mt-1 w-full min-w-0" /></label>
         </div>
@@ -60,7 +60,7 @@ onMounted(() => dialog.value.showModal())
         <p v-if="invalidDates || error" class="text-xs text-red-500" role="alert">{{ invalidDates ? c('checkDates') : error }}</p>
         <footer class="flex justify-end gap-2">
           <button type="button" class="px-4 py-2" @click="emit('close')">{{ t('common.cancel') }}</button>
-          <button type="submit" class="rounded-lg bg-sky-700 px-5 py-2 text-white disabled:opacity-50" :disabled="!!invalidDates">{{ busy ? t('common.loading') : t('common.save') }}</button>
+          <button type="submit" class="action disabled:opacity-50" :disabled="!!invalidDates">{{ busy ? t('common.loading') : t('common.save') }}</button>
         </footer>
       </fieldset>
     </form>
@@ -68,5 +68,7 @@ onMounted(() => dialog.value.showModal())
 </template>
 
 <style scoped>
-input:not([type=checkbox]), textarea { border: 1px solid #8885; padding: .55rem; border-radius: .5rem; background: transparent; color: inherit; }
+.date-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+input[type=checkbox] { accent-color: var(--accent); }
+input:not([type=checkbox]), textarea { border: 1px solid var(--line); padding: .55rem; border-radius: .65rem; background: var(--canvas); color: inherit; }
 </style>

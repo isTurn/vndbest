@@ -115,7 +115,7 @@ async function draw(all) {
 <template>
   <fieldset :disabled="disabled" class="min-w-0 space-y-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
-      <select class="control min-w-0 flex-1" :aria-label="w('智能收藏夹', 'Smart folders', 'スマートフォルダー')" :value="rule?.id ?? ''" :disabled="failed"
+      <select class="control min-w-0 flex-1 basis-24" :aria-label="w('智能收藏夹', 'Smart folders', 'スマートフォルダー')" :value="rule?.id ?? ''" :disabled="failed"
         @change="draft = null; emit('apply', rules.find(r => r.id === Number($event.target.value)) || null)">
         <option value="">{{ w('智能收藏夹', 'Smart folders', 'スマートフォルダー') }}</option>
         <option v-for="r in rules" :key="r.id" :value="r.id">{{ r.name }}</option>
@@ -164,7 +164,7 @@ async function draw(all) {
       </div>
     </form>
     <div v-if="drawOpen" class="flex flex-wrap items-center gap-2 rounded-xl bg-neutral-100 p-3 dark:bg-neutral-800">
-      <select v-model="drawLabel" class="control min-w-0 flex-1" :disabled="drawing" :aria-label="w('抽取范围', 'Draw from', '抽選対象')">
+      <select v-model="drawLabel" class="control min-w-0 flex-1 basis-24" :disabled="drawing" :aria-label="w('抽取范围', 'Draw from', '抽選対象')">
         <option :value="null">{{ w('当前筛选', 'Current results', '現在の絞り込み') }}</option>
         <option :value="5">{{ t('vn.status.wishlisted') }}</option>
         <option v-for="l in folders" :key="l.id" :value="l.id">{{ l.label }}</option>
@@ -179,7 +179,7 @@ async function draw(all) {
 </template>
 
 <style scoped>
-.control { padding: .5rem .65rem; line-height: 1rem; border: 1px solid #8885; border-radius: .55rem; background: var(--ion-background-color, transparent); }
+.control { padding: .5rem .65rem; line-height: 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
 .primary { background: #0369a1; border-color: transparent; color: white; }
 .control:disabled { opacity: .5; }
 </style>

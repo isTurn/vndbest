@@ -28,7 +28,7 @@ function save() {
 }
 </script>
 <template>
-  <div class="tools" @click="finish"><div class="flex flex-wrap gap-1 text-xs">
+  <div class="tools novel-actions" @click="finish"><div class="flex flex-wrap gap-1 text-xs">
     <button v-if="quick" :disabled="isFavorite(vn.id)" @click="run(save)">★ {{ w('本地收藏','Save','お気に入り') }}</button>
     <button @click="run(() => pick('compare',vn.id))">{{ picks.compare.includes(vn.id) ? '✓' : '+' }} {{ w('对比','Compare','比較') }}</button>
     <router-link v-if="picks.compare.length >= 2" to="/compare">{{ w('查看对比','View comparison','比較する') }} →</router-link>
@@ -40,3 +40,13 @@ function save() {
     <router-link v-if="quick" :to="'/vn/'+vn.id+'?cross=1'">{{ w('跨站搜索','Site search','横断検索') }}</router-link>
   </div></div>
 </template>
+
+<style scoped>
+.novel-actions :is(button,a) {
+  border-radius: .75rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: .55rem .7rem;
+}
+.novel-actions :is(button,a):active { background: var(--accent-soft); }
+</style>

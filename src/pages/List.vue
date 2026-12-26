@@ -400,7 +400,7 @@ async function perform(action) {
     <ion-content :data-pull="cloud && !selecting && !busy && !editor ? true : null" @pullrefresh="refresh">
       <div class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
         <div class="tools">
-          <input  :value="term" @input="term = $event.target.value" type="search" :placeholder="cloud ? w('筛选已加载作品','Filter loaded entries','読み込み済みを検索') : w('搜索标题或笔记','Find title or note','タイトル・メモ検索')" />
+          <input :value="term" @input="term = $event.target.value" type="search" :placeholder="cloud ? w('筛选已加载作品','Filter loaded entries','読み込み済みを検索') : w('搜索标题或笔记','Find title or note','タイトル・メモ検索')" />
           <div class="line">
             <label><input type="checkbox" :checked="unfiled" @change="unfiled = $event.target.checked" /> {{ w('待整理','Unfiled','未整理') }}</label>
             <label><input type="checkbox" :checked="chinese" @change="chinese = $event.target.checked" /> 中文</label>
@@ -411,9 +411,9 @@ async function perform(action) {
         <SmartFolders :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy" :labels="labels"
           :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
           @apply="applyRule" />
-        <div class="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-800">
+        <div class="source-tabs grid grid-cols-2 gap-1 rounded-xl p-1">
           <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="rounded-lg py-2 font-medium"
-            :disabled="busy" :class="cloud === remoteSource && 'bg-white shadow-xs dark:bg-neutral-700'" :aria-pressed="cloud === remoteSource"
+            :disabled="busy" :aria-pressed="cloud === remoteSource"
             @click="cloud !== remoteSource && switchSource(remoteSource)">
             {{ c(remoteSource ? 'cloud' : 'local') }}
           </button>
@@ -498,7 +498,11 @@ async function perform(action) {
 </template>
 
 <style scoped>
-.control { padding: .5rem .65rem; font-size: .75rem; line-height: 1rem; border: 1px solid #8885; border-radius: .55rem; background: var(--ion-background-color, transparent); }
+.source-tabs { background: var(--accent-soft); color: var(--muted); }
+.source-tabs [aria-pressed=true] { color: var(--accent-ink); background: var(--surface); font-weight: 600; box-shadow: var(--card-shadow); }
+.tools label { display: inline-flex; gap: .4rem; align-items: center; }
+.tools input[type=checkbox] { width: 1rem; height: 1rem; }
+.control { padding: .5rem .65rem; font-size: .75rem; line-height: 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
 .primary { background: #0369a1; border-color: transparent; color: white; }
 .control:disabled { opacity: .5; }
 </style>

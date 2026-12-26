@@ -24,6 +24,7 @@
  * - default: 完全自定义中间内容（少用）
  */
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 
@@ -75,6 +76,7 @@ const props = defineProps({
 const emit = defineEmits(['back'])
 
 const router = useRouter()
+const { t } = useI18n()
 
 const resolvedShowBack = computed(() => {
   if (props.showBack !== undefined) return props.showBack
@@ -123,6 +125,7 @@ function handleBack() {
         <button
           v-if="resolvedShowBack"
           type="button"
+          :aria-label="t('common.go_back')"
           @click="handleBack"
           class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-600 transition active:scale-95 cursor-pointer"
         >
@@ -148,6 +151,7 @@ function handleBack() {
           <button
             v-if="resolvedShowBack"
             type="button"
+            :aria-label="t('common.go_back')"
             @click="handleBack"
             class="grid h-10 w-10 place-items-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 shadow-xs active:scale-95 transition-transform cursor-pointer shrink-0"
           >
@@ -155,9 +159,9 @@ function handleBack() {
           </button>
           <div
             v-else-if="icon"
-            class="grid h-10 w-10 place-items-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 shadow-xs shrink-0"
+            class="app-header-icon grid size-11 place-items-center shrink-0"
           >
-            <Icon :icon="icon" class="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+            <Icon :icon="icon" class="size-6" />
           </div>
         </slot>
 
@@ -168,7 +172,7 @@ function handleBack() {
               class="font-bold tracking-tight text-neutral-900 dark:text-neutral-100"
               :class="mode === 'detail'
                 ? 'text-lg truncate'
-                : 'text-2xl'"
+                : 'text-[1.35rem] leading-tight'"
             >
               {{ title }}
             </h1>
@@ -176,7 +180,7 @@ function handleBack() {
               v-if="subtitle"
               :class="mode === 'detail'
                 ? 'text-[10px] text-neutral-400 dark:text-neutral-500 uppercase tracking-widest'
-                : 'text-xs text-neutral-500 dark:text-neutral-400'"
+                : 'mt-0.5 text-xs text-neutral-500 dark:text-neutral-400'"
             >
               {{ subtitle }}
             </p>

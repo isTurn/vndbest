@@ -166,6 +166,20 @@ async function handleRecoverEnvironment(sandbox) {
 const activeSection = computed(() => route.meta.settingsSection || 'root')
 
 const settingsQuery = ref('')
+const settingsShortcuts = computed(() => [
+  { path: '/preferences', title: t('settings.preferences'), icon: 'lucide:sliders-horizontal' },
+  { path: '/sync', title: t('settings.sync_center'), icon: 'lucide:refresh-cw' }
+].filter(row => matchesQuery(row.title)))
+
+function matchesQuery(text) {
+  return text.toLowerCase().includes(settingsQuery.value.trim().toLowerCase())
+}
+
+const showAccount = computed(() => matchesQuery([
+  t('settings.account_sync'),
+  username.value || t('settings.not_logged_in'),
+  t(username.value ? 'settings.logged_in_desc' : 'settings.login_sync_desc')
+].join(' ')))
 const settingsSections = computed(() => [
   {
     key: 'appearance',
@@ -203,7 +217,8 @@ const settingsSections = computed(() => [
     description: t('settings.sections.about.description'),
     icon: SETTINGS_SECTION_ICONS.about
   }
-].filter(row => (row.title + row.description).toLowerCase().includes(settingsQuery.value.trim().toLowerCase())))
+])
+const filteredSections = computed(() => settingsSections.value.filter(row => matchesQuery(row.title + row.description)))
 
 const activeSectionMeta = computed(() => {
   return settingsSections.value.find(section => section.key === activeSection.value) || null
@@ -507,13 +522,13 @@ const themeOptions = [
     />
     <ion-content>
       <div
-        class="page-container space-y-6"
+        class="page-container space-y-4"
         :class="activeSection === 'root' ? 'pb-24' : 'pb-8'"
       >
 
-        <div v-if="activeSection === 'root'" class="tools">
-          <input type="search" v-model="settingsQuery" :placeholder="t('settings.title') + '…'" />
-          <router-link class="action" to="/preferences">{{ t('settings.sections.appearance.title') }} · {{ t('settings.sections.storage.title') }} ＋</router-link>
+        <div v-if="activeSection === 'root'" class="relative">
+          <Icon icon="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-neutral-400" />
+          <input type="search" class="search-field w-full pl-10 pr-3 text-sm" v-model="settingsQuery" :placeholder="t('settings.search_sections')" :aria-label="t('settings.search_sections')" />
         </div>
         <div
           v-if="apiEnvironment.error"
@@ -539,27 +554,28 @@ const themeOptions = [
         </div>
 
         <template v-if="activeSection === 'root'">
-          <button @click="router.push('/sync')" class="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm font-semibold dark:border-neutral-700">
-            <Icon icon="lucide:refresh-cw" class="size-5 text-teal-500" />
-            {{ locale === 'zh' ? '同步中心' : locale === 'ja' ? '同期センター' : 'Sync center' }}
-            <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
-          </button>
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-3">
+          <div v-if="settingsShortcuts.length" class="grid grid-cols-2 gap-3">
+            <button v-for="shortcut in settingsShortcuts" :key="shortcut.path" @click="router.push(shortcut.path)"
+              class="flex items-center justify-center gap-2 rounded-2xl py-3 px-2 text-sm font-semibold bg-[var(--accent-soft)] text-[var(--accent-ink)] active:opacity-75">
+              <Icon :icon="shortcut.icon" class="size-5 shrink-0" />{{ shortcut.title }}
+            </button>
+          </div>
+          <div v-if="showAccount" class="panel space-y-3">
             <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.account_sync') }}</h2>
 
             <button
               @click="goToLogin"
               class="w-full flex items-center justify-between rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-3 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700"
             >
-              <div class="flex items-center gap-3">
-                <div class="grid h-10 w-10 place-items-center rounded-full bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
+              <div class="flex min-w-0 items-center gap-3">
+                <div class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
                   <Icon icon="lucide:user" class="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
                 </div>
-                <div>
-                  <div class="text-sm font-medium text-neutral-800 dark:text-neutral-200">
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-medium text-neutral-800 dark:text-neutral-200">
                     {{ username ? username : t('settings.not_logged_in') }}
                   </div>
-                  <div class="text-[10px] text-neutral-400 dark:text-neutral-500">
+                  <div class="text-xs text-neutral-500">
                     {{ username ? t('settings.logged_in_desc') : t('settings.login_sync_desc') }}
                   </div>
                 </div>
@@ -582,20 +598,21 @@ const themeOptions = [
             </button>
           </div>
 
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2 shadow-xs">
+          <p v-if="!filteredSections.length && !showAccount && !settingsShortcuts.length" role="status" class="text-center text-sm py-8 text-neutral-500">{{ t('home.no_results') }}</p>
+          <div v-if="filteredSections.length" class="settings-sections panel">
             <button
-              v-for="section in settingsSections"
+              v-for="section in filteredSections"
               :key="section.key"
               @click="openSection(section.key)"
               class="w-full flex items-center justify-between gap-3 rounded-lg px-3 py-3 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700"
             >
               <div class="flex min-w-0 items-center gap-3">
-                <div class="grid h-10 w-10 place-items-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                <div class="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
                   <Icon :icon="section.icon" class="h-5 w-5" />
                 </div>
                 <div class="min-w-0">
                   <div class="text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ section.title }}</div>
-                  <div class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate">{{ section.description }}</div>
+                  <div class="text-xs text-neutral-500 mt-0.5">{{ section.description }}</div>
                 </div>
               </div>
               <Icon icon="lucide:chevron-right" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
@@ -609,13 +626,12 @@ const themeOptions = [
 
             <div class="space-y-2 py-2">
               <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200 whitespace-nowrap">{{ t('settings.theme') }}</label>
-              <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
+              <div class="preference-toggle">
                 <button
                   v-for="opt in themeOptions"
                   :key="opt.value"
                   @click="themeMode = opt.value"
-                  class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
-                  :class="themeMode === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
+                  :aria-pressed="themeMode === opt.value"
                 >
                   <Icon :icon="opt.icon" class="h-4 w-4" />
                   <span>{{ t(opt.labelKey) }}</span>
@@ -625,13 +641,12 @@ const themeOptions = [
 
             <div class="space-y-2 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
               <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200 whitespace-nowrap">{{ t('settings.language') }}</label>
-              <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
+              <div class="preference-toggle">
                 <button
                   v-for="opt in languageOptions"
                   :key="opt.value"
                   @click="currentLang = opt.value"
-                  class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
-                  :class="currentLang === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
+                  :aria-pressed="currentLang === opt.value"
                 >
                   <LanguageFlag :lang="opt.flag" class="h-3.5 w-3.5" />
                   <span>{{ opt.label }}</span>
@@ -648,14 +663,15 @@ const themeOptions = [
               <button
                 type="button"
                 role="switch"
+                :aria-label="t('settings.vndb_translator')"
                 :aria-checked="translatorEnabled"
                 @click="translatorEnabled = !translatorEnabled"
                 class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="translatorEnabled ? 'bg-sky-500' : 'bg-neutral-300 dark:bg-neutral-600'"
+                :class="translatorEnabled ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
               >
                 <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200"
-                  :class="translatorEnabled ? 'translate-x-[20px]' : 'translate-x-0'"
+                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
+                  :class="translatorEnabled ? 'translate-x-5' : 'translate-x-0'"
                 />
               </button>
             </div>
@@ -669,14 +685,15 @@ const themeOptions = [
               <button
                 type="button"
                 role="switch"
+                :aria-label="t('settings.recent_views')"
                 :aria-checked="recentViewsEnabled"
                 @click="recentViewsEnabled = !recentViewsEnabled"
                 class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="recentViewsEnabled ? 'bg-sky-500' : 'bg-neutral-300 dark:bg-neutral-600'"
+                :class="recentViewsEnabled ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
               >
                 <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200"
-                  :class="recentViewsEnabled ? 'translate-x-[20px]' : 'translate-x-0'"
+                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
+                  :class="recentViewsEnabled ? 'translate-x-5' : 'translate-x-0'"
                 />
               </button>
             </div>
@@ -690,14 +707,15 @@ const themeOptions = [
               <button
                 type="button"
                 role="switch"
+                :aria-label="t('settings.latest_chinese_card')"
                 :aria-checked="latestChineseCard"
                 @click="latestChineseCard = !latestChineseCard"
                 class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="latestChineseCard ? 'bg-sky-500' : 'bg-neutral-300 dark:bg-neutral-600'"
+                :class="latestChineseCard ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
               >
                 <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200"
-                  :class="latestChineseCard ? 'translate-x-[20px]' : 'translate-x-0'"
+                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
+                  :class="latestChineseCard ? 'translate-x-5' : 'translate-x-0'"
                 />
               </button>
             </div>
@@ -999,3 +1017,21 @@ const themeOptions = [
     </Teleport>
   </ion-page>
 </template>
+
+<style scoped>
+.preference-toggle { display: flex; flex-wrap: wrap; gap: .2rem; padding: .25rem; background: var(--canvas); border-radius: .85rem; }
+.preference-toggle button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  gap: .35rem;
+  padding: .6rem .35rem;
+  font-size: .75rem;
+  border-radius: .65rem;
+  color: var(--muted);
+}
+.preference-toggle [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
+.settings-sections { padding: .35rem; }
+.settings-sections button + button { border-top: 1px solid var(--line); border-radius: 0; }
+</style>

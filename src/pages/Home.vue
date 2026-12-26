@@ -16,7 +16,7 @@ import { getStats, getReleaseList, getRandomVn, getVnList, getCharacterList, get
 import { useLazyEditor } from '@/composables/useLazyEditor'
 import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
 import { useRecentViews } from '@/composables/useRecentViews'
-import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
+import { usePrivacy } from '@/composables/usePrivacy'
 import { useTranslation, loadDictionaries } from '@/composables/useTranslation'
 import { useImageLoader } from '@/composables/useImageLoader'
 import { useToast } from '@/composables/useToast'
@@ -35,7 +35,7 @@ const { t, locale } = useI18n()
 const { t: label } = useI18n({ useScope: 'local', messages: dashboardMessages })
 const { showToast } = useToast()
 const w = useWords()
-const { getCardAction, getImageAction } = usePrivacy()
+const { getImageAction } = usePrivacy()
 const { list: searches } = useSavedSearches()
 const alerts = ref({})
 function refreshAlerts() {
@@ -138,6 +138,9 @@ onUnmounted(() => { disposed = true; queue.length = 0 })
 watch(() => manager.value, open => { if (!open) refreshAlerts() })
 function refreshHome() {
   syncContext()
+  for (const key of Object.keys(images.states)) {
+    if (images.isError(key)) images.retry(key)
+  }
   for (const job of jobs.value) retry(job.key)
 }
 function retry(key) {
@@ -182,7 +185,7 @@ async function load(job, state) {
     state.items = items
     if (id !== 'saved') prefetchFromItems(items, item => {
       const image = id === 'birthday' ? item.image : getReleaseImage(item)
-      if (getCardAction(id === 'birthday' ? 'vn' : 'release', getImageNsfwLevel(image)) !== 'show') return null
+      if (getImageAction(image, { type: id === 'birthday' ? 'vn' : 'release' }) !== 'show') return null
       return image?.thumbnail || image?.url
     }, Math.min(count, 10))
   } catch {
@@ -205,7 +208,7 @@ function recentCards(count) {
 }
 function birthdayCards(items) {
   return items.flatMap(item => {
-    const action = getCardAction('vn', getImageNsfwLevel(item.image))
+    const action = getImageAction(item.image)
     if (action === 'hide') return []
     if (action === 'blur_card') return [{ id: item.id, name: item.id, image: null, masked: true }]
     return [action === 'show' ? item : { ...item, image: null, masked: true }]
@@ -214,7 +217,8 @@ function birthdayCards(items) {
 function display(type, item) {
   const release = type === 'releases'
   const image = release ? getReleaseImage(item) : item.image
-  const action = release || type === 'vn' ? getCardAction(release ? 'release' : 'vn', getImageNsfwLevel(image)) : 'show'
+  const action = getImageAction(image, { type: release ? 'release' : 'vn' })
+  if (action === 'blur_card') return { id: item.id, title: item.id, langs: [], action }
   const name = type === 'tags' ? translateTagName(item.name) : type === 'traits' ? translateTraitName(item.name) : item.name
   return {
     id: item.id, title: item.alttitle || item.title || name || item.id,
@@ -264,9 +268,9 @@ function closeUpdate(options) {
     <AppHeader mode="page" icon="lucide:home" :title="t('home.title')" :subtitle="t('home.subtitle')" />
     <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
-        <FeatureNav />
         <Dashboard />
-        <div class="flex flex-wrap items-center justify-between gap-2 text-neutral-700 dark:text-neutral-300">
+        <FeatureNav />
+        <div class="home-actions flex flex-wrap items-center justify-between gap-2">
           <button class="flex items-center gap-1.5 py-2 text-xs font-medium disabled:opacity-50" :disabled="managerLoading" :aria-busy="managerLoading" @click="openManager">
             <Icon :icon="managerLoading ? 'eos-icons:loading' : 'lucide:bookmark'" class="size-4" />{{ label('manage') }} ({{ searches.length }})
           </button>
@@ -279,16 +283,21 @@ function closeUpdate(options) {
         <p v-if="!active.length" class="text-sm text-neutral-500">{{ label('noLayout') }}</p>
         <HomeFeed :layout="active">
           <template #stats>
-            <div class="panel flex items-center gap-3">
-              <h2>{{ t('home.stats_short') }}</h2>
+            <div class="panel">
+              <header>
+                <h2>{{ t('home.stats_short') }}</h2>
+                <button class="flex items-center gap-1.5" :disabled="randomLoading" @click="randomVn">
+                  <Icon :icon="randomLoading ? 'eos-icons:loading' : 'lucide:dices'" class="size-4" />{{ t('home.random_vn') }}
+                </button>
+              </header>
               <ion-spinner v-if="sections.stats?.loading" class="size-5" />
               <button v-else-if="sections.stats?.error" class="failure" @click="retry('stats')">{{ label('failed') }} · {{ t('common.retry') }}</button>
-              <div v-else class="grid flex-1 grid-cols-2 gap-1 text-[10px]">
-                <div v-for="field in ['vn','releases','producers','staff']" :key="field" class="flex flex-wrap justify-between gap-1 rounded bg-neutral-100 dark:bg-neutral-800 px-1">
-                  <span>{{ t(`home.${field}`) }}</span><b>{{ sections.stats?.stats?.[field]?.toLocaleString() || '0' }}</b>
+              <div v-else class="platform-stats">
+                <div v-for="field in ['vn','releases','producers','staff']" :key="field">
+                  <b>{{ sections.stats?.stats?.[field]?.toLocaleString() || '0' }}</b>
+                  <span>{{ t('home.' + field) }}</span>
                 </div>
               </div>
-              <button class="ml-auto p-1 text-purple-500" :disabled="randomLoading" :aria-label="t('home.random_vn')" @click="randomVn"><Icon :icon="randomLoading ? 'eos-icons:loading' : 'lucide:dices'" class="size-6" /></button>
             </div>
           </template>
           <template #recent="{ section }">
@@ -297,7 +306,7 @@ function closeUpdate(options) {
               <div class="flex gap-3 overflow-x-auto">
                 <button v-for="item in recentCards(section.count)" :key="item.type + item.id" class="w-20 shrink-0 text-left" @click="router.push(toPath(item))">
                   <div class="relative aspect-[3/4] rounded-lg bg-neutral-100 dark:bg-neutral-800 overflow-hidden grid place-items-center">
-                    <ion-img v-if="item.image" :src="item.image" :alt="item.title" class="size-full object-cover" />
+                    <ion-img v-if="item.image && !images.isError(item.image)" :key="item.image" :src="item.image" alt="" class="size-full object-cover" @ionError="images.onError(item.image)" />
                     <Icon v-else :icon="item.masked ? 'lucide:eye-off' : 'lucide:file-text'" class="size-6" />
                     <span class="absolute left-1 top-1 bg-black/60 text-white text-[9px] rounded px-1">{{ t(`home.recent_type_${item.type}`) }}</span>
                   </div>
@@ -319,11 +328,11 @@ function closeUpdate(options) {
                 <p v-else-if="!sections[`day${i}`]?.items.length" class="text-xs text-neutral-500">{{ t('home.no_birthday') }}</p>
                 <div v-else class="flex gap-2 overflow-x-auto">
                   <button v-for="char in birthdayCards(sections[`day${i}`].items)" :key="char.id" class="w-16 shrink-0 text-center" @click="router.push(`/character/${char.id}`)">
-                    <div class="mx-auto size-12 rounded-xl border-2 overflow-hidden grid place-items-center" :class="i ? 'border-blue-300' : 'border-pink-300'">
-                      <ion-img v-if="char.image?.url" :src="char.image.url" :alt="char.name" class="size-full object-cover" />
+                    <div class="mx-auto size-12 rounded-full overflow-hidden grid place-items-center" :class="i ? 'bg-blue-50 text-blue-500 dark:bg-blue-950' : 'bg-pink-50 text-pink-500 dark:bg-pink-950'">
+                      <ion-img v-if="char.image?.url && !images.isError(char.image.url)" :key="char.image.url" :src="char.image.url" alt="" class="size-full object-cover" @ionError="images.onError(char.image.url)" />
                       <Icon v-else :icon="char.masked ? 'lucide:eye-off' : 'lucide:user'" />
                     </div>
-                    <div class="mt-1 truncate text-[10px]">{{ char.masked ? char.id : (char.original || char.name) }}</div>
+                    <div class="mt-1.5 truncate text-[.7rem]">{{ char.masked ? char.id : (char.original || char.name) }}</div>
                   </button>
                 </div>
               </div>
@@ -348,8 +357,8 @@ function closeUpdate(options) {
                     <Icon v-else-if="images.isError(item.id)" icon="lucide:refresh-cw" @click.stop="images.retry(item.id)" />
                     <ion-img v-else :key="images.getRetryCount(item.id)" :src="images.resolveSrc(item.id, item.image)" :alt="item.title" class="size-full object-cover" @ionImgWillLoad="images.onWillLoad(item.id)" @ionImgDidLoad="images.onLoad(item.id)" @ionError="images.onError(item.id)" />
                   </span>
-                  <span class="min-w-0"><span class="block truncate text-xs font-medium">{{ item.title }}</span>
-                    <span class="flex flex-wrap gap-2 items-center text-neutral-500 text-[10px]">{{ item.subtitle }}
+                  <span class="min-w-0"><span class="block truncate text-sm font-medium">{{ item.title }}</span>
+                    <span class="flex flex-wrap gap-2 items-center text-neutral-500 text-[.7rem]">{{ item.subtitle }}
                       <span v-for="lang in item.langs" :key="lang" class="inline-flex gap-1 items-center"><LanguageFlag :lang="lang" class="size-2" />{{ t(`settings.lang_names.${lang}`, lang) }}</span>
                     </span>
                   </span>
@@ -365,8 +374,14 @@ function closeUpdate(options) {
 </template>
 
 <style scoped>
-.panel { padding: 1rem; border-radius: .85rem; border: 1px solid #8884; background: var(--ion-card-background, var(--ion-background-color, white)); }
+.home-actions { color: var(--muted); border-top: 1px solid var(--line); padding-top: .55rem; margin-bottom: .55rem; }
+.home-actions :deep(svg), header button { color: var(--accent-ink); }
+.platform-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem .25rem; text-align: center; }
+.panel { container-type: inline-size; }
+@container (max-width: 17.5rem) { .platform-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.platform-stats b { display: block; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.platform-stats span { font-size: .71rem; color: var(--muted); }
 header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .65rem; font-size: .75rem; }
-h2 { font-size: .875rem; font-weight: 600; margin: 0; }
+h2 { font-size: .96rem; font-weight: 700; margin: 0; }
 .failure { font-size: .75rem; color: #dc5858; padding-block: .5rem; }
 </style>

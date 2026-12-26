@@ -14,6 +14,7 @@ import { resolveVndbInput } from '@/utils/vndbLink'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { useSearchLabels } from '@/i18n/searchExtras'
 import { getReleaseImageUrl } from '@/utils/releaseImage'
+import { useToast } from '@/composables/useToast'
 import { useSearchHistory } from '@/composables/useSearchHistory'
 import { pendingSharedImage } from '@/utils/sharedImage'
 import {
@@ -39,7 +40,6 @@ const libraryItems = computed(() => [
     title: t('library.vn'),
     icon: 'lucide:gamepad-2',
     color: 'text-blue-500',
-    bgColor: 'bg-blue-50',
     path: '/browse/vn'
   },
   {
@@ -47,7 +47,6 @@ const libraryItems = computed(() => [
     title: t('library.releases'),
     icon: 'lucide:package',
     color: 'text-purple-500',
-    bgColor: 'bg-purple-50',
     path: '/browse/releases'
   },
   {
@@ -55,7 +54,6 @@ const libraryItems = computed(() => [
     title: t('library.producers'),
     icon: 'lucide:building-2',
     color: 'text-orange-500',
-    bgColor: 'bg-orange-50',
     path: '/browse/producers'
   },
   {
@@ -63,7 +61,6 @@ const libraryItems = computed(() => [
     title: t('library.characters'),
     icon: 'lucide:user-circle',
     color: 'text-pink-500',
-    bgColor: 'bg-pink-50',
     path: '/browse/characters'
   },
   {
@@ -71,7 +68,6 @@ const libraryItems = computed(() => [
     title: t('library.staff'),
     icon: 'lucide:users',
     color: 'text-green-500',
-    bgColor: 'bg-green-50',
     path: '/browse/staff'
   },
   {
@@ -79,7 +75,6 @@ const libraryItems = computed(() => [
     title: t('library.tags'),
     icon: 'lucide:tags',
     color: 'text-indigo-500',
-    bgColor: 'bg-indigo-50',
     path: '/browse/tags'
   },
   {
@@ -87,7 +82,6 @@ const libraryItems = computed(() => [
     title: t('library.traits'),
     icon: 'lucide:fingerprint',
     color: 'text-amber-500',
-    bgColor: 'bg-amber-50',
     path: '/browse/traits'
   }
 ])
@@ -105,11 +99,16 @@ const { groups, isSearching, search, retry, reset, refreshPrivacy } = useGlobalS
   characters: getCharacterList, staff: getStaffList, tags: getTagList, traits: getTraitList
 }, libraryItems, normalizeItem)
 const visible = ref(false)
+const quick = ref(null)
+const failedImages = ref(new Set())
 onIonViewWillEnter(() => {
   visible.value = true
   refreshPrivacy()
 })
-onIonViewWillLeave(() => { visible.value = false })
+onIonViewWillLeave(() => {
+  visible.value = false
+  quick.value = null
+})
 const waiting = ref(false)
 
 const {
@@ -120,14 +119,22 @@ const {
   clear: clearSearchHistory
 } = useSearchHistory()
 
-const pins = ref(readJson('vndbest_pinned_terms', []))
+const { showToast } = useToast()
+const pinKey = 'vndbest_pinned_terms'
+const storedPins = readJson(pinKey, [])
+const validPins = Array.isArray(storedPins) ? storedPins.filter(term => typeof term === 'string' && term.trim()) : []
+const pins = ref([...new Set(validPins)].slice(0, 20))
 function pin(term) {
-  const next = pins.value.filter(text=>text!==term)
+  const next = pins.value.filter(text => text !== term)
   if (next.length === pins.value.length) next.unshift(term)
-  localStorage.setItem('vndbest_pinned_terms', JSON.stringify(next.slice(0,20)))
-  pins.value = next.slice(0,20)
+  const updated = next.slice(0, 20)
+  try {
+    localStorage.setItem(pinKey, JSON.stringify(updated))
+    pins.value = updated
+  } catch {
+    showToast(t('library.pin_failed'), 'error')
+  }
 }
-const quick = ref(null)
 function highlight(text) {
   const i = text.toLowerCase().indexOf(query.value.trim().toLowerCase())
   if (i < 0) return [text]
@@ -279,6 +286,7 @@ function openResult(item) {
 
 // Invalidate immediately, including A → B → A during the debounce window.
 watch(query, value => {
+  failedImages.value.clear()
   clearTimeout(debounceTimer)
   reset()
   waiting.value = Boolean(value.trim() && !directPath.value)
@@ -298,7 +306,7 @@ onUnmounted(() => {
   <ion-page>
   <AppHeader mode="page" icon="lucide:search" :title="t('library.title')" :subtitle="t('library.description')" />
   <ion-content>
-  <div class="page-container pb-24 space-y-6">
+  <div class="page-container pb-24 space-y-4">
 
     <!-- 全局搜索框 -->
     <div class="relative">
@@ -317,12 +325,15 @@ onUnmounted(() => {
         @input="onInput"
         @keydown.enter="submitSearch"
         type="text"
+        enterkeyhint="search"
         :placeholder="t('library.search_placeholder')"
-        class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 pl-9 pr-9 py-2.5 text-sm text-neutral-900 dark:text-neutral-100 outline-none transition focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 placeholder-neutral-400 dark:placeholder-neutral-500"
+        class="search-field w-full pl-10 pr-10 text-sm transition placeholder-neutral-400"
+        :aria-label="t('library.search_placeholder')"
       />
       <button
         v-if="query"
         @click="clearQuery"
+        :aria-label="t('common.clear')"
         class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
       >
         <Icon icon="lucide:x" class="h-3.5 w-3.5" />
@@ -334,20 +345,29 @@ onUnmounted(() => {
     <button
       v-if="!hasSearched"
       @click="pickImage"
-      class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-neutral-200 dark:border-neutral-700 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 transition hover:border-neutral-300 dark:hover:border-neutral-600 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+      class="flex w-full items-center gap-2 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] px-4 py-3 text-sm font-medium active:opacity-75"
     >
       <Icon icon="lucide:image-plus" class="h-4 w-4" />
       {{ t('image_search.entry') }}
-      <Icon icon="lucide:chevron-right" class="h-3.5 w-3.5" />
+      <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
     </button>
 
     <LocalSearch v-if="visible && query.trim()" :query="query" :history="searchHistory" @select="pickHistory" />
-    <div v-if="!hasSearched && pins.length" class="tools"><div>
-      <span v-for="term in pins" :key="term"><button @click="pickHistory(term)">{{ term }}</button><button @click="pin(term)">★</button></span>
-    </div></div>
-    <div v-if="quick" class="fixed inset-0 z-[250] flex items-end justify-center bg-black/40" @click.self="quick = null">
-      <div class="w-full max-w-xl bg-white p-6 pb-12 dark:bg-neutral-900"><strong>{{ quick.title }}</strong><NovelActions :vn="quick" quick @close="quick = null" /></div>
+    <div v-if="!hasSearched && pins.length" class="flex flex-wrap gap-2">
+      <span v-for="term in pins" :key="term" class="flex items-center max-w-full rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-xs">
+        <button class="truncate pl-3 py-2" @click="pickHistory(term)">{{ term }}</button>
+        <button class="px-2 py-1.5" :aria-label="t('library.unpin')" @click="pin(term)">★</button>
+      </span>
     </div>
+    <Teleport to="body">
+      <div v-if="quick" class="fixed inset-0 z-[250] flex items-end justify-center bg-black/40" @click.self="quick = null" @keydown.esc="quick = null">
+        <section role="dialog" aria-modal="true" class="sheet-safe-bottom w-full max-w-xl max-h-[80vh] overflow-auto rounded-t-3xl bg-white p-5 dark:bg-neutral-900">
+          <button class="float-right p-2" :aria-label="t('common.cancel')" @click="quick = null"><Icon icon="lucide:x" /></button>
+          <strong class="wrap-anywhere">{{ quick.title }}</strong>
+          <NovelActions :vn="quick" quick @close="quick = null" />
+        </section>
+      </div>
+    </Teleport>
     <!-- 搜索历史：仅在还没开始搜索时展示，避免占满结果区 -->
     <section v-if="!hasSearched && !searchHistoryEmpty" class="space-y-2">
       <div class="flex items-center justify-between">
@@ -373,7 +393,7 @@ onUnmounted(() => {
             @click="pickHistory(kw)"
             class="min-w-0 truncate text-xs text-neutral-700 transition hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100 cursor-pointer"
           >{{ kw }}</button>
-          <button class="text-amber-500" @click="pin(kw)">{{ pins.includes(kw) ? '★':'☆' }}</button>
+          <button class="text-amber-500 p-1" :aria-label="t(pins.includes(kw) ? 'library.unpin' : 'library.pin')" @click="pin(kw)">{{ pins.includes(kw) ? '★':'☆' }}</button>
           <button
             @click.stop="removeSearchHistory(kw)"
             :title="t('library.search_history_remove')"
@@ -428,11 +448,13 @@ onUnmounted(() => {
               class="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:scale-[0.99] border-b border-neutral-50 dark:border-neutral-800 last:border-b-0"
             >
               <img
-                v-if="item.image"
+                v-if="item.image && !failedImages.has(item.image)"
+                :key="item.image"
                 :src="item.image"
+                @error="failedImages.add(item.image)"
                 alt=""
                 loading="lazy"
-                :class="['h-11 w-8 shrink-0 rounded object-cover bg-neutral-100 dark:bg-neutral-800', item.masked ? 'blur-md' : '']"
+                class="h-11 w-8 shrink-0 rounded object-cover bg-neutral-100 dark:bg-neutral-800"
               />
               <div v-else class="grid h-11 w-8 shrink-0 place-items-center rounded bg-neutral-50 dark:bg-neutral-800">
                 <Icon :icon="item.masked ? 'lucide:eye-off' : group.icon" :class="['h-4 w-4', group.color]" />
@@ -452,23 +474,23 @@ onUnmounted(() => {
 
     <!-- 默认：分类入口卡片网格 -->
     <template v-else>
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 pt-1">
         <Icon icon="lucide:layout-grid" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+        <h2 class="text-sm font-semibold text-neutral-700 dark:text-neutral-200">
           {{ t('library.categories') }}
         </h2>
       </div>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="category-grid grid gap-3">
         <button
           v-for="item in libraryItems"
           :key="item.id"
           @click="navigateTo(item.path)"
-          class="flex items-center gap-3 p-4 rounded-xl border border-neutral-100 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm transition-all hover:border-neutral-300 dark:hover:border-neutral-600 hover:shadow-md active:scale-[0.98] text-left group"
+          class="panel flex items-center gap-3 transition-transform active:scale-[0.98] text-left group"
         >
-          <div :class="['grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors group-hover:scale-110', item.bgColor]">
-            <Icon :icon="item.icon" :class="['h-5 w-5', item.color]" />
+          <div class="shortcut-icon grid size-10 shrink-0 place-items-center" :class="item.color">
+            <Icon :icon="item.icon" class="size-5" />
           </div>
-          <h3 class="font-bold text-neutral-900 dark:text-neutral-100 truncate">{{ item.title }}</h3>
+          <h3 class="text-sm font-semibold wrap-anywhere">{{ item.title }}</h3>
         </button>
       </div>
     </template>
@@ -476,3 +498,8 @@ onUnmounted(() => {
   </ion-content>
   </ion-page>
 </template>
+
+<style scoped>
+.category-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.category-grid button { padding: .9rem .8rem; }
+</style>

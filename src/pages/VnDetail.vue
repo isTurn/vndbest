@@ -1993,7 +1993,7 @@ onUnmounted(stopAccountScope)
       <!-- 不再套一层带边框/底色的卡片：上半区内容直接铺在页面上，避免多出一圈框 -->
       <div class="flex flex-col items-center sm:flex-row sm:items-start gap-4">
         <div
-          class="relative flex-shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm"
+          class="relative flex-shrink-0 overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-md"
           :class="[ vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'w-full max-w-[280px] aspect-[4/3]' : 'w-full max-w-[180px] aspect-[3/4]' ]"
         >
           <PrivacyImage :image="vn.image" context="detail" :alt="vn.title || ''" class="h-full w-full" />
@@ -2021,7 +2021,7 @@ onUnmounted(stopAccountScope)
             :handleCrossSearchClick="handleCrossSearchClick" :crossSearchChips="crossSearchChips"
             :pickCrossSearchTitle="pickCrossSearchTitle" v-model:showCrossSearch="showCrossSearch" />
 
-          <div class="grid grid-cols-[80px_1fr] items-start gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+          <div class="panel grid grid-cols-[minmax(4rem,25%)_minmax(0,1fr)] items-start gap-2 text-xs text-neutral-600 dark:text-neutral-400 wrap-anywhere">
             <NovelBasics
             :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
             :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
@@ -2055,9 +2055,8 @@ onUnmounted(stopAccountScope)
       </section>
       <section class="min-w-0 space-y-5">
 
-      <!-- 选项卡导航 (Notion Tab Style) -->
-      <div class="border-b border-neutral-200 dark:border-neutral-700 pt-2">
-        <nav class="flex gap-x-[15px] -mb-px overflow-x-auto no-scrollbar" aria-label="Tabs">
+      <div class="detail-tabs">
+        <nav class="flex gap-1 overflow-x-auto no-scrollbar" aria-label="Tabs">
           <button
             v-for="tab in [
               { id: 'releases', name: t('vn.tabs.releases') },
@@ -2073,8 +2072,7 @@ onUnmounted(stopAccountScope)
             :key="tab.id"
             @click="activeTab = tab.id"
             :aria-pressed="activeTab === tab.id"
-            class="whitespace-nowrap pb-2.5 px-0.5 border-b-2 font-medium text-xs transition-colors"
-            :class="[ activeTab === tab.id ? 'border-neutral-900 dark:border-neutral-100 text-neutral-900 dark:text-neutral-100 font-semibold' : 'border-transparent text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600' ]"
+            class="whitespace-nowrap rounded-xl px-3 py-2.5 text-sm transition-colors"
           >
             {{ tab.name }}
           </button>
@@ -2267,7 +2265,10 @@ onUnmounted(stopAccountScope)
 </template>
 
 <style scoped>
-.detail-columns { display: grid; gap: 1.25rem; }
+.detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.detail-tabs { padding: .3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; }
+.detail-tabs button { color: var(--muted); }
+.detail-tabs [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 @media (min-width: 64rem) {
   .detail-container { max-width: 86rem; }
   .detail-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }

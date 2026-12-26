@@ -240,11 +240,11 @@ onIonViewWillLeave(() => {
         <nav class="flex flex-wrap gap-1.5" :aria-label="text('title')">
           <button v-for="key in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key"
             class="rounded-full px-3 py-2 text-xs font-semibold"
-            :class="tab === key ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900' : 'bg-neutral-100 dark:bg-neutral-800'">
+            :class="tab === key ? 'bg-[var(--accent-ink)] text-[var(--surface)]' : 'bg-[var(--surface)] text-[var(--muted)]'">
             {{ text(key) }}
           </button>
         </nav>
-        <section class="space-y-2 rounded-xl border border-neutral-200 p-3 text-xs dark:border-neutral-700">
+        <section class="panel space-y-2 text-xs">
           <template v-if="personal">
             <select v-model="mode" class="rounded-lg p-2 bg-neutral-100 dark:bg-neutral-800">
               <option value="">{{ text('personal') }}</option>

@@ -1,6 +1,12 @@
 import { addIcon } from '@iconify/vue'
 import { APP_ICON_NAMES, PLATFORM_ICON_NAMES } from './icon-names'
 
+import share2 from '@iconify-icons/lucide/share-2'
+import timer from '@iconify-icons/lucide/timer'
+import hardDriveDownload from '@iconify-icons/lucide/hard-drive-download'
+import folderOpen from '@iconify-icons/lucide/folder-open'
+import history from '@iconify-icons/lucide/history'
+import sparkles from '@iconify-icons/lucide/sparkles'
 import search from '@iconify-icons/lucide/search'
 import searchX from '@iconify-icons/lucide/search-x'
 import x from '@iconify-icons/lucide/x'
@@ -255,6 +261,15 @@ const ICON_DATA = {
   [APP_ICON_NAMES.common.trendingUp]: trendingUp,
   // 模板里以字面量 'lucide:loader-circle' 引用，实际复用 loader-2 的图形
   'lucide:loader-circle': loader2,
+  'lucide:share-2': share2,
+  'lucide:timer': timer,
+  'lucide:hard-drive-download': hardDriveDownload,
+  'lucide:folder-open': folderOpen,
+  'lucide:history': history,
+  'lucide:sparkles': sparkles,
+  'lucide:users-round': users,
+  'lucide:cloud-alert': alertTriangle,
+  'lucide:notebook-pen': stickyNote,
   'solar:star-broken': star,
   'solar:star-bold': star,
   'solar:bookmark-bold': bookmark

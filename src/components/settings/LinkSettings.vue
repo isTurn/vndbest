@@ -89,14 +89,15 @@ const touchGalInApp = defineModel('touchGalInApp')
       <button
         type="button"
         role="switch"
+        :aria-label="t('settings.touchgal_inapp')"
         :aria-checked="touchGalInApp"
         @click="touchGalInApp = !touchGalInApp"
         class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-        :class="touchGalInApp ? 'bg-sky-500' : 'bg-neutral-300 dark:bg-neutral-600'"
+        :class="touchGalInApp ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
       >
         <span
-          class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200"
-          :class="touchGalInApp ? 'translate-x-[20px]' : 'translate-x-0'"
+          class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
+          :class="touchGalInApp ? 'translate-x-5' : 'translate-x-0'"
         />
       </button>
     </div>

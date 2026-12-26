@@ -47,17 +47,23 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonApp, IonRouterOutlet } from '@ionic/vue'
-import { useTheme } from '@/composables/useTheme'
+import { installTheme } from '@/composables/useTheme'
 import { useBackground } from '@/composables/useBackground'
 import { useToast } from '@/composables/useToast'
 
-useTheme()
+installTheme()
 const { hasCustomBackground, backgroundLayerStyle } = useBackground()
 const { toastVisible, toastMessage, toastType } = useToast()
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+
+const toastIcon = computed(() => {
+  if (toastType.value === 'error') return 'lucide:x-circle'
+  if (toastType.value === 'success') return 'lucide:check-circle'
+  return 'lucide:info'
+})
 
 const tabs = computed(() => [
   { name: t('nav.home'), path: '/', icon: 'lucide:home' },
@@ -75,6 +81,7 @@ const showTabBar = computed(() => route.meta.showTabBar !== false || route.path 
 /** Tab 高亮：支持 /settings/* 等子路径 */
 function isTabActive(path) {
   if (path === '/') return route.path === '/'
+  if (path === '/library' && route.path.startsWith('/browse/')) return true
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 
@@ -85,7 +92,7 @@ function navigate(path) {
 </script>
 
 <template>
-  <ion-app class="font-sans antialiased" :class="{ 'has-play-timer':timer }">
+  <ion-app class="font-sans antialiased" :class="{ 'has-play-timer': timer, 'has-tabs': showTabBar }">
     <!-- 全局自定义背景：始终 object-cover，可调透明度 + 高斯模糊 -->
     <div
       v-if="hasCustomBackground"
@@ -109,48 +116,31 @@ function navigate(path) {
       <Transition name="app-toast">
         <div
           v-if="toastVisible"
-          class="app-toast-box fixed top-12 z-[9999] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-medium pointer-events-none"
-          :class="toastType === 'success'
-            ? 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800/50 text-green-700 dark:text-green-400'
-            : 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800/50 text-red-700 dark:text-red-400'"
+          class="app-toast-box fixed z-[9999] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium pointer-events-none"
+          :role="toastType === 'error' ? 'alert' : 'status'"
+          :data-type="toastType"
         >
-          <Icon
-            :icon="toastType === 'success' ? 'lucide:check-circle' : 'lucide:x-circle'"
-            class="h-4 w-4 flex-shrink-0"
-          />
+          <Icon :icon="toastIcon" class="size-5 shrink-0" />
           {{ toastMessage }}
         </div>
       </Transition>
     </Teleport>
 
-    <!-- 移动端优先的 Notion-Style 底部 TabBar；底部必须用 env(safe-area-inset-bottom) 避开手势条/Home Indicator
-         滚动时漂移的两个已知诱因都在这里规避：
-         1) 不给这个 fixed 元素本身加 backdrop-filter（模糊底衬拆到内层 absolute 子元素上）；
-         2) 在 .app-tab-bar 里用 translateZ(0) 把它提升为独立合成层，避免跟随内容层重绘而「拖影」。 -->
+    <!-- 底栏独立合成，避免跟随内容区的弹性滚动。 -->
     <nav
       v-if="showTabBar"
       class="app-tab-bar fixed bottom-0 left-0 right-0 z-50"
     >
-      <div
-        class="absolute inset-0 border-t border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-        aria-hidden="true"
-      ></div>
-      <div class="relative mx-auto max-w-2xl flex h-14 items-center justify-around px-2">
+      <div class="mx-auto max-w-2xl flex h-14 items-center px-2">
         <button
           v-for="tab in tabs"
           :key="tab.path"
           @click="navigate(tab.path)"
-          class="flex flex-col items-center justify-center gap-1 w-16 h-full transition relative group"
-          :class="isTabActive(tab.path) ? 'text-neutral-950 dark:text-neutral-50 font-medium' : 'text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300'"
+          class="app-tab flex min-w-0 flex-1 flex-col items-center justify-center h-full"
+          :aria-current="isTabActive(tab.path) ? 'page' : undefined"
         >
-          <Icon :icon="tab.icon" class="h-5 w-5" />
-          <span class="text-[10px] leading-none">{{ tab.name }}</span>
-
-          <!-- 激活指示小条 -->
-          <span
-            v-if="isTabActive(tab.path)"
-            class="absolute bottom-1 w-5 h-0.5 rounded-full bg-neutral-900 dark:bg-neutral-100"
-          ></span>
+          <span class="app-tab-icon grid place-items-center rounded-full"><Icon :icon="tab.icon" class="size-5" /></span>
+          <span class="max-w-full truncate text-[0.7rem] leading-tight">{{ tab.name }}</span>
         </button>
       </div>
     </nav>
@@ -158,25 +148,45 @@ function navigate(path) {
 </template>
 
 <style>
-/* Keep bottom controls reachable behind the persistent timer on cached Ionic pages. */
-.has-play-timer ion-content::part(scroll) { padding-bottom:5rem; }
+/* Reserve space on cached pages too when the third tab is reassigned. */
+.has-tabs .page-container { padding-bottom: 5rem; }
+.has-play-timer ion-content { --padding-bottom: calc(6.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
 /* TabBar 底部安全区：避开 iOS Home Indicator / Android 手势导航条
    同时把这条栏提升成独立合成层：否则在 Android WebView 里，
    fixed 元素会和内容层一起参与滚动重绘，拖动页面时看起来像「跟着走」。
    注意：底衬用不透明纯色，不要用 backdrop-filter —— 它会把元素拉进滚动内容层，
    滚动/回弹时会和内容一起重绘，表现为按钮栏被「拉变形」。 */
 .app-tab-bar {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 20px rgb(20 43 61 / 4%);
   padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
   backface-visibility: hidden;
 }
 
+.app-tab { color: var(--muted); gap: .1rem; font-weight: 500; }
+.app-tab-icon { width: 3rem; height: 1.8rem; transition: background-color .18s, transform .18s; }
+.app-tab:active .app-tab-icon { transform: scale(.91); }
+.app-tab[aria-current] { color: var(--accent-ink); font-weight: 700; }
+.app-tab[aria-current] .app-tab-icon { background: var(--accent-soft); }
+.app-tab[aria-current] svg { stroke-width: 2.4; }
 .app-toast-box {
+  top: calc(1rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  width: max-content;
+  max-width: min(92vw, 32rem);
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
   left: 50%;
   transform: translateX(-50%);
 }
 
+.app-toast-box svg { color: var(--accent-ink); }
+.app-toast-box[data-type="error"] svg { color: #ef5757; }
+.app-toast-box[data-type="success"] svg { color: #16a473; }
 .app-toast-enter-active {
   transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);

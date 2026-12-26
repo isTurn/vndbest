@@ -49,6 +49,7 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     frame = null
     if (!active.value || !scroll) return
     const root = listRoot.value
+    if (!root) return
     const rect = root.getBoundingClientRect()
     // Ionic 隐藏的缓存页面尺寸为零，不能用它覆盖上次的窗口及占位高度。
     if (!scroll.clientHeight || !rect.width) return
@@ -91,7 +92,7 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
 
   // 哨兵始终位于完整高度之后。请求结束后重新观察，防止追加页全隐藏时丢失触底事件。
   watch([active, items, () => props.hasMore, () => props.isLoading, () => props.errorMsg], (_, __, cleanup) => {
-    if (!active.value || !props.hasMore || props.isLoading || props.errorMsg) return
+    if (!active.value || !sentinel.value || !props.hasMore || props.isLoading || props.errorMsg) return
     if (!items.value.length && props.items.length) return loadMore()
     let current = true
     const observer = new IntersectionObserver(entries => {
@@ -111,7 +112,7 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     frame = null
   }
   function enter() {
-    if (disposed) return
+    if (disposed || !listRoot.value) return
     active.value = true
     if (!scroll) return
     scroll.addEventListener('scroll', schedule, { passive: true })
@@ -124,6 +125,7 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
   }
   onMounted(async () => {
     const root = listRoot.value
+    if (!root) return
     page = root.closest('.ion-page')
     // Ionic 的 Vue 路由钩子只调用页面本身；子列表订阅实际页面的 DOM 生命周期。
     page?.addEventListener('ionViewWillLeave', leave)

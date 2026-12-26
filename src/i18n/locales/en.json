@@ -29,6 +29,9 @@
     "clear": "Clear"
   },
   "settings": {
+    "preferences": "Preferences & data",
+    "sync_center": "Sync center",
+    "search_sections": "Search settings categories",
     "title": "Settings",
     "description": "Configure VNDB client settings",
     "account_sync": "Account & Sync",
@@ -287,6 +290,9 @@
     "recent_type_staff": "Staff"
   },
   "library": {
+    "pin": "Pin search",
+    "unpin": "Unpin search",
+    "pin_failed": "Could not save pinned searches. Check available storage.",
     "title": "Search",
     "description": "Search visual novels, releases, producers, staff, characters, tags and traits",
     "view_list": "Browse {name}",

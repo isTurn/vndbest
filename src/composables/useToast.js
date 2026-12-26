@@ -2,7 +2,7 @@ import { ref } from 'vue'
 
 const toastVisible = ref(false)
 const toastMessage = ref('')
-const toastType = ref('success') // 'success' | 'error'
+const toastType = ref('success') // 'success' | 'error' | 'info'
 let toastTimer = null
 
 /**

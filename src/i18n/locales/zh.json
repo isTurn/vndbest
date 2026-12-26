@@ -29,6 +29,9 @@
     "clear": "清空"
   },
   "settings": {
+    "preferences": "偏好与数据",
+    "sync_center": "同步中心",
+    "search_sections": "搜索设置分类",
     "title": "设置",
     "description": "配置 VNDB 客户端设置",
     "account_sync": "账户与同步",
@@ -286,6 +289,9 @@
     "recent_type_staff": "人物"
   },
   "library": {
+    "pin": "置顶搜索词",
+    "unpin": "取消置顶",
+    "pin_failed": "保存置顶搜索词失败，请检查可用存储空间",
     "title": "搜索",
     "description": "全局搜索作品 / 版本 / 会社 / 人物 / 角色 / 标签 / 特征",
     "view_list": "查看 {name} 列表",

@@ -29,6 +29,9 @@
     "clear": "クリア"
   },
   "settings": {
+    "preferences": "設定とデータ",
+    "sync_center": "同期センター",
+    "search_sections": "設定カテゴリを検索",
     "title": "設定",
     "description": "VNDB クライアントの設定を構成します",
     "account_sync": "アカウントと同期",
@@ -287,6 +290,9 @@
     "recent_type_staff": "スタッフ"
   },
   "library": {
+    "pin": "検索語を固定",
+    "unpin": "固定を解除",
+    "pin_failed": "検索語を保存できません。空き容量を確認してください。",
     "title": "検索",
     "description": "作品・リリース・ブランド・人物・キャラ・タグ・特性を横断検索",
     "view_list": "{name} の一覧を見る",

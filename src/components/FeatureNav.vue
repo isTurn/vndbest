@@ -17,10 +17,20 @@ const features = computed(() => [
 ])
 </script>
 <template>
-  <nav class="grid grid-cols-4 sm:grid-cols-8 rounded-2xl border border-neutral-200 bg-white py-2 shadow-xs dark:border-neutral-700 dark:bg-neutral-900">
-    <button v-for="[path,icon,label,tone] of features" :key="path" @click="$router.push(path)" class="flex flex-col items-center gap-1.5 py-1.5 text-[11px] font-medium text-neutral-700 active:opacity-60 dark:text-neutral-200">
-      <span :class="tone" class="relative"><Icon :icon="'lucide:'+icon" class="size-5"/><span v-if="path==='/following' && unreadCount" class="absolute -top-1.5 left-4 min-w-4 rounded-full bg-red-500 px-1 text-[9px] text-white">{{ unreadCount > 99 ? '99+' : unreadCount }}</span></span>
-      {{ label }}
+  <nav class="feature-grid grid gap-y-3">
+    <button v-for="[path,icon,label,tone] of features" :key="path" @click="$router.push(path)"
+      class="flex min-w-0 flex-col items-center gap-1.5 font-medium active:opacity-70">
+      <span :class="tone" class="shortcut-icon relative grid size-10 place-items-center">
+        <Icon :icon="'lucide:' + icon" class="size-5" />
+        <span v-if="path === '/following' && unreadCount" class="absolute -top-1 -right-2 min-w-4 rounded-full bg-red-500 px-1 text-[10px] text-white">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+      </span>
+      <span class="max-w-full wrap-anywhere">{{ label }}</span>
     </button>
   </nav>
 </template>
+
+<style scoped>
+.feature-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: .2rem 0; color: var(--ink); }
+@media (min-width: 640px) { .feature-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.feature-grid button { font-size: clamp(12px, 4.9vw, .75rem); }
+</style>

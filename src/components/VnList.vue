@@ -325,6 +325,10 @@ function getAltTitle(item) {
 }
 
 function getImage(item) { return item.vn?.image || item.image || null }
+function coverSource(item) {
+  const image = getImage(item)
+  return image?.thumbnail || image?.url
+}
 function getReleased(item) {
   if (!options.date) return null
   return item.vn?.released || item.released || ''
@@ -338,8 +342,7 @@ const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow(
   }),
   pickCover(item) {
     if (getItemAction(item) !== 'show') return null
-    const image = getImage(item)
-    return image?.thumbnail || image?.url
+    return coverSource(item)
   },
   props, loadMore: () => emit('loadMore')
 })
@@ -502,7 +505,7 @@ function toggleReverse() {
 <template>
   <div class="space-y-4">
     <!-- 工具栏 -->
-    <div v-if="!forceLayout || showSort" class="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3 px-1">
+    <div v-if="!forceLayout || showSort" class="flex flex-wrap gap-2 items-center justify-between px-1">
       <!-- 左侧：排序 -->
       <div v-if="showSort" class="flex items-center gap-1">
         <BaseSelect
@@ -527,27 +530,24 @@ function toggleReverse() {
       <div v-else></div>
 
       <!-- 右侧：布局切换 -->
-      <div v-if="!forceLayout" class="flex items-center gap-1 shrink-0">
+      <div v-if="!forceLayout" class="layout-toggle flex items-center shrink-0">
         <button
           @click="toggleLayout('list')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="layoutMode === 'list' ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="layoutMode === 'list'"
           :title="t('list.list_view')"
         >
           <Icon icon="lucide:menu" class="h-4 w-4" />
         </button>
         <button
           @click="toggleLayout('waterfall')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="layoutMode === 'waterfall' ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="layoutMode === 'waterfall'"
           :title="t('list.grid_view')"
         >
           <Icon icon="lucide:layout-grid" class="h-4 w-4" />
         </button>
         <button
           @click="toggleLayout('compact')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="layoutMode === 'compact' ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="layoutMode === 'compact'"
           :title="t('list.compact_view')"
         >
           <Icon icon="lucide:list" class="h-4 w-4" />
@@ -580,9 +580,9 @@ function toggleReverse() {
             <template v-else>
               <div class="relative h-full w-full">
                 <ion-img
-                  v-if="getImage(item)?.thumbnail || getImage(item)?.url"
+                  v-if="coverSource(item)"
                   :key="`list-${item.id}-${imageLoader.getRetryCount('list-' + item.id)}`"
-                  :src="imageLoader.resolveSrc('list-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
+                  :src="imageLoader.resolveSrc('list-' + item.id, coverSource(item), getItemAction(item) === 'show')"
                   alt="cover"
                   class="h-full w-full object-cover transition-opacity duration-500"
                   :class="{ 'opacity-0': !imageLoader.isSuccess('list-' + item.id) }"
@@ -593,11 +593,11 @@ function toggleReverse() {
                 <div v-else class="h-full w-full flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 text-neutral-300 dark:text-neutral-600">
                   <Icon icon="lucide:image" class="h-6 w-6" />
                 </div>
-                <div v-if="imageLoader.isLoading('list-' + item.id) && !imageLoader.isError('list-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+                <div v-if="coverSource(item) && imageLoader.isLoading('list-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
                   <ion-spinner name="crescent" class="h-5 w-5 text-neutral-400" />
                 </div>
                 <button
-                  v-if="imageLoader.isError('list-' + item.id)"
+                  v-if="coverSource(item) && imageLoader.isError('list-' + item.id)"
                   class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
                   @click.stop="imageLoader.retry('list-' + item.id)"
                 >
@@ -616,45 +616,43 @@ function toggleReverse() {
             :class="[compact ? 'min-h-20' : 'min-h-28']"
           >
             <div class="space-y-0.5">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2 overflow-hidden">
-                    <span class="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(item) }}</span>
-              <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
-                :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
-                :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
-                @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
-                <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
-                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
-              </button>
-                    <span
-                      v-if="getBadge(item)"
-                      class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0"
-                      :class="[
-                        getBadge(item) === 'main'
-                          ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-900/50'
-                          : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/50 dark:border-neutral-700/50'
-                      ]"
-                    >
-                      {{ translateBadgeOf(item) }}
-                    </span>
-                    <span
-                      v-if="isDoujinRelation(item)"
-                      class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0 border bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-900/50"
-                    >
-                      {{ t('vn.show_doujin') }}
-                    </span>
-                    <span
-                      v-if="getStatusLabel(item)"
-                      class="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0 border"
-                      :class="statusStyle(item)"
-                    >
-                      <Icon v-if="statusIcon(item)" :icon="statusIcon(item)" class="h-2.5 w-2.5 shrink-0" :class="statusIconColor(item)" />
-                      {{ labelText(getStatusLabel(item)) }}
-                    </span>
-                  </div>
-                </div>
-                <span v-if="item.lastmod" class="text-[10px] text-neutral-400 dark:text-neutral-500 shrink-0 mt-0.5">{{ formatDate(item.lastmod) }}</span>
+              <div class="flex items-center gap-2">
+                <span class="flex-1 min-w-0 text-sm font-semibold line-clamp-2 wrap-anywhere">{{ getTitle(item) }}</span>
+                <button v-if="editable" type="button" class="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200"
+                  :aria-label="`${selecting ? t('list.title') : t('vn.status.edit')} · ${getTitle(item)}`"
+                  :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
+                  @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
+                  <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
+                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+                </button>
+              </div>
+              <div v-if="getBadge(item) || isDoujinRelation(item) || getStatusLabel(item) || item.lastmod" class="flex flex-wrap items-center gap-1">
+                <span
+                  v-if="getBadge(item)"
+                  class="text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0"
+                  :class="[
+                    getBadge(item) === 'main'
+                      ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-900/50'
+                      : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/50 dark:border-neutral-700/50'
+                  ]"
+                >
+                  {{ translateBadgeOf(item) }}
+                </span>
+                <span
+                  v-if="isDoujinRelation(item)"
+                  class="text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0 border bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-900/50"
+                >
+                  {{ t('vn.show_doujin') }}
+                </span>
+                <span
+                  v-if="getStatusLabel(item)"
+                  class="inline-flex items-center gap-1 text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0 border"
+                  :class="statusStyle(item)"
+                >
+                  <Icon v-if="statusIcon(item)" :icon="statusIcon(item)" class="h-2.5 w-2.5 shrink-0" :class="statusIconColor(item)" />
+                  {{ labelText(getStatusLabel(item)) }}
+                </span>
+                <span v-if="item.lastmod" class="ml-auto text-[.67rem] text-neutral-500">{{ formatDate(item.lastmod) }}</span>
               </div>
               <slot name="reason" :item="item" />
               <span v-if="getAltTitle(item)" class="text-[10px] text-neutral-400 dark:text-neutral-500 block truncate leading-none">
@@ -742,9 +740,9 @@ function toggleReverse() {
                      竖版封面会把下面的标题区挤到卡片外，看起来「只有封面和评分」 -->
                 <div class="relative w-full aspect-[3/4] overflow-hidden bg-neutral-100 dark:bg-neutral-800">
                   <ion-img
-                    v-if="getImage(item)?.url"
+                    v-if="coverSource(item)"
                     :key="`card-${colIndex}-${item.id}-${imageLoader.getRetryCount('card-' + colIndex + '-' + item.id)}`"
-                    :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
+                    :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, coverSource(item), getItemAction(item) === 'show')"
                     alt="cover"
                     class="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
                     :class="{ 'opacity-0': !imageLoader.isSuccess('card-' + colIndex + '-' + item.id) }"
@@ -755,11 +753,11 @@ function toggleReverse() {
                   <div v-else class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 text-neutral-300 dark:text-neutral-600">
                     <Icon icon="lucide:image" class="h-6 w-6" />
                   </div>
-                  <div v-if="imageLoader.isLoading('card-' + colIndex + '-' + item.id) && !imageLoader.isError('card-' + colIndex + '-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+                  <div v-if="coverSource(item) && imageLoader.isLoading('card-' + colIndex + '-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
                     <ion-spinner name="crescent" class="h-5 w-5 text-neutral-400" />
                   </div>
                   <button
-                    v-if="imageLoader.isError('card-' + colIndex + '-' + item.id)"
+                    v-if="coverSource(item) && imageLoader.isError('card-' + colIndex + '-' + item.id)"
                     class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
                     @click.stop="imageLoader.retry('card-' + colIndex + '-' + item.id)"
                   >

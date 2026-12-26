@@ -247,7 +247,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
 <template>
   <div class="space-y-4">
     <!-- 工具栏 -->
-    <div v-if="!forceLayout || showSort" class="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3 px-1">
+    <div v-if="!forceLayout || showSort" class="flex flex-wrap gap-2 items-center justify-between px-1">
       <!-- 左侧：排序 -->
       <div v-if="showSort" class="flex items-center gap-1">
         <BaseSelect
@@ -272,27 +272,24 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
       <div v-else></div>
 
       <!-- 右侧：布局切换 -->
-      <div v-if="!forceLayout" class="flex items-center gap-1 shrink-0">
+      <div v-if="!forceLayout" class="layout-toggle flex items-center shrink-0">
         <button
           @click="setMainLayout('list')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="isList ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="isList"
           :title="t('list.list_view')"
         >
           <Icon icon="lucide:menu" class="h-4 w-4" />
         </button>
         <button
           @click="setMainLayout('waterfall')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="isWaterfall ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="isWaterfall"
           :title="t('list.grid_view')"
         >
           <Icon icon="lucide:layout-grid" class="h-4 w-4" />
         </button>
         <button
           @click="setMainLayout('text')"
-          class="p-1 rounded transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 cursor-pointer"
-          :class="isText ? 'text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-400 dark:text-neutral-500'"
+          :aria-pressed="isText"
           :title="t('list.compact_view')"
         >
           <Icon icon="lucide:list" class="h-4 w-4" />
@@ -340,11 +337,11 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                   <div v-else class="h-full w-full flex items-center justify-center text-neutral-200 dark:text-neutral-600">
                     <Icon icon="lucide:package" :class="isCompact ? 'h-4 w-4' : 'h-6 w-6'" />
                   </div>
-                  <div v-if="imageLoader.isLoading('list-' + item.id) && !imageLoader.isError('list-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+                  <div v-if="hasCover(item) && imageLoader.isLoading('list-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
                     <ion-spinner name="crescent" class="h-5 w-5 text-neutral-400" />
                   </div>
                   <button
-                    v-if="imageLoader.isError('list-' + item.id)"
+                    v-if="hasCover(item) && imageLoader.isError('list-' + item.id)"
                     class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
                     @click.stop="imageLoader.retry('list-' + item.id)"
                   >
@@ -494,11 +491,11 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                     <div v-else class="absolute inset-0 flex items-center justify-center bg-neutral-50 dark:bg-neutral-800 text-neutral-200 dark:text-neutral-600 border-b border-neutral-100 dark:border-neutral-800">
                       <Icon icon="lucide:package" class="h-10 w-10" />
                     </div>
-                    <div v-if="imageLoader.isLoading('card-' + colIndex + '-' + item.id) && !imageLoader.isError('card-' + colIndex + '-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+                    <div v-if="hasCover(item) && imageLoader.isLoading('card-' + colIndex + '-' + item.id)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
                       <ion-spinner name="crescent" class="h-5 w-5 text-neutral-400" />
                     </div>
                     <button
-                      v-if="imageLoader.isError('card-' + colIndex + '-' + item.id)"
+                      v-if="hasCover(item) && imageLoader.isError('card-' + colIndex + '-' + item.id)"
                       class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
                       @click.stop="imageLoader.retry('card-' + colIndex + '-' + item.id)"
                     >
@@ -522,7 +519,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
               </p>
               <div class="flex flex-wrap gap-1">
                 <span
-                  v-for="lang in item.languages.slice(0, 3)"
+                  v-for="lang in item.languages?.slice(0, 3)"
                   :key="lang.lang"
                   class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400"
                 >
@@ -600,7 +597,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
               />
               <span v-if="item.patch" class="text-[9px] px-1 rounded bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/50">{{ t('release.patch') }}</span>
               <div class="flex gap-1">
-                <span v-for="lang in item.languages.slice(0, 3)" :key="lang.lang" class="inline-flex items-center gap-0.5 text-[9px] text-neutral-400 dark:text-neutral-500">
+                <span v-for="lang in item.languages?.slice(0, 3)" :key="lang.lang" class="inline-flex items-center gap-0.5 text-[9px] text-neutral-400 dark:text-neutral-500">
                   <LanguageFlag :lang="lang.lang" class="h-2.5 w-2.5" />
                   <span>{{ t(`metadata.lang.${lang.lang}`, lang.lang) }}</span>
                 </span>

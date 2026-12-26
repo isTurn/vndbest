@@ -1,67 +1,31 @@
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 
 const THEME_KEY = 'vndb_theme'
-
-// 模块级共享状态
-const themeMode = ref('system') // 'system' | 'light' | 'dark'
+const themeMode = ref('system')
 const isDark = ref(false)
 
-let mediaQuery = null
-function onSystemThemeChange() {
-  if (themeMode.value === 'system') {
+// Ionic can cache multiple settings pages. Only the app root owns the listener.
+export function installTheme() {
+  const system = window.matchMedia('(prefers-color-scheme: dark)')
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (['system', 'light', 'dark'].includes(saved)) themeMode.value = saved
+  } catch { /* Use system preferences if storage is unavailable. */ }
+
+  function applyTheme() {
+    isDark.value = themeMode.value === 'system' ? system.matches : themeMode.value === 'dark'
+    document.documentElement.classList.toggle('dark', isDark.value)
+  }
+
+  applyTheme()
+  system.addEventListener('change', applyTheme)
+  onUnmounted(() => system.removeEventListener('change', applyTheme))
+  watch(themeMode, mode => {
+    try { localStorage.setItem(THEME_KEY, mode) } catch { /* storage unavailable */ }
     applyTheme()
-  }
-}
-
-function applyTheme() {
-  let shouldBeDark = false
-
-  if (themeMode.value === 'dark') {
-    shouldBeDark = true
-  } else if (themeMode.value === 'light') {
-    shouldBeDark = false
-  } else {
-    // system
-    shouldBeDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  }
-
-  isDark.value = shouldBeDark
-
-  if (shouldBeDark) {
-    document.documentElement.classList.add('dark')
-  } else {
-    document.documentElement.classList.remove('dark')
-  }
+  })
 }
 
 export function useTheme() {
-  onMounted(() => {
-    // 从 localStorage 读取保存的主题设置
-    const saved = localStorage.getItem(THEME_KEY)
-    if (saved && ['system', 'light', 'dark'].includes(saved)) {
-      themeMode.value = saved
-    }
-
-    applyTheme()
-
-    // 监听系统主题变化
-    mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', onSystemThemeChange)
-  })
-
-  onUnmounted(() => {
-    if (mediaQuery) {
-      mediaQuery.removeEventListener('change', onSystemThemeChange)
-    }
-  })
-
-  watch(themeMode, (newMode) => {
-    try { localStorage.setItem(THEME_KEY, newMode) } catch { /* storage unavailable */ }
-    applyTheme()
-  })
-
-  return {
-    themeMode,
-    isDark
-  }
+  return { themeMode, isDark }
 }
