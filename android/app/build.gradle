@@ -81,6 +81,16 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig hasReleaseKeystore ? signingConfigs.release : (allowLegacySigning ? signingConfigs.debug : null)
         }
+        // 专门用于本地测试“接近 Release”的 R8 包；普通 debug 保持可调试、不混淆。
+        // 继续使用既有 debug 签名，不改变包名、版本号和正式签名流程。
+        minifiedDebug {
+            initWith debug
+            matchingFallbacks = ['debug']
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (useBundledDebugKeystore) signingConfig signingConfigs.debug
+        }
     }
 }
 
