@@ -28,6 +28,7 @@ const response = (start = 1, more = true, count = 25) => ({
 // Compile and render the actual SFC, including its initial render BEFORE invoking
 // mounted/Ionic hooks. Only platform services and child components are stubbed.
 function component() {
+  const totals = [], downloads = []
   const requests = [], labelRequests = [], mounted = [], unmounted = [], enters = [], leaves = [], statusWrites = [], folderWrites = [], folderDeletes = []
   const storage = new Map([['vndb_api_token', 'token-a']])
   let accountScope = { environment: 'production', account: 'a', generation: 1 }, scopeChanged
@@ -45,7 +46,8 @@ function component() {
     useRouter: () => ({ push() {} }), useI18n: () => ({ t: key => key }),
     IonPage: passthrough, IonContent: passthrough, Icon: { render: () => null },
     AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, SmartFolders: { render: () => null },
-    useWords: () => (...words) => words[0], matchesSmartFolder: () => true, enqueueOffline: async () => 0, clearListTask: () => false, queueListFailures: () => false,
+    useWords: () => (...words) => words[0], matchesSmartFolder: () => true, enqueueOffline: async ids => downloads.push(ids), clearListTask: () => false, queueListFailures: () => false,
+    getUserListTotal: () => { const pending = deferred(); totals.push(pending); return pending.promise },
     getUserList: params => { const pending = deferred(); requests.push({ params, ...pending }); return pending.promise },
     getUserListLabels: (_, options) => { const pending = deferred(); labelRequests.push({ ...pending, options }); return pending.promise },
     patchVnListItem: async () => ({ _status: 204 }), deleteVnListItem: async () => ({ _status: 204 }),
@@ -90,7 +92,7 @@ function component() {
   const app = renderer.createApp(compiled)
   app.mount(element('root'))
   return {
-    state, requests, labelRequests, statusWrites, folderWrites, folderDeletes,
+    state, requests, totals, downloads, labelRequests, statusWrites, folderWrites, folderDeletes,
     props: () => listProps,
     emit: async event => { listEmit(event); await flush() },
     mount: () => mounted.forEach(fn => fn()), enter: () => enters.forEach(fn => fn()), leave: () => leaves.forEach(fn => fn()),
@@ -298,9 +300,11 @@ test('cloud totals include unloaded titles, survive filtering and reset across a
   try {
     c.mount()
     assert.equal(c.labelRequests[0].options.counts, true)
-    assert.equal(c.requests[0].params.count, true)
+    assert.equal(c.requests[0].params.count, undefined)
     c.labelRequests[0].resolve({ labels: [{ id: 1, count: 28 }, { id: 2, count: 0 }] })
-    c.requests[0].resolve({ ...response(), count: 125 })
+    c.requests[0].resolve(response())
+    await flush()
+    c.totals[0].resolve(125)
     await flush()
     assert.equal(c.state.remoteTotal.value, 125)
     assert.deepEqual(c.state.labels.value.map(l => l.count), [28, 0])
@@ -309,13 +313,42 @@ test('cloud totals include unloaded titles, survive filtering and reset across a
     await flush()
     assert.equal(c.state.remoteTotal.value, 125)
     c.state.refresh()
-    const total = c.requests.at(-2)
-    assert.equal(total.params.count, true)
-    assert.equal(total.params.filters, undefined)
+    c.labelRequests.at(-1).resolve({ labels: [{ id: 1, count: 28 }] })
+    c.requests.at(-1).resolve(response())
+    await flush()
+    assert.equal(c.totals.length, 2)
     c.changeAccount()
-    total.resolve({ count: 126 })
+    c.totals.at(-1).resolve(126)
     await flush()
     assert.equal(c.state.remoteTotal.value, null)
+  } finally { c.stop() }
+})
+
+test('failed total query does not break pagination or replace the final exact count', async () => {
+  const c = component()
+  try {
+    await firstPage(c)
+    c.totals[0].reject(new Error('Missing "user" parameter'))
+    await flush()
+    assert.equal(c.props().items.length, 25)
+    assert.equal(c.props().errorMsg, '')
+    await c.emit('loadMore')
+    c.requests.at(-1).resolve(response(26, false, 1))
+    await flush()
+    assert.equal(c.state.remoteTotal.value, 26)
+  } finally { c.stop() }
+})
+
+test('only selected search results are queued for offline download', async () => {
+  const c = component()
+  try {
+    await firstPage(c, false)
+    assert.equal(c.state.remoteTotal.value, 25)
+    assert.equal(c.totals.length, 0)
+    c.state.selected.value = new Set(['v1', 'v2'])
+    c.state.term.value = 'VN 2'
+    await c.state.downloadSelected()
+    assert.deepEqual(c.downloads, [['v2']])
   } finally { c.stop() }
 })
 

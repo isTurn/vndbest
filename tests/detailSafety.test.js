@@ -198,6 +198,31 @@ test('character children, spoiler-filtered instances and birthday favorite metad
   component.dispose()
 })
 
+test('collection edit requires a successful read and keeps assigned labels missing from the label endpoint', async () => {
+  let offline = true
+  const component = mount('Vn', ['loadCollectionStatus', 'openEditModal', 'showEditModal', 'editForm', 'statusOptions'], {
+    getVnDetail: async id => ({ results: [{ id }] }),
+    getUserListLabels: async () => ({ labels: [{ id: 0 }, { id: '2' }, { id: 2 }, { id: 7 }] }),
+    getVnListItem: async id => {
+      if (offline) throw new Error('offline')
+      return { results: [{ id, vote: 87, labels: [{ id: 2 }, { id: 7 }, { id: 12, label: 'Custom' }] }] }
+    }
+  })
+  try {
+    await flush()
+    const state = component.state
+    state.openEditModal()
+    assert.equal(state.showEditModal.value, false)
+    offline = false
+    await state.loadCollectionStatus('v1')
+    state.openEditModal()
+    assert.equal(state.showEditModal.value, true)
+    assert.equal(state.editForm.value.vote, 8.7)
+    assert.deepEqual(state.editForm.value.selectedLabelIds, [2, 12])
+    assert.deepEqual(state.statusOptions.value.map(option => option.value), [0, 2, 12])
+  } finally { component.dispose() }
+})
+
 test('VN empty label selection patches labels_unset without deleting collection data; edit strips Voted', async () => {
   const patches = []
   let entry = { id: 'v1', labels: [{ id: 1 }, { id: 7 }, { id: 12 }], vote: 80, notes: 'note', started: '2024-01-01', finished: '2024-02-01' }

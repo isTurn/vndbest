@@ -3,9 +3,10 @@ import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 defineProps([
-  'isLoggedIn', 'collectionLoading', 'statusLoading', 'currentSelectedLabels',
+  'isLoggedIn', 'collectionLoading', 'collectionLoaded', 'statusLoading', 'currentSelectedLabels',
   'currentStatusLabel', 'collectionEntry', 'openEditModal', 'formattedVote'
 ])
+defineEmits(['retry'])
 const showStatusActionSheet = defineModel('showStatusActionSheet')
 const notesExpanded = defineModel('notesExpanded')
 </script>
@@ -16,7 +17,7 @@ const notesExpanded = defineModel('notesExpanded')
     <!-- 骨架屏：加载中 -->
     <template v-if="collectionLoading">
       <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div class="h-5 w-20 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
         <div class="h-4 w-14 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
         <div class="ml-auto h-5 w-14 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
@@ -25,29 +26,41 @@ const notesExpanded = defineModel('notesExpanded')
       <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.notes') }}</span>
       <div class="h-10 w-full rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
 
-      <div class="col-span-2 flex items-center gap-4">
+      <div class="col-span-2 flex flex-wrap items-center gap-4">
         <div class="h-4 w-28 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
         <div class="h-4 w-28 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
       </div>
     </template>
 
-    <!-- 已加载 -->
-    <template v-else>
-      <!-- 收藏状态 + 我的评分 + 编辑按钮：同一行 -->
+    <template v-else-if="!collectionLoaded">
       <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
-      <div class="flex items-center gap-2 min-w-0">
+      <button type="button" class="text-left text-[var(--accent-ink)]" @click="$emit('retry')">
+        {{ t('list.error_fetching') }} · {{ t('common.retry') }}
+      </button>
+    </template>
+
+    <template v-else>
+      <div class="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
+        <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
+        <button type="button" :disabled="statusLoading" @click="openEditModal"
+          class="inline-flex items-center gap-1 text-[var(--accent-ink)] cursor-pointer">
+          <Icon icon="lucide:pencil" class="h-3.5 w-3.5" />
+          {{ t('vn.status.edit') }}
+        </button>
+      </div>
+      <div class="col-span-2 flex flex-wrap items-center gap-2 min-w-0">
         <button
           type="button"
           @click="showStatusActionSheet = true"
           :disabled="statusLoading"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-neutral-800 dark:text-neutral-200 hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer max-w-[180px]"
+          class="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-neutral-800 dark:text-neutral-200 hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer"
         >
           <Icon
             :icon="currentSelectedLabels.length === 0 ? 'lucide:bookmark-plus' : (currentStatusLabel?.icon || 'lucide:tag')"
             class="h-3.5 w-3.5 shrink-0"
             :class="currentSelectedLabels.length === 0 ? 'text-neutral-400 dark:text-neutral-500' : (currentStatusLabel?.color || 'text-amber-500 dark:text-amber-400')"
           />
-          <span class="truncate">{{ currentStatusLabel?.name || t('vn.status.none') }}</span>
+          <span class="min-w-0 text-left wrap-anywhere">{{ currentStatusLabel?.name || t('vn.status.none') }}</span>
           <Icon icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500 shrink-0 ml-0.5" />
         </button>
         <Icon
@@ -60,8 +73,9 @@ const notesExpanded = defineModel('notesExpanded')
         <button
           v-if="collectionEntry"
           type="button"
+          :disabled="statusLoading"
           @click="openEditModal"
-          class="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-1.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
           :title="t('vn.status.vote_hint')"
         >
           <Icon
@@ -76,20 +90,12 @@ const notesExpanded = defineModel('notesExpanded')
         <button
           v-else
           type="button"
+          :disabled="statusLoading"
           @click="showStatusActionSheet = true"
-          class="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+          class="inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-1.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
         >
           <Icon icon="lucide:star" class="h-3.5 w-3.5 shrink-0 text-neutral-300 dark:text-neutral-600" />
-          <span class="text-neutral-400 dark:text-neutral-500 whitespace-nowrap">{{ t('vn.status.vote_need_collect') }}</span>
-        </button>
-
-        <!-- 编辑按钮：该行最右 -->
-        <button
-          @click="openEditModal"
-          class="ml-auto inline-flex items-center gap-1 shrink-0 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition cursor-pointer"
-        >
-          <Icon icon="lucide:pencil" class="h-3.5 w-3.5" />
-          {{ t('vn.status.edit') }}
+          <span class="text-left text-neutral-400 dark:text-neutral-500">{{ t('vn.status.vote_need_collect') }}</span>
         </button>
       </div>
 
@@ -101,7 +107,7 @@ const notesExpanded = defineModel('notesExpanded')
         >
           <p
             class="text-xs text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-words leading-relaxed"
-            :class="[notesExpanded ? '' : 'line-clamp-5']"
+            :class="{ 'line-clamp-5': !notesExpanded && collectionEntry.notes.length > 100 }"
           >{{ collectionEntry.notes }}</p>
           <button
             v-if="collectionEntry.notes.length > 100"

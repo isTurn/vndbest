@@ -729,7 +729,7 @@ const themeOptions = [
               <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.background.description') }}</p>
             </div>
 
-            <div class="flex items-stretch gap-3">
+            <div class="flex flex-wrap items-stretch gap-3">
               <div class="relative h-24 w-20 shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800">
                 <div
                   v-if="hasCustomBackground"
@@ -748,7 +748,7 @@ const themeOptions = [
                 </div>
               </div>
 
-              <div class="flex min-w-0 flex-1 flex-col justify-center gap-2">
+              <div class="flex min-w-0 grow basis-32 flex-col justify-center gap-2">
                 <div class="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -839,8 +839,8 @@ const themeOptions = [
               </button>
             </div>
 
-            <div v-if="showAddLang" class="flex items-center gap-2 bg-neutral-50 dark:bg-neutral-800 p-2 rounded-lg border border-neutral-100 dark:border-neutral-700">
-              <div class="flex-1">
+            <div v-if="showAddLang" class="flex flex-wrap items-center gap-2 bg-neutral-50 dark:bg-neutral-800 p-2 rounded-lg border border-neutral-100 dark:border-neutral-700">
+              <div class="min-w-0 flex-auto basis-32">
                 <BaseSelect
                   v-model="selectedNewLang"
                   :options="availableTitleLangOptions"
@@ -861,9 +861,9 @@ const themeOptions = [
               <div
                 v-for="(lang, index) in titleLangPriority"
                 :key="lang"
-                class="flex items-center justify-between p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50"
+                class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50"
               >
-                <div class="flex items-center gap-3">
+                <div class="flex min-w-0 items-center gap-2 wrap-anywhere">
                   <span class="text-xs font-bold text-neutral-300 dark:text-neutral-600 w-4">{{ index + 1 }}</span>
                   <LanguageFlag :lang="lang" class="h-3.5 w-3.5" />
                   <div class="flex flex-col">
@@ -871,7 +871,7 @@ const themeOptions = [
                     <span class="text-[10px] text-neutral-400 dark:text-neutral-500 uppercase">{{ lang }}</span>
                   </div>
                 </div>
-                <div class="flex items-center gap-1">
+                <div class="ml-auto flex items-center gap-1">
                   <button
                     @click="moveLanguage(index, -1)"
                     :disabled="isSavingPriority || index === 0"

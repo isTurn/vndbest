@@ -31,7 +31,7 @@ function harness(platform, transport, extraBindings = {}) {
   const invoke = async (...args) => { calls.push(args); return transport(...args) }
   const localStorage = { getItem: key => key === 'vndb_api_token' ? ' test-token ' : null }
   const settings = load('src/utils/persistedSettings.js', ['requireApiEnvironment'])
-  const { request } = load('src/api/vndb.js', ['request'], {
+  const api = load('src/api/vndb.js', ['request', 'getUserList', 'getVnListItem', 'getUserListTotal'], {
     requireApiEnvironment: () => settings.requireApiEnvironment(localStorage),
     cacheManager: manager, CACHE_TTL: { SHORT: 300000, LONG: 86400000 },
     Capacitor: { isNativePlatform: () => platform === 'native' },
@@ -39,7 +39,7 @@ function harness(platform, transport, extraBindings = {}) {
     localStorage,
     ...extraBindings,
   })
-  return { request, manager, calls, get writes() { return writes } }
+  return { ...api, manager, calls, get writes() { return writes } }
 }
 function reply(platform, { status = 400, body = '', headers = {}, statusText = '' } = {}) {
   return platform === 'native'
@@ -53,6 +53,42 @@ const capture = async promise => {
 }
 
 for (const platform of ['web', 'native']) {
+  test(`${platform}: list totals use ID-only pages even when the estimated page is wrong`, async () => {
+    const scope = { account: 'u123' }
+    let total = 0
+    const h = harness(platform, async (request, options) => {
+      const data = options ? JSON.parse(options.body) : request.data
+      assert.equal(data.user, 'u123')
+      assert.equal(data.fields, 'id')
+      assert.equal(data.count, undefined)
+      assert.equal(data.filters, undefined)
+      const offset = (data.page - 1) * data.results
+      const length = Math.max(0, Math.min(data.results, total - offset))
+      const results = Array.from({ length }, (_, i) => ({ id: 'v' + (offset + i + 1) }))
+      return reply(platform, { status: 200, body: { results, more: offset + length < total } })
+    }, { captureAccountScope: () => scope, isCurrentAccountScope: value => value === scope })
+    for (total of [0, 26, 100, 101, 166, 300, 3807]) {
+      for (const estimate of [0, 125, 1000]) {
+        assert.equal(await h.getUserListTotal(estimate, () => true), total)
+      }
+    }
+  })
+
+  test(`${platform}: list and detail share identity recovery after an upgrade`, async () => {
+    const storage = new Map([['vndb_api_token', 'sample']])
+    const localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
+    const scopes = load('src/utils/accountScope.js', ['captureAccountScope', 'refreshAccountScope', 'isCurrentAccountScope'], { localStorage })
+    const h = harness(platform, async (request, options) => {
+      const url = options ? request : request.url
+      if (url.endsWith('/authinfo')) return reply(platform, { status: 200, body: { id: 'u123' } })
+      assert.equal((options ? JSON.parse(options.body) : request.data).user, 'u123')
+      return reply(platform, { status: 200, body: { results: [], more: false } })
+    }, { ...scopes, localStorage })
+    await Promise.all([h.getUserList(), h.getVnListItem('v1')])
+    assert.equal(h.calls.length, 3)
+    assert.equal(storage.get('vndb_user_id'), 'u123')
+  })
+
   for (const [label, body, data, message] of [
     ['JSON object', { message: 'Invalid request', id: 'bad' }, { message: 'Invalid request', id: 'bad' }, 'Invalid request'],
     ['JSON string', '{"message":"Invalid request"}', { message: 'Invalid request' }, 'Invalid request'],

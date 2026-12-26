@@ -34,12 +34,13 @@ function hardRefreshApp(path = '/settings') {
 
 onMounted(async () => {
   // 如果有 token，尝试静默拉取/更新一下用户信息
-  if (token.value && !username.value) {
+  if (token.value && (!username.value || !/^u[1-9]\d*$/.test(userId.value))) {
     isLoading.value = true
     const scope = captureAccountScope()
     try {
       const info = await getAuthInfo()
       if (!isCurrentAccountScope(scope)) return
+      if (!/^u[1-9]\d*$/.test(info.id)) throw new Error(t('login.invalid_token'))
       username.value = info.username
       userId.value = info.id
       localStorage.setItem('vndb_username', info.username)
@@ -47,7 +48,11 @@ onMounted(async () => {
       refreshAccountScope()
     } catch (e) {
       if (!isCurrentAccountScope(scope)) return
-      // 如果 token 失效，清除并硬刷新客户端
+      // A temporary network or storage failure does not invalidate the token.
+      if (e?.status !== 401) {
+        errorMsg.value = translateError(e, t, 'login.invalid_token')
+        return
+      }
       clearAuthStorage()
       hardRefreshApp('/settings')
     } finally {
@@ -198,6 +203,7 @@ function goBack() {
       </div>
 
       <div class="border-t border-neutral-100 dark:border-neutral-800 pt-4 space-y-3">
+        <p v-if="errorMsg" class="text-xs text-red-500" role="alert">{{ errorMsg }}</p>
         <div v-if="successMsg" class="flex items-center gap-2 rounded-lg bg-green-50 dark:bg-green-900/30 p-3 text-xs text-green-600 dark:text-green-400">
           <Icon icon="lucide:check" class="h-4 w-4 shrink-0" />
           <span>{{ successMsg }}</span>

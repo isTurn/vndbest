@@ -7,6 +7,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { cacheManager, CACHE_TTL } from '@/utils/cacheManager'
 import { similarWorks } from '@/utils/recommend'
 import { requireApiEnvironment } from '@/utils/persistedSettings'
+import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/accountScope'
 
 let dispatch = operation => operation()
 export function installScheduler(schedule) {
@@ -714,18 +715,40 @@ export async function getAuthInfo(customToken = null) {
   })
 }
 
+// Some upgraded installations retain the token but lack a usable account ID.
+let pendingIdentity
+async function recoverListUser(scope) {
+  try {
+    const info = await getAuthInfo()
+    if (!isCurrentAccountScope(scope)) throw new Error('Account changed')
+    if (!/^u[1-9]\d*$/.test(info.id)) throw Object.assign(new Error('Invalid account'), { i18nKey: 'login.invalid_token' })
+    localStorage.setItem('vndb_user_id', info.id)
+    return refreshAccountScope()
+  } finally {
+    if (pendingIdentity?.scope === scope) pendingIdentity = null
+  }
+}
+
+async function resolveListUser() {
+  const scope = captureAccountScope()
+  if (scope.account === 'device') throw Object.assign(new Error('Login required'), { i18nKey: 'vn.status.login_required' })
+  if (scope.account !== 'unverified') return scope
+  if (pendingIdentity?.scope !== scope) {
+    pendingIdentity = { scope, promise: recoverListUser(scope) }
+  }
+  return pendingIdentity.promise
+}
+
 /**
  * 5. 获取用户收藏列表
  * POST /ulist
  */
 export async function getUserList(params = {}) {
-  const userId = localStorage.getItem('vndb_user_id')
-  const payload = {
-    ...params
-  }
-  // 如果没有指定 user，则默认传当前已登录的 userId
-  if (!payload.user && userId) {
-    payload.user = userId
+  const payload = { ...params }
+  if (!payload.user) {
+    const scope = await resolveListUser()
+    if (!isCurrentAccountScope(scope)) throw new Error('Account changed')
+    payload.user = scope.account
   }
   if (payload.fields) {
     // 确保包含需要的字段
@@ -739,6 +762,29 @@ export async function getUserList(params = {}) {
     method: 'POST',
     body: JSON.stringify(payload)
   })
+}
+
+// Kana can reject count:true on /ulist even with an explicit user. Locate the
+// last ID-only page instead. A previous total or label count is only a hint.
+export async function getUserListTotal(hint, valid) {
+  const scope = captureAccountScope()
+  if (!/^u[1-9]\d*$/.test(scope.account)) return null
+  const size = 100
+  let low = 1
+  let high = Infinity
+  let page = Math.max(1, Math.ceil(hint / size))
+  while (low <= high && Number.isSafeInteger(page) && valid() && isCurrentAccountScope(scope)) {
+    const { results, more } = await request('/ulist', {
+      method: 'POST', background: true,
+      body: JSON.stringify({ user: scope.account, fields: 'id', sort: 'id', results: size, page })
+    })
+    if (!Array.isArray(results) || typeof more !== 'boolean' || (more && results.length !== size)) return null
+    if (more) low = page + 1
+    else if (!results.length && page > 1) high = page - 1
+    else return (page - 1) * size + results.length
+    page = Number.isFinite(high) ? Math.floor((low + high) / 2) : page * 2
+  }
+  return null
 }
 
 /**
@@ -955,12 +1001,13 @@ export async function getTraitList(filters = [], params = {}, requestOptions = {
  * POST /ulist
  */
 export async function getVnListItem(vnId) {
-  const userId = localStorage.getItem('vndb_user_id')
-  if (!userId) return null
+  if (captureAccountScope().account === 'device') return null
+  const scope = await resolveListUser()
+  if (!isCurrentAccountScope(scope)) throw new Error('Account changed')
   return request('/ulist', {
     method: 'POST',
     body: JSON.stringify({
-      user: userId,
+      user: scope.account,
       fields: 'id, vote, voted, added, lastmod, started, finished, notes, labels{id,label}',
       filters: ['id', '=', vnId],
       results: 1

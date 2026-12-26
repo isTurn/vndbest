@@ -67,7 +67,8 @@ async function load(reset = true) {
   finally { if (request === controller) busy.value = false }
 }
 watch([upcoming, range], () => { platform.value = '' })
-watch([upcoming, range, active], () => load())
+// Restart paginated requests only when membership changes, not on read/ignore.
+watch([upcoming, range, active, () => ids.value?.join(',')], () => load())
 onIonViewWillEnter(() => { active.value = true })
 onIonViewWillLeave(() => { active.value = false; request?.abort() })
 </script>

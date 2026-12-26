@@ -250,8 +250,8 @@ const loadUserLabels = async () => {
   try {
     const data = await getUserListLabels()
     if (!owns()) return
-    if (data && data.labels) {
-      userLabels.value = data.labels
+    if (Array.isArray(data?.labels)) {
+      userLabels.value = data.labels.map(label => ({ ...label, id: Number(label.id) }))
     }
   } catch (err) {
     if (!owns()) return
@@ -265,8 +265,9 @@ const loadUserLabels = async () => {
 // 当前 VN 的状态标签 ID 数组
 const currentLabelIds = computed(() => {
   if (!collectionEntry.value?.labels) return []
-  return collectionEntry.value.labels.map(l => l.id)
+  return collectionEntry.value.labels.map(l => Number(l.id))
 })
+const editableLabelIds = computed(() => manualLabelIds(currentLabelIds.value))
 
 // 获取当前所有选中的标签展示信息列表
 const currentSelectedLabels = computed(() => {
@@ -330,61 +331,26 @@ const statusOptions = computed(() => {
     destructive: true
   })
 
-  // 如果成功拉取到了用户的全部标签（包含自定义标签）
-  if (userLabels.value && userLabels.value.length > 0) {
-    for (const lbl of userLabels.value) {
-      // Voted（id=7）由服务端按是否打过分自动维护，不能手动 set，
-      // 放进选项里会导致 PATCH 被拒 → 用户看到「状态更新失败」
-      if (isVotedLabel(lbl.id)) continue
-      const isSystem = lbl.id >= 1 && lbl.id <= SYSTEM_LABEL_MAX_ID
-      const labelText = getLabelI18n(lbl.id, lbl.label)
-      options.push({
-        value: lbl.id,
-        label: labelText,
-        count: lbl.count,
-        icon: getLabelIcon(lbl.id, 'lucide:tag'),
-        color: getLabelColor(lbl.id, null),
-        description: lbl.private ? t('vn.status.private') : ''
-      })
-    }
-    return options
-  }
-
-  // 兜底：如果还未加载完用户标签列表，但条目本身带有标签，或者默认提供 1~6
-  const existingSet = new Set()
-  if (collectionEntry.value?.labels) {
-    for (const l of collectionEntry.value.labels) {
-      if (isVotedLabel(l.id)) continue
-      const isSystem = l.id >= 1 && l.id <= SYSTEM_LABEL_MAX_ID
-      const labelText = getLabelI18n(l.id, l.label || l.name)
-      options.push({
-        value: l.id,
-        label: labelText,
-        icon: getLabelIcon(l.id, 'lucide:tag'),
-        color: getLabelColor(l.id, null)
-      })
-      existingSet.add(l.id)
-    }
-  }
-
-  for (const [idStr, defaultName] of Object.entries(LABEL_NAMES)) {
-    const id = Number(idStr)
-    if (isVotedLabel(id)) continue
-    if (!existingSet.has(id)) {
-      options.push({
-        value: id,
-        label: getLabelI18n(id, defaultName),
-        icon: getLabelIcon(id, 'lucide:tag'),
-        color: getLabelColor(id, null)
-      })
-    }
+  // Include existing assignments even when the label endpoint omits one.
+  const available = userLabels.value.length ? userLabels.value :
+    Object.entries(LABEL_NAMES).map(([id, label]) => ({ id: Number(id), label }))
+  const seen = new Set()
+  for (const row of [...available, ...(collectionEntry.value?.labels || [])]) {
+    const id = Number(row.id)
+    if (!Number.isSafeInteger(id) || id <= 0 || isVotedLabel(id) || seen.has(id)) continue
+    seen.add(id)
+    options.push({
+      value: id,
+      label: getLabelI18n(id, row.label || row.name),
+      count: row.count,
+      icon: getLabelIcon(id, 'lucide:tag'),
+      color: getLabelColor(id, null),
+      description: row.private ? t('vn.status.private') : ''
+    })
   }
 
   return options
 })
-
-// 当前选中的值（0 表示"无"）
-const currentStatusValue = computed(() => currentStatusLabel.value?.id || 0)
 
 // 加载当前 VN 的收藏状态
 const loadCollectionStatus = async (vnId) => {
@@ -466,11 +432,6 @@ const handleMultipleLabelsChange = async (selectedLabelIds) => {
 
 const showEditModal = ref(false)
 const editSaving = ref(false)
-const editFeedback = ref({
-  type: '',
-  message: ''
-})
-let editSuccessTimer = null
 
 // 弹窗表单数据
 const editForm = ref({
@@ -547,28 +508,17 @@ const formattedVote = computed(() => {
 })
 
 // 打开编辑弹窗，用当前收藏数据填充表单
-const resetEditFeedback = () => {
-  editFeedback.value = {
-    type: '',
-    message: ''
-  }
-  if (editSuccessTimer) {
-    clearTimeout(editSuccessTimer)
-    editSuccessTimer = null
-  }
-}
-
 const openEditModal = () => {
+  if (showEditModal.value || !collectionLoaded.value || statusLoading.value || editSaving.value) return
   const rawVote = collectionEntry.value?.vote
   editForm.value = {
-    selectedLabelIds: [...currentLabelIds.value],
+    selectedLabelIds: [...editableLabelIds.value],
     vote: rawVote ? rawVote / 10 : '',
     notes: collectionEntry.value?.notes || '',
     started: collectionEntry.value?.started || '',
     finished: collectionEntry.value?.finished || ''
   }
   hoverVote.value = null
-  resetEditFeedback()
   window.history.pushState({ vnEditModal: true }, '')
   showEditModal.value = true
   document.body.style.overflow = 'hidden'
@@ -582,7 +532,6 @@ const closeEditModal = (fromPopState = false) => {
     ignoreNextOverlayPopState = true
   }
 
-  resetEditFeedback()
   showEditModal.value = false
   document.body.style.overflow = showImageLightbox.value ? 'hidden' : ''
 
@@ -606,14 +555,12 @@ const saveEditForm = async () => {
   }
 
   editSaving.value = true
-  resetEditFeedback()
   try {
     const form = editForm.value
     let patchResponse = null
 
     // 处理状态标签变更
     const newSelectedLabelIds = manualLabelIds(form.selectedLabelIds || [])
-    const oldLabelIds = manualLabelIds(currentLabelIds.value)
 
     if (!collectionEntry.value) {
       // 不在列表中 → 创建新条目
@@ -640,17 +587,7 @@ const saveEditForm = async () => {
     } else {
       // 已在列表中 → 更新（仅发送实际变更的字段）
       const entry = collectionEntry.value
-      const patchData = {}
-
-      // 状态标签变更
-      const labelsToUnset = oldLabelIds.filter(id => !newSelectedLabelIds.includes(id))
-      const labelsToSet = newSelectedLabelIds.filter(id => !oldLabelIds.includes(id))
-      if (labelsToUnset.length > 0) {
-        patchData.labels_unset = labelsToUnset
-      }
-      if (labelsToSet.length > 0) {
-        patchData.labels_set = labelsToSet
-      }
+      const patchData = labelSelectionPatch(currentLabelIds.value, newSelectedLabelIds)
 
       // 评分变更（仅在实际变更时发送）
       const oldVote = entry.vote  // 原始值为整数 10-100 或 null
@@ -689,19 +626,12 @@ const saveEditForm = async () => {
     if (patchResponse?._status === 204) notifyCollection(id, scope)
     if (!owns()) return
     if (succeeded) {
-      editFeedback.value = {
-        type: 'success',
-        message: t('vn.status.save_success')
-      }
+      closeEditModal()
       showToast(t('vn.status.save_success'), 'success')
       await Promise.all([
         loadCollectionStatus(id),
         loadUserLabels()
       ])
-      if (!owns()) return
-      editSuccessTimer = setTimeout(() => {
-        if (owns()) closeEditModal()
-      }, 1200)
       return
     }
 
@@ -711,10 +641,6 @@ const saveEditForm = async () => {
     console.error('保存收藏信息失败:', err)
     const isUnauthorized = err?.status === 401 || err?.message?.includes('401')
     const message = isUnauthorized ? t('vn.status.no_permission') : t('vn.status.save_error')
-    editFeedback.value = {
-      type: 'error',
-      message
-    }
     showToast(message, 'error')
   } finally {
     if (!owns()) return
@@ -1781,10 +1707,7 @@ function getAltTitle(v) {
 }
 
 // 登录状态检查
-const isLoggedIn = computed(() => {
-  const token = localStorage.getItem('vndb_api_token')
-  return !!(token && token.trim())
-})
+const isLoggedIn = ref(!!localStorage.getItem('vndb_api_token')?.trim())
 
 // 外链跳转：跨站搜索（移植自 VNDB 跨站搜索脚本 v2.8.0）
 // 候选标题：原名 / 各语言标题 / 拉丁转写，主标题排第一
@@ -1922,6 +1845,7 @@ watch(() => privacySettings, () => {
 // late responses. Public detail data stays cached.
 captureAccountScope()
 const stopAccountScope = onAccountScopeChange(() => {
+  isLoggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
   for (const channel of ['collection', 'userLabels', 'collectionWrite', 'editWrite']) requests.invalidate(channel)
   collectionEntry.value = null
   userLabels.value = []
@@ -1931,8 +1855,7 @@ const stopAccountScope = onAccountScopeChange(() => {
   statusLoading.value = false
   editSaving.value = false
   showStatusActionSheet.value = false
-  showEditModal.value = false
-  resetEditFeedback()
+  closeEditModal()
   currentLoadedId.value = null
   if (requests.activeId() === vn.value?.id) {
     loadCollectionStatus(vn.value.id)
@@ -2027,7 +1950,8 @@ onUnmounted(stopAccountScope)
             :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
             :communityLengthText="communityLengthText" />
             <CollectionStatus
-              :isLoggedIn="isLoggedIn" :collectionLoading="collectionLoading" :statusLoading="statusLoading"
+              :isLoggedIn="isLoggedIn" :collectionLoading="collectionLoading" :collectionLoaded="collectionLoaded"
+              :statusLoading="statusLoading || editSaving" @retry="loadCollectionStatus(vn.id)"
               :currentSelectedLabels="currentSelectedLabels" :currentStatusLabel="currentStatusLabel"
               :collectionEntry="collectionEntry" :openEditModal="openEditModal" :formattedVote="formattedVote"
               v-model:showStatusActionSheet="showStatusActionSheet" v-model:notesExpanded="notesExpanded" />
@@ -2238,7 +2162,7 @@ onUnmounted(stopAccountScope)
       :title="t('vn.status.title')"
       :description="t('vn.status.labels_description')"
       :multiple="true"
-      :modelValue="currentLabelIds"
+      :modelValue="editableLabelIds"
       :options="statusOptions"
       @confirm="handleMultipleLabelsChange"
     />

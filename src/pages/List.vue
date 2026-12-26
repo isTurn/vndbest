@@ -14,7 +14,7 @@ import { enqueueOffline } from '@/composables/useOfflineQueue'
 import { clearListTask, queueListFailures } from '@/utils/syncTasks'
 import { getImageAction } from '@/composables/usePrivacy'
 import { useWords } from '@/composables/useWords'
-import { getUserList, getUserListLabels, patchVnListItem, deleteVnListItem } from '@/api/vndb'
+import { getUserList, getUserListLabels, getUserListTotal, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
 import { applyAction, diffEntry, filterAndSort, systemLabels } from '@/utils/collection'
 import { saveFile } from '@/utils/saveFile'
@@ -36,7 +36,8 @@ const panelKey = ref(0)
 const { setStatusLabels, clearStatusCache } = useUlistStatus()
 const { localItems, folders, saveFolder, deleteFolder, changeLocalItems, undoLocal, moveFolder } = useLocalCollection()
 const labelText = l => getLabelName(l.id, l.label, t)
-const sortBy = ref(localStorage.getItem('vndb_list_sort') || 'lastmod')
+const savedSort = localStorage.getItem('vndb_list_sort')
+const sortBy = ref(['lastmod', 'added', 'started', 'finished', 'vote', 'title'].includes(savedSort) ? savedSort : 'lastmod')
 const reverse = ref(localStorage.getItem('vndb_list_reverse') !== 'false')
 const activeLabel = ref(null)
 const cloud = ref(false)
@@ -75,10 +76,9 @@ function session() {
   const scope = captureAccountScope()
   return `${scope.environment}:${scope.account}:${scope.generation}`
 }
-const query = page => ({
+const query = () => ({
   fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang,languages,length_minutes},vn.titles{lang,title,latin}',
   sort: sortBy.value, reverse: reverse.value,
-  ...(page === 1 && activeLabel.value == null ? { count: true } : {}),
   ...(activeLabel.value == null ? {} : { filters: ['label', '=', activeLabel.value] })
 })
 const { items: remote, total: remoteTotal, loading, more, error, clear, fetchPage } = useCollectionPages(
@@ -139,11 +139,14 @@ const showFooterStatus = computed(() => active.value && !busy.value && !dirty.va
 function loadMore() {
   if (canLoad.value) return fetchPage()
 }
-function retryPage() {
-  if (paginationReady.value && !loading.value) return fetchPage()
+async function retryPage() {
+  if (!paginationReady.value || loading.value) return
+  const ticket = labelRequest
+  await fetchPage()
+  if (!error.value && remoteTotal.value == null) refreshTotal(ticket)
 }
 
-async function fetchLabels() {
+async function fetchLabels(retry = false) {
   const ticket = ++labelRequest
   labelError.value = false
   try {
@@ -161,6 +164,7 @@ async function fetchLabels() {
         return true
       })
     if (activeLabel.value != null && !remoteLabels.value.some(l => l.id === activeLabel.value)) changeQuery(null)
+    if (retry && remoteTotal.value == null) refreshTotal(ticket)
   } catch {
     if (ticket === labelRequest && account === session()) labelError.value = true
   }
@@ -171,22 +175,28 @@ function endSelection() {
   target.value = null
   if (dirty.value && cloud.value && active.value && !busy.value) refresh()
 }
-// A filtered page only counts that label. Labels can overlap, so never sum them.
+// A complete unfiltered page already tells us the total. Otherwise keep the
+// count independent of the visible filter, pagination and its error state.
 async function refreshTotal(ticket) {
+  const valid = () => ticket === labelRequest && account === session() &&
+    (activeLabel.value != null || more.value || loading.value)
+  if (!valid()) return
+  const largest = remoteLabels.value.reduce((max, label) => Math.max(max, label.count || 0), 0)
   try {
-    const { count } = await getUserList({ fields: 'id', results: 1, count: true })
-    if (ticket === labelRequest && account === session() && activeLabel.value != null && Number.isInteger(count)) {
-      remoteTotal.value = count
-    }
-  } catch { /* The next unfiltered page also refreshes the total. */ }
+    const count = await getUserListTotal(Math.max(largest, remoteTotal.value || 0), valid)
+    if (valid()) remoteTotal.value = count
+  } catch {
+    if (valid()) remoteTotal.value = null
+  }
 }
-function refresh() {
+async function refresh() {
   if (!cloud.value || !loggedIn.value || busy.value) return
   dirty.value = false
   endSelection()
-  fetchLabels()
-  if (activeLabel.value != null) refreshTotal(labelRequest)
-  fetchPage(true)
+  const labelsReady = fetchLabels()
+  const ticket = labelRequest
+  await Promise.all([labelsReady, fetchPage(true)])
+  refreshTotal(ticket)
 }
 function switchSource(useCloud, keepTotal = true) {
   canUndo.value = false
@@ -265,10 +275,7 @@ function changeQuery(id, sort = sortBy.value, desc = reverse.value) {
   localStorage.setItem('vndb_list_reverse', String(desc))
   dirty.value = false
   endSelection()
-  if (cloud.value && loggedIn.value) {
-    if (id != null && remoteTotal.value == null) refreshTotal(labelRequest)
-    fetchPage(true)
-  }
+  if (cloud.value && loggedIn.value) fetchPage(true)
 }
 function toggle(item) {
   if (busy.value) return
@@ -309,9 +316,9 @@ function removeFolder(id) {
 }
 
 async function downloadSelected() {
-  if (busy.value || !selected.value.size || syncAccount()) return
+  if (busy.value || !selectedItems.value.length || syncAccount()) return
   try {
-    const count = await enqueueOffline([...selected.value])
+    const count = await enqueueOffline(selectedItems.value.map(row => row.id))
     showToast(count ? w(`已加入离线队列：${count} 部`, `Queued offline: ${count}`, `オフラインに追加：${count}`) : w('所选作品已在队列中', 'Selected titles are already queued', '選択した作品は追加済みです'), 'success')
   } catch {
     showToast(w('无法加入离线队列，请检查账号和存储空间', 'Could not queue offline downloads. Check account and storage.', 'オフラインに追加できません。アカウントと空き容量を確認してください。'), 'error')
@@ -434,7 +441,7 @@ async function perform(action) {
             :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
             @apply="applyRule" />
           <div class="flex flex-wrap items-center gap-2">
-            <span class="mr-auto text-xs text-neutral-500">{{ selecting ? c('selected', { n: selected.size }) : c('hint') }}</span>
+            <span class="mr-auto text-xs text-neutral-500">{{ selecting ? c('selected', { n: selectedItems.length }) : c('hint') }}</span>
             <button v-if="canUndo && !cloud" class="control" @click="undo">↶ {{ w('撤销','Undo','元に戻す') }}</button>
             <button v-if="!cloud && !selecting" class="control" :aria-expanded="managing" @click="managing = !managing; editFolder()">{{ c('folders') }}</button>
             <button class="control" :disabled="busy || (!selecting && !items.length)" @click="selecting ? endSelection() : (selecting = true, managing = false)">
@@ -472,13 +479,13 @@ async function perform(action) {
               <small v-if="l.count != null" class="count">{{ l.count }}</small>
             </button>
           </div>
-          <p v-if="cloud && labelError" class="text-xs text-red-500">{{ c('labelsError') }} <button class="control" @click="fetchLabels">{{ t('common.retry') }}</button></p>
-          <fieldset v-if="selecting" :disabled="busy" class="sticky top-0 z-10 flex flex-wrap gap-2 rounded-xl bg-neutral-100 p-3 shadow-sm dark:bg-neutral-800">
+          <p v-if="cloud && labelError" class="text-xs text-red-500">{{ c('labelsError') }} <button class="control" @click="fetchLabels(true)">{{ t('common.retry') }}</button></p>
+          <fieldset v-if="selecting" :disabled="busy" class="sticky top-0 z-10 min-w-0 flex flex-wrap gap-2 rounded-xl bg-neutral-100 p-3 shadow-sm dark:bg-neutral-800">
             <button class="control" @click="selected = new Set(list.displayItems.map(row => row.id))">{{ c('selectAll') }}</button>
-            <button class="control" @click="selected = new Set()">{{ c('clear') }} ({{ selected.size }})</button>
-            <button class="control" :disabled="!selected.size" @click="exportSelected">{{ c('export') }}</button>
-            <button class="control" :disabled="!selected.size" @click="downloadSelected">{{ w('离线下载', 'Download offline', 'オフライン保存') }}</button>
-            <button class="control text-red-500" :disabled="!selected.size" @click="perform({ type: 'remove' })">{{ c('remove') }}</button>
+            <button class="control" @click="selected = new Set()">{{ c('clear') }} ({{ selectedItems.length }})</button>
+            <button class="control" :disabled="!selectedItems.length" @click="exportSelected">{{ c('export') }}</button>
+            <button class="control" :disabled="!selectedItems.length" @click="downloadSelected">{{ w('离线下载', 'Download offline', 'オフライン保存') }}</button>
+            <button class="control text-red-500" :disabled="!selectedItems.length" @click="perform({ type: 'remove' })">{{ c('remove') }}</button>
             <div class="flex w-full flex-wrap gap-2">
               <select v-model="operation" class="control" :aria-label="t('vn.status.manage_labels')" @change="target = null">
                 <option v-for="op in ['status', 'add', 'unset']" :key="op" :value="op">{{ c(op) }}</option>
@@ -488,7 +495,7 @@ async function perform(action) {
                 <option v-if="operation === 'status'" :value="0">{{ t('vn.status.none') }}</option>
                 <option v-for="l in options" :key="l.id" :value="l.id">{{ labelText(l) }}</option>
               </select>
-              <button class="control primary" :disabled="!selected.size || target == null" @click="perform({ type: operation, id: target })">{{ busy ? t('common.loading') : t('common.confirm') }}</button>
+              <button class="control primary" :disabled="!selectedItems.length || target == null" @click="perform({ type: operation, id: target })">{{ busy ? t('common.loading') : t('common.confirm') }}</button>
             </div>
             <small v-if="!options.length">{{ c(cloud ? 'noLabels' : 'noFolders') }}</small>
           </fieldset>

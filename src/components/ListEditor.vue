@@ -42,13 +42,13 @@ onMounted(() => dialog.value.showModal())
         <h2 class="font-semibold">{{ t('vn.status.edit_collection') }}</h2>
         <p class="mt-1 line-clamp-2 text-xs text-neutral-500">{{ item.vn?.title || item.id }}</p>
       </header>
-      <fieldset :disabled="busy" class="space-y-4">
+      <fieldset :disabled="busy" class="min-w-0 space-y-4">
         <div class="flex flex-wrap gap-2">
-          <label v-for="[id, name] in options" :key="id" class="flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2 py-1.5 text-xs dark:border-neutral-700">
-            <input v-model="ids" type="checkbox" :value="id" />{{ getLabelName(id, name, t) }}
+          <label v-for="[id, name] in options" :key="id" class="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-200 px-2 py-1.5 text-xs wrap-anywhere dark:border-neutral-700">
+            <input v-model="ids" class="shrink-0" type="checkbox" :value="id" />{{ getLabelName(id, name, t) }}
           </label>
         </div>
-        <label class="flex items-center justify-between gap-2">
+        <label class="flex flex-wrap items-center justify-between gap-2">
           {{ t('vn.status.my_vote') }} (1–10)
           <input v-model.number="vote" type="number" inputmode="decimal" min="1" max="10" step="0.1" :placeholder="t('vn.status.no_vote')" class="w-28" />
         </label>
@@ -58,7 +58,7 @@ onMounted(() => dialog.value.showModal())
         </div>
         <label class="block">{{ t('vn.status.notes') }}<textarea v-model="notes" rows="3" class="mt-1 w-full resize-y" /></label>
         <p v-if="invalidDates || error" class="text-xs text-red-500" role="alert">{{ invalidDates ? c('checkDates') : error }}</p>
-        <footer class="flex justify-end gap-2">
+        <footer class="flex flex-wrap justify-end gap-2">
           <button type="button" class="px-4 py-2" @click="emit('close')">{{ t('common.cancel') }}</button>
           <button type="submit" class="action disabled:opacity-50" :disabled="!!invalidDates">{{ busy ? t('common.loading') : t('common.save') }}</button>
         </footer>

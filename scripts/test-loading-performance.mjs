@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { openSearchBrowserSession } from '../src/utils/searchBrowserSession.js'
 
-globalThis.window = { requestIdleCallback() {} }
+globalThis.window = { requestIdleCallback() {}, addEventListener() {} }
 const storage = new Map()
 globalThis.localStorage = { getItem: key => storage.get(key) ?? null }
 const { cacheManager, CACHE_TTL } = await import('../src/utils/cacheManager.js')
@@ -20,6 +20,7 @@ source = source.replace(/^import .* from '@capacitor\/core'\r?\n/m, 'const { Cap
   .replace(/^import .* from '@\/utils\/cacheManager'\r?\n/m, 'const { cacheManager, CACHE_TTL } = globalThis.__loadingTest\n')
   .replace("'@/utils/recommend'", JSON.stringify(new URL('../src/utils/recommend.js', import.meta.url).href))
   .replace("'@/utils/persistedSettings'", JSON.stringify(new URL('../src/utils/persistedSettings.js', import.meta.url).href))
+  .replace("'@/utils/accountScope'", JSON.stringify(new URL('../src/utils/accountScope.js', import.meta.url).href))
   .replaceAll('import.meta.env.DEV', 'false')
 const api = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
