@@ -31,6 +31,18 @@ export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_lo
 const series = key => /^vndb_series_order_v\d+$/.test(key)
 const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
 const scopedOnly = ['vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
+// 只包含所有账号共享的纯设备数据；账号私有、旧版未归属数据和账号混存数据都不在此层。
+const deviceSharedExclusions = new Set([...scopedBases, 'vndb_use_sandbox', 'vndbest_following_v1', LEGACY_FAVORITES_IMPORT_KEY])
+export const DEVICE_SHARED_KEYS = Object.freeze(BACKUP_KEYS.filter(key => !deviceSharedExclusions.has(key)))
+export const isDeviceSharedKey = key => DEVICE_SHARED_KEYS.includes(key) || series(key)
+function deviceSharedKeys(storage) {
+  const keys = new Set(DEVICE_SHARED_KEYS)
+  for (let i = 0; i < storage.length; ++i) {
+    const key = storage.key(i)
+    if (isDeviceSharedKey(key)) keys.add(key)
+  }
+  return keys
+}
 export const backupBase = key => isLegacyFavoritesImportKey(key) ? LEGACY_FAVORITES_IMPORT_KEY : scopedBases.find(base => isAccountStorageKey(key, base)) || key
 export const isBackupKey = key => isLegacyFavoritesImportKey(key) || (BACKUP_KEYS.includes(backupBase(key)) && !(scopedOnly.includes(key))) || series(key)
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -484,4 +496,92 @@ export async function restoreScoped(raw, mode = 'merge', expectedScope = capture
     throw error
   }
   return { mode, keys: next.size, scope: { environment: expectedScope.environment, account: expectedScope.account } }
+}
+
+export function exportDeviceSharedBackup(storage = globalThis.localStorage) {
+  const values = {}
+  for (const key of deviceSharedKeys(storage)) {
+    const raw = storage.getItem(key)
+    if (raw == null) continue
+    const value = text.has(key) ? raw : JSON.parse(raw)
+    validate(key, value)
+    values[key] = key === 'vndb_play_log' ? { books: value.books, timer: null } : value
+  }
+  const data = { format: 'vndbest-device-backup', version: 1, createdAt: new Date().toISOString(), values }
+  backupBytes(data)
+  return JSON.stringify(data)
+}
+export function inspectDeviceBackup(raw) {
+  const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
+  const bytes = backupBytes(source)
+  const data = JSON.parse(source)
+  if (data?.format !== 'vndbest-device-backup' || data.version !== 1 || !object(data.values)) {
+    throw new Error('Invalid device backup file')
+  }
+  for (const [key, value] of Object.entries(data.values)) {
+    if (!isDeviceSharedKey(key)) throw new Error('Backup contains data outside device-shared scope')
+    validate(key, value)
+    if (key === 'vndb_play_log') data.values[key] = { books: value.books, timer: null }
+  }
+  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
+  return { data, rows, bytes, createdAt: data.createdAt }
+}
+export async function restoreDeviceShared(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {
+  if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid restore mode')
+  const { data } = inspectDeviceBackup(raw)
+  const values = data.values
+  const keys = new Set([...deviceSharedKeys(storage), ...Object.keys(values)])
+  const baseline = new Map([...keys].map(key => [key, storage.getItem(key)]))
+  const allBaseline = new Map([...keysOf(storage), ...baseline.keys()].map(key => [key, storage.getItem(key)]))
+  const rawBefore = captureRaw(storage)
+  const identityKeys = ['vndb_api_token', 'vndb_user_id']
+  const identity = identityKeys.map(key => storage.getItem(key))
+  let log
+  try { log = JSON.parse(storage.getItem('vndb_play_log') || 'null') } catch { /* Damaged JSON can be replaced. */ }
+  if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
+  const previous = new Map(), next = new Map()
+  for (const key of keys) {
+    let value = values[key]
+    if (value === undefined && mode === 'merge') continue
+    const before = baseline.get(key)
+    if (mode === 'merge' && before != null) {
+      try {
+        const current = text.has(key) ? before : JSON.parse(before)
+        validate(key, current)
+        value = merge(key, current, value)
+      } catch { throw new Error(`Damaged local data: ${key}. Use replace to recover.`) }
+    }
+    const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
+    if (before === after) continue
+    previous.set(key, before)
+    next.set(key, after)
+  }
+  if (next.size) {
+    const projected = { ...rawBefore.rawValues }
+    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
+    backupBytes({ ...rawBefore, rawValues: projected })
+    await saveSnapshot(rawBefore, 'before-restore')
+    const currentKeys = keysOf(storage)
+    if ([...currentKeys].some(key => !allBaseline.has(key)) ||
+        [...allBaseline].some(([key, old]) => storage.getItem(key) !== old) ||
+        identityKeys.some((key, i) => storage.getItem(key) !== identity[i])) {
+      throw new Error('Local data changed. Retry.')
+    }
+  }
+  const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key, value)
+  const written = []
+  try {
+    const growth = ([key, value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
+    for (const [key, value] of [...next].sort((a, b) => growth(a) - growth(b))) {
+      write(key, value); written.push(key)
+    }
+  } catch (error) {
+    const rollbackErrors = []
+    for (const key of written.reverse()) {
+      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
+    }
+    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
+    throw error
+  }
+  return { mode, keys: next.size, scope: 'device' }
 }

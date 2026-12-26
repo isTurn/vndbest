@@ -7,6 +7,7 @@ const props = defineProps({
   summary: { type: Object, required: true },
   preferences: { type: Object, required: true },
   metadataLoading: Boolean,
+  metadataProgress: { type: Number, default: 0 },
   metadataError: String
 })
 defineEmits(['fetch-metadata'])
@@ -50,13 +51,15 @@ const labels = {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h4>{{ w('会社 / 主创 / 标签偏好', 'Developer / creator / tag preferences', '会社・スタッフ・タグの傾向') }}</h4>
         <button v-if="preferences.missing.length" class="primary" :disabled="metadataLoading" @click="$emit('fetch-metadata')">
-          {{ metadataLoading ? w('正在补全…', 'Loading…', '取得中…') : w('按需补全缺失资料（最多 10 部）', 'Load missing metadata (up to 10)', '不足情報を取得（最大10作品）') }}
+          {{ metadataLoading
+            ? w(`正在补全…（已处理 ${metadataProgress} 部）`, `Loading… (${metadataProgress} processed)`, `取得中…（${metadataProgress} 件処理済み）`)
+            : w('补全全部缺失资料', 'Load all missing metadata', '不足情報をすべて取得') }}
         </button>
       </div>
       <p class="basis">{{ w(
-        '仅统计已加载的本地与云端作品；偏好排行只根据实际取得的主创、会社和标签资料，缺失资料的作品已排除，不会在启动时批量抓取。',
-        'Uses the loaded local and cloud library. Preferences only reflect fetched developer, creator and tag metadata; missing titles are excluded and nothing is fetched at startup.',
-        '読み込み済みのローカル・クラウド作品のみ対象です。取得済みの会社・スタッフ・タグ情報だけを集計し、不足作品は除外します。起動時の一括取得は行いません。'
+        '仅统计已加载的本地与云端作品；偏好排行只根据实际取得的主创、会社和标签资料，缺失资料的作品已排除，不会在启动时自动抓取。点击补全后分批获取并按账号缓存，离开页面或重启仍保留。',
+        'Uses the loaded local and cloud library. Preferences only reflect fetched developer, creator and tag metadata; missing titles are excluded and nothing is fetched automatically at startup. Clicking load fetches in batches and caches per account across visits and restarts.',
+        '読み込み済みのローカル・クラウド作品のみ対象です。取得済みの会社・スタッフ・タグ情報だけを集計し、不足作品は除外します。起動時の自動取得は行いません。クリックすると分割取得し、アカウント別にキャッシュします。'
       ) }}</p>
       <p class="basis">{{ w('资料覆盖：', 'Metadata coverage: ', '情報の網羅率：') }}{{ preferences.count - preferences.missing.length }}/{{ preferences.count }} · {{ w('缺失：', 'Missing: ', '不足：') }}{{ preferences.missing.length }}</p>
       <p v-if="metadataError" role="alert" class="text-xs text-red-600">{{ metadataError }}</p>

@@ -298,7 +298,6 @@ async function perform(action) {
   const source = c(cloud.value ? 'cloud' : 'local')
   if (action.type === 'remove' && !window.confirm(c('confirmRemove', { source, n: rows.length }))) return
   const scope = captureAccountScope()
-  const batch = !wasEditor && ['status', 'add', 'unset', 'remove'].includes(action.type)
   let index = 0
   busy.value = true
   const ticket = ++operationId
@@ -320,7 +319,7 @@ async function perform(action) {
     endSelection()
     showToast(t('vn.status.save_success'))
   } catch (e) {
-    if (cloud.value && batch) queueListFailures(scope, rows.slice(index), action, e)
+    if (cloud.value) queueListFailures(scope, rows.slice(index), action, e)
     if (ticket !== operationId || account !== session()) return
     const message = cloud.value ? translateError(e, t, 'vn.status.save_error') : c('storageError')
     if (wasEditor && editor.value) editorError.value = message

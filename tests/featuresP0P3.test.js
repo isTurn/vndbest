@@ -24,6 +24,7 @@ const links = await import('../src/utils/linkedEntries.js')
 const alerts = await import('../src/utils/savedSearchAlerts.js')
 const stats = await import('../src/utils/playStatistics.js')
 const win = await import('../src/utils/listWindow.js')
+const searchCheck = await import('../src/utils/savedSearchCheck.js')
 
 const u1 = { environment: 'production', account: 'u1', generation: 1 }
 function signIn(environment = 'production', account = 'u1', token = 'synthetic-token') {
@@ -253,4 +254,148 @@ test('list window keeps small lists complete, bounds large windows and prioritiz
   assert.equal(near.length, new Set(near.map(row => row.id)).size)
   assert.ok(near.some(row => row.id === 'v80'))
   assert.ok(near.some(row => row.id === 'v1'))
+})
+
+test('device-shared backup excludes account-private and legacy data and restores only shared keys', async () => {
+  const current = scope.captureAccountScope()
+  const scopedFav = scope.accountStorageKey('vndb_local_favorites', current)
+  storage.setItem(scopedFav, JSON.stringify([{ id: 'v1', type: 'vn', title: 'Private' }]))
+  storage.setItem('vndb_local_favorites', JSON.stringify([{ id: 'v2', type: 'vn', title: 'Legacy' }]))
+  storage.setItem('vndb_play_log', JSON.stringify({ books: { v1: { title: 'Play', routes: [], days: {} } }, timer: null }))
+  storage.setItem('vndb_search_history', JSON.stringify(['foo']))
+  storage.setItem('vndb_recent_views', JSON.stringify([{ id: 'v1', type: 'vn', title: 'Recent' }]))
+  storage.setItem('vndb_theme', 'dark')
+  storage.setItem('vndbest_following_v1', JSON.stringify({ guest: {} }))
+  storage.setItem('vndb_api_token', 'synthetic-token')
+  const raw = backup.exportDeviceSharedBackup(storage)
+  assert.match(raw, /vndb_play_log/)
+  assert.match(raw, /vndb_search_history/)
+  assert.match(raw, /vndb_recent_views/)
+  assert.match(raw, /"vndb_theme":"dark"/)
+  assert.doesNotMatch(raw, /Private|Legacy|synthetic-token|vndbest_following_v1|vndb_use_sandbox|vndb_local_favorites/)
+  const inspected = backup.inspectDeviceBackup(raw)
+  assert.ok(inspected.rows.some(row => row.key === 'vndb_play_log'))
+  assert.throws(() => backup.inspectDeviceBackup(JSON.stringify({
+    format: 'vndbest-device-backup', version: 1, createdAt: '', values: { [scopedFav]: [] }
+  })), /outside device-shared scope/)
+  const replacement = JSON.stringify({
+    format: 'vndbest-device-backup', version: 1, createdAt: new Date().toISOString(), values: {
+      vndb_theme: 'light', vndb_search_history: ['new'], vndb_play_log: { books: { v2: { title: 'New', routes: [], days: {} } }, timer: null }
+    }
+  })
+  const snapshots = []
+  await backup.restoreDeviceShared(replacement, 'replace', storage, async (data, reason) => snapshots.push({ data, reason }))
+  assert.equal(storage.getItem('vndb_theme'), 'light')
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_search_history')), ['new'])
+  assert.equal(storage.getItem('vndb_recent_views'), null)
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_play_log')).books, { v2: { title: 'New', routes: [], days: {} } })
+  assert.equal(storage.getItem(scopedFav), JSON.stringify([{ id: 'v1', type: 'vn', title: 'Private' }]))
+  assert.equal(storage.getItem('vndb_local_favorites'), JSON.stringify([{ id: 'v2', type: 'vn', title: 'Legacy' }]))
+  assert.equal(storage.getItem('vndbest_following_v1'), JSON.stringify({ guest: {} }))
+  assert.equal(storage.getItem('vndb_api_token'), 'synthetic-token')
+  assert.equal(snapshots.length, 1)
+  storage.setItem('vndb_search_history', JSON.stringify(['existing']))
+  await backup.restoreDeviceShared(JSON.stringify({
+    format: 'vndbest-device-backup', version: 1, createdAt: '', values: { vndb_search_history: ['incoming'], vndb_theme: 'system' }
+  }), 'merge', storage, async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_search_history')), ['existing', 'incoming'])
+  assert.equal(storage.getItem('vndb_theme'), 'light')
+  storage.setItem('vndb_play_log', JSON.stringify({ books: { v1: { title: 'Play', routes: [], days: {} } }, timer: { id: 'v1', start: 123 } }))
+  await assert.rejects(backup.restoreDeviceShared(raw, 'replace', storage, async () => {}), /ACTIVE_TIMER/)
+})
+
+test('single-edit failures are queued with bounded fields and can be reconciled safely', async () => {
+  const current = scope.captureAccountScope()
+  const row = { id: 'v1', lastmod: 100, labels: [{ id: 1 }, { id: 9 }] }
+  const action = { type: 'edit', ids: [1, 8, 8], fields: { vote: 80, notes: 'note', started: '2024-01-01', finished: null } }
+  assert.equal(sync.queueListFailures(current, [row], action, { status: 429 }), true)
+  const task = sync.readListTasks(current)[0]
+  assert.deepEqual(task.action, { type: 'edit', ids: [1, 8], fields: action.fields })
+  assert.equal(task.error, 'rate')
+  assert.equal(sync.queueListFailures(current, [row], {
+    type: 'edit', ids: [1], fields: { vote: 80, notes: 'x', started: null, finished: null, extra: true }
+  }, null), false)
+  let patch
+  const api = {
+    getAuthInfo: async () => ({ id: 'u1', permissions: ['listread', 'listwrite'] }),
+    getVnListItem: async () => ({ results: [row], more: false }),
+    patchVnListItem: async (id, body) => { patch = body; return { _status: 204 } },
+    deleteVnListItem: async () => ({ _status: 204 })
+  }
+  const done = await sync.retryListTask(current, task, api, () => true, () => true)
+  assert.equal(done.status, 'done')
+  assert.equal(patch.vote, 80)
+  assert.equal(patch.notes, 'note')
+  assert.deepEqual(patch.labels_set, [8])
+  assert.deepEqual(patch.labels_unset, [9])
+  assert.equal(sync.readListTasks(current).length, 0)
+  const many = Array.from({ length: 205 }, (_, i) => ({ id: `v${i + 1}`, lastmod: 100, labels: [] }))
+  assert.equal(sync.queueListFailures(current, many, { type: 'remove' }, null), true)
+  assert.equal(sync.readListTasks(current).length, 200)
+})
+
+test('saved-search check bounds results, maps errors and preserves check failure state', async () => {
+  reset()
+  const current = scope.captureAccountScope()
+  const calls = []
+  const api = {
+    getVnList: async (filters, params, options) => {
+      calls.push({ filters, params, options })
+      return { results: [{ id: 'v1' }, { id: 'v2' }, { id: 'v3' }], more: true }
+    }
+  }
+  const result = await searchCheck.checkSavedSearch({ id: 's1', type: 'vn', filters: { sortBy: 'votecount' } }, { results: 2, api })
+  assert.deepEqual(result.ids, ['v1', 'v2'])
+  assert.equal(result.checked, 2)
+  assert.equal(result.requested, 2)
+  assert.equal(result.more, true)
+  assert.equal(calls[0].options.cache, false)
+  let tagCall
+  await searchCheck.checkSavedSearch({ type: 'tags', filters: { query: '中文' } }, {
+    results: 5, reverseTag: value => 'tag:' + value, api: {
+      searchTags: async (query, params) => { tagCall = { query, params }; return { results: [{ id: 'g1' }], more: false } }
+    }
+  })
+  assert.deepEqual(tagCall, { query: 'tag:中文', params: { results: 5 } })
+  await assert.rejects(searchCheck.checkSavedSearch({ type: 'bad', filters: {} }, { api }), error => error.code === 'invalid')
+  assert.equal(searchCheck.savedSearchErrorCode({ status: 429 }), 'rate')
+  assert.equal(searchCheck.savedSearchErrorCode({ code: 'invalid' }), 'invalid')
+  alerts.enableAlert(current, { id: 's1', type: 'vn', filters: {} })
+  alerts.recordAlertCheck(current, { id: 's1', type: 'vn', filters: {} }, ['v1'], 1)
+  assert.ok(alerts.readAlerts(current).s1.lastCheckedAt > 0)
+  alerts.recordAlertError(current, 's1', 'network')
+  assert.equal(alerts.readAlerts(current).s1.lastError, 'network')
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, [])
+  alerts.recordAlertCheck(current, { id: 's1', type: 'vn', filters: {} }, ['v1', 'v2'], 2)
+  assert.equal(alerts.readAlerts(current).s1.lastError, '')
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, ['v2'])
+})
+
+test('play metadata cache compacts fields, isolates accounts and tolerates corruption', () => {
+  reset()
+  const current = scope.captureAccountScope()
+  const metadata = {
+    v1: {
+      developers: [{ id: 'p1', name: 'Dev', extra: 'drop' }],
+      staff: [{ id: 's1', name: 'Writer', original: 'Orig', role: 'scenario', extra: 'drop' }],
+      va: [{ staff: { id: 's2', name: 'Voice', extra: 'drop' }, note: 'drop' }],
+      tags: [{ id: 'g1', name: 'Tag', category: 'cont', spoiler: 0, searchable: true, rating: 2, extra: 'drop' }],
+      unknown: 1
+    },
+    bad: 'ignored'
+  }
+  assert.equal(stats.writeMetadataCache(current, metadata), true)
+  const cached = stats.readMetadataCache(current)
+  assert.deepEqual(cached.v1.developers, [{ id: 'p1', name: 'Dev' }])
+  assert.deepEqual(cached.v1.staff, [{ id: 's1', name: 'Writer', original: 'Orig', role: 'scenario' }])
+  assert.deepEqual(cached.v1.va, [{ staff: { id: 's2', name: 'Voice' } }])
+  assert.deepEqual(cached.v1.tags, [{ id: 'g1', name: 'Tag', category: 'cont', spoiler: 0, searchable: true, rating: 2 }])
+  assert.equal('unknown' in cached.v1, false)
+  assert.equal('bad' in cached, false)
+  assert.deepEqual(stats.readMetadataCache({ environment: 'production', account: 'u2' }), {})
+  const many = Object.fromEntries(Array.from({ length: 260 }, (_, i) => [`v${i + 1}`, { developers: [] }]))
+  assert.equal(stats.writeMetadataCache(current, many), true)
+  assert.equal(Object.keys(stats.readMetadataCache(current)).length, stats.MAX_METADATA_ENTRIES)
+  storage.setItem(scope.accountStorageKey(stats.METADATA_CACHE_KEY, current), '{broken')
+  assert.deepEqual(stats.readMetadataCache(current), {})
 })

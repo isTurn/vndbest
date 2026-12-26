@@ -9,15 +9,38 @@ const validId = id => typeof id === 'string' && /^v[1-9]\d*$/.test(id)
 const timestamp = n => Number.isSafeInteger(n) && n >= 0
 const labelId = n => Number.isSafeInteger(n) && n > 0
 const reasons = ['pending', 'failed', 'network', 'timeout', 'rate', 'permission', 'account', 'invalid', 'missing']
+export const MAX_LIST_TASKS = 200
+const editFields = ['vote', 'notes', 'started', 'finished']
+const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+
+function editAction(action) {
+  const { ids, fields } = action || {}
+  if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0 && id !== 7) || ids.length > 500) {
+    throw new Error('Invalid edited labels')
+  }
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields) ||
+      !editFields.every(key => Object.hasOwn(fields, key)) || Object.keys(fields).some(key => !editFields.includes(key))) {
+    throw new Error('Invalid edited fields')
+  }
+  const vote = fields.vote === null || fields.vote === undefined || fields.vote === 0 ? null : fields.vote
+  if (vote !== null && !(Number.isInteger(vote) && vote >= 10 && vote <= 100)) throw new Error('Invalid edited vote')
+  const notes = fields.notes === undefined || fields.notes === '' ? null : fields.notes
+  if (notes !== null && (typeof notes !== 'string' || notes.length > 20000)) throw new Error('Invalid edited notes')
+  const started = fields.started || null, finished = fields.finished || null
+  if ((started !== null && !validDate(started)) || (finished !== null && !validDate(finished))) throw new Error('Invalid edited dates')
+  return { type: 'edit', ids: [...new Set(ids)], fields: { vote, notes, started, finished } }
+}
 
 function listAction(action) {
   const { type, id } = action || {}
+  if (type === 'edit') return editAction(action)
   if (type === 'remove') return { type }
   if (Number.isSafeInteger(id) && (type === 'status' ? id >= 0 && id <= 6 : ['add', 'unset'].includes(type) && id > 7)) return { type, id }
   throw new Error('Invalid batch action')
 }
 
-// No titles, notes, credentials, request bodies or raw error strings in storage.
+// No titles, credentials, request bodies or raw error strings in storage.
+// Single-edit retry tasks retain only the exact editable fields needed to replay safely.
 function baseline(row) {
   if (!validId(row?.id) || !timestamp(row.lastmod) || !Array.isArray(row.labels)) throw new Error('Invalid list entry')
   const ids = row.labels.map(label => Number(label.id)).sort((a, b) => a - b)
@@ -63,7 +86,10 @@ export function queueListFailures(scope, failedRows, action, error) {
       tasks.set(row.id, { id: row.id, revision, createdAt, action: intent, base: baseline(row),
         error: index === 0 && error != null ? reason(error) : 'pending' })
     }
-    return save(scope, [...tasks.values()])
+    // Keep the newest bounded set so repeated failures cannot exhaust local storage.
+    const entries = [...tasks.values()]
+    if (entries.length > MAX_LIST_TASKS) entries.sort((a, b) => b.createdAt - a.createdAt)
+    return save(scope, entries.slice(0, MAX_LIST_TASKS))
   } catch { return false }
 }
 

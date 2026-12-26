@@ -1,4 +1,5 @@
 import { validDay } from '../composables/usePlayLog.js'
+import { captureAccountScope, isCurrentAccountScope, readAccountStorage, writeAccountStorage } from './accountScope.js'
 
 export const validScore = score => Number.isFinite(score) && score >= 1 && score <= 10
 const duration = value => Number.isFinite(value) && value > 0 ? value : 0
@@ -120,4 +121,88 @@ export async function fetchMetadataBatch(ids, query) {
     if (batch.includes(vn?.id)) result[vn.id] = titleMetadata(vn)
   }
   return result
+}
+
+export const METADATA_CACHE_KEY = 'vndbest_play_metadata'
+export const MAX_METADATA_ENTRIES = 250
+const metadataFields = new Set(fields)
+const text = (value, max = 512) => typeof value === 'string' ? value.slice(0, max) : undefined
+const person = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const id = text(value.id, 32), name = text(value.name), original = text(value.original)
+  if (!id || (!name && !original)) return null
+  const out = { id }
+  if (name) out.name = name
+  if (original) out.original = original
+  return out
+}
+// Store only the fields preferenceRanks actually consumes, so the per-account
+// cache stays small and malformed storage cannot inject arbitrary structures.
+export function compactMetadata(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const out = {}
+  for (const key of Object.keys(value)) if (metadataFields.has(key) && Array.isArray(value[key])) {
+    if (key === 'developers') {
+      out[key] = value[key].map(person).filter(Boolean)
+    } else if (key === 'staff') {
+      out[key] = value[key].map(item => {
+        const base = person(item)
+        if (!base) return null
+        const role = text(item.role, 64)
+        if (role) base.role = role
+        return base
+      }).filter(Boolean)
+    } else if (key === 'va') {
+      out[key] = value[key].map(item => {
+        const staff = person(item?.staff)
+        return staff ? { staff } : null
+      }).filter(Boolean)
+    } else if (key === 'tags') {
+      out[key] = value[key].map(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+        const id = text(item.id, 32), name = text(item.name), category = text(item.category, 32)
+        if (!id || !name) return null
+        const tag = { id, name }
+        if (category) tag.category = category
+        if (Number.isFinite(item.spoiler)) tag.spoiler = item.spoiler
+        if (typeof item.searchable === 'boolean') tag.searchable = item.searchable
+        if (Number.isFinite(item.rating)) tag.rating = item.rating
+        return tag
+      }).filter(Boolean)
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+export function readMetadataCache(scope = captureAccountScope()) {
+  if (!isCurrentAccountScope(scope) || scope.account === 'unverified') return {}
+  try {
+    const raw = readAccountStorage(METADATA_CACHE_KEY, { scope })
+    if (!raw) return {}
+    const data = JSON.parse(raw)
+    if (data?.format !== 'vndbest-play-metadata' || data.version !== 1 || !data.items ||
+        typeof data.items !== 'object' || Array.isArray(data.items)) return {}
+    const result = {}
+    for (const [id, value] of Object.entries(data.items)) {
+      if (!/^v[1-9]\d*$/.test(id)) continue
+      const compact = compactMetadata(value)
+      if (compact) result[id] = compact
+    }
+    return result
+  } catch { return {} }
+}
+export function writeMetadataCache(scope, metadata) {
+  if (!isCurrentAccountScope(scope) || scope.account === 'unverified') return false
+  const entries = []
+  for (const [id, value] of Object.entries(metadata || {})) {
+    if (!/^v[1-9]\d*$/.test(id)) continue
+    const compact = compactMetadata(value)
+    if (compact) entries.push([id, compact])
+  }
+  const items = Object.fromEntries(entries.slice(-MAX_METADATA_ENTRIES))
+  try {
+    writeAccountStorage(METADATA_CACHE_KEY, JSON.stringify({
+      format: 'vndbest-play-metadata', version: 1, updatedAt: Date.now(), items
+    }), scope)
+    return true
+  } catch { return false }
 }

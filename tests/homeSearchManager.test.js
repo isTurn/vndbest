@@ -89,7 +89,8 @@ async function mount(t, initiallyOpen = true) {
     useI18n: () => ({ t: key => key }), dashboardMessages: {},
     useRouter: () => ({ push: route => calls.push(['push', route]) }),
     Icon: { render: () => null }, IonModal,
-    useWords: () => (...words) => words[0],
+    useWords: () => (...words) => words[0], useTranslation: () => ({ reverseLookupTagName: value => value, reverseLookupTraitName: value => value }),
+    isCurrentAccountScope: () => true, recordAlertCheck() {}, recordAlertError() {}, checkSavedSearch: async () => ({ ids: [], checked: 0 }), savedSearchErrorCode: () => 'failed',
     captureAccountScope: () => ({ environment: 'production', account: 'u1', generation: 1 }),
     readAlerts: () => ({}), enableAlert() {}, disableAlert() {}, clearUnread() {},
     IonContent: { setup: (_, { slots }) => () => Vue.h('content', slots.default?.()) }

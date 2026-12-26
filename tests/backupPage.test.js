@@ -43,6 +43,7 @@ async function mount(t, rows = [row(1), row(2)], language = 0) {
     captureAccountScope: () => ({ environment: 'production', account: 'u1' }),
     onAccountScopeChange: () => () => {}, isCurrentAccountScope: () => true,
     exportScopedBackup: unexpected, inspectScopedBackup: unexpected, restoreScoped: unexpected,
+    exportDeviceSharedBackup: unexpected, inspectDeviceBackup: unexpected, restoreDeviceShared: unexpected,
     onIonViewWillEnter: fn => { enter = fn },
     useWords: () => (...words) => words[language],
     useToast: () => ({ showToast: (...args) => toasts.push(args) }),

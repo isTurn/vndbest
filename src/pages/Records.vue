@@ -17,7 +17,7 @@ import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
 import { readTitleLanguagePriority } from '@/utils/persistedSettings'
 import PlayStatisticsPanel from '@/components/PlayStatisticsPanel.vue'
-import { summarizeLibrary, preferenceRanks, fetchMetadataBatch } from '@/utils/playStatistics'
+import { summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit, readMetadataCache, writeMetadataCache } from '@/utils/playStatistics'
 
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const w = useWords()
@@ -33,9 +33,10 @@ const library = computed(() => collectTitles(rows.value, localItems.value, books
 const years = computed(() => reportYears(library.value, new Date().getFullYear()))
 const report = computed(() => buildReport(library.value, year.value))
 const summary = computed(() => summarizeLibrary(library.value))
-const extraMetadata = ref({})
+const extraMetadata = ref(readMetadataCache(captureAccountScope()))
 const metadataLoading = ref(false)
 const metadataError = ref('')
+const metadataProgress = ref(0)
 const preferences = computed(() => preferenceRanks(summary.value.sample, extraMetadata.value))
 let metadataGeneration = 0
 async function loadPreferences() {
@@ -43,14 +44,32 @@ async function loadPreferences() {
   const scope = captureAccountScope()
   const run = ++metadataGeneration
   const current = () => active && run === metadataGeneration && isCurrentAccountScope(scope)
-  const ids = preferences.value.missing
-  if (!ids.length) return
+  if (!preferences.value.missing.length) return
   metadataLoading.value = true
   metadataError.value = ''
+  metadataProgress.value = 0
+  const attempted = new Set()
   try {
-    const result = await fetchMetadataBatch(ids, getVnList)
-    if (!current()) return
-    extraMetadata.value = { ...extraMetadata.value, ...result }
+    while (current()) {
+      const missing = preferences.value.missing.filter(id => !attempted.has(id))
+      if (!missing.length) break
+      const batch = missing.slice(0, metadataLimit)
+      for (const id of batch) attempted.add(id)
+      const result = await fetchMetadataBatch(batch, getVnList)
+      if (!current()) return
+      const keys = Object.keys(result)
+      if (!keys.length) {
+        metadataError.value = w('资料补全未返回有效资料，请稍后重试。', 'No metadata returned; try again later.', '情報が取得できませんでした。後で再試行してください。')
+        break
+      }
+      extraMetadata.value = { ...extraMetadata.value, ...result }
+      metadataProgress.value += batch.length
+      writeMetadataCache(scope, extraMetadata.value)
+      await Promise.resolve()
+    }
+    if (current() && preferences.value.missing.some(id => attempted.has(id))) {
+      metadataError.value = w('部分作品未返回完整资料，已保留可获取的统计。', 'Some titles returned incomplete metadata; available statistics were kept.', '一部作品の情報が不足しています。取得済みの集計は保持されています。')
+    }
   } catch {
     if (current()) metadataError.value = w('资料补全失败，已保留现有统计。', 'Metadata request failed; existing statistics are preserved.', '情報の取得に失敗しました。既存の集計は保持されています。')
   } finally { if (run === metadataGeneration) metadataLoading.value = false }
@@ -131,8 +150,9 @@ const unsubscribeScope = onAccountScopeChange(() => {
   invalidateExport()
   ++generation
   ++metadataGeneration
-  extraMetadata.value = {}
+  extraMetadata.value = readMetadataCache(captureAccountScope())
   metadataError.value = ''
+  metadataProgress.value = 0
   metadataLoading.value = false
   rows.value = []
   isLoggedIn.value = /^u\d+$/.test(captureAccountScope().account)
@@ -162,7 +182,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
-        <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-error="metadataError" @fetch-metadata="loadPreferences" />
+        <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-error="metadataError" @fetch-metadata="loadPreferences" />
         <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p class="muted note">{{ t('noRecords') }}</p>
       </div>

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { capture, inspectBackup, restore, snapshotBackup, backupBase } from '@/utils/backup'
+import { capture, inspectBackup, restore, snapshotBackup, backupBase, exportDeviceSharedBackup, inspectDeviceBackup, restoreDeviceShared } from '@/utils/backup'
 import { exportScopedBackup, inspectScopedBackup, restoreScoped } from '@/utils/scopedBackup'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import WebDavPanel from '@/components/WebDavPanel.vue'
@@ -16,7 +16,10 @@ const w = useWords(), { showToast } = useToast()
 const preview = ref(null), snapshots = ref([]), busy = ref(false), auto = ref(localStorage.getItem('vndbest_auto_backup') === '1')
 const scope = ref(captureAccountScope())
 const stopScope = onAccountScopeChange(next => { scope.value = next; preview.value = null; file.value = null })
-const previewFormat = computed(() => preview.value?.data?.format === 'vndbest-scoped-backup' ? 'scoped' : 'device')
+const previewFormat = computed(() => {
+  const format = preview.value?.data?.format
+  return format === 'vndbest-scoped-backup' ? 'scoped' : format === 'vndbest-device-backup' ? 'shared' : 'device'
+})
 
 const knownNames = {
   vndb_local_favorites:'本地收藏', vndb_local_folders:'自定义收藏夹', vndb_recent_views:'最近浏览',
@@ -36,13 +39,20 @@ async function changeAuto(event) {
     await refresh()
   } catch { event.target.checked = auto.value; showToast(w('自动备份失败','Backup failed','バックアップ失敗'), 'error') }
 }
-async function exportData(full = false) {
+async function exportData(kind = 'scope') {
   if (busy.value) return
+  const full = kind === 'device'
+  const shared = kind === 'shared'
   const owner = captureAccountScope()
-  if (!full && !window.confirm(w(
+  if (!full && !shared && !window.confirm(w(
     '仅导出当前账号及环境的私有资料？不包含其他账号、未归属旧数据和共享设备数据。',
     'Export only private data for the current account and environment? Other accounts, unowned legacy data and shared device data are excluded.',
     '現在のアカウントと環境のプライベートデータだけをエクスポートしますか？他のアカウント、未所属の旧データ、共有端末データは含みません。'
+  ))) return
+  if (shared && !window.confirm(w(
+    '导出设备共享数据？包含游玩日志、搜索历史、已保存搜索、设置等所有本账号共享的内容，不包含账号私有收藏、Token 或网络缓存。',
+    'Export device-shared data? Includes play logs, search history, saved searches, settings and other shared device data, but not account-private favorites, tokens or network caches.',
+    '端末共有データをエクスポートしますか？プレイ記録、検索履歴、保存済み検索、設定など端末共有データを含み、アカウント専用のお気に入り、トークン、キャッシュは含みません。'
   ))) return
   busy.value = true
   try {
@@ -51,12 +61,15 @@ async function exportData(full = false) {
       data = capture()
       json = JSON.stringify(data)
       inspectBackup(json)
+    } else if (shared) {
+      json = exportDeviceSharedBackup()
+      inspectDeviceBackup(json)
     } else {
       json = exportScopedBackup(owner)
       inspectScopedBackup(json, owner)
     }
-    if (!isCurrentAccountScope(owner)) throw new Error('Account changed')
-    const label = full ? 'device' : `${owner.environment}-${owner.account}`
+    if (!full && !shared && !isCurrentAccountScope(owner)) throw new Error('Account changed')
+    const label = full ? 'device' : shared ? 'shared' : `${owner.environment}-${owner.account}`
     await saveFile(`vndbest-${label}-${new Date().toISOString().slice(0,10)}.json`, json, 'application/json')
     if (full) await snapshot(data, 'manual-export')
     await refresh()
@@ -93,22 +106,29 @@ async function onFile(event) {
     try { parsed = JSON.parse(file.value) } catch { throw new Error('Invalid backup file') }
     preview.value = parsed?.format === 'vndbest-scoped-backup'
       ? inspectScopedBackup(file.value, captureAccountScope())
-      : inspectBackup(file.value)
+      : parsed?.format === 'vndbest-device-backup'
+        ? inspectDeviceBackup(file.value)
+        : inspectBackup(file.value)
     showToast(w('已验证备份格式，请选择恢复方式','Backup validated; choose restore mode','バックアップを確認しました'))
   } catch (error) { preview.value = null; file.value = null; showToast(error.message || w('备份文件无效','Invalid backup','無効なバックアップ'), 'error') }
   finally { busy.value = false }
 }
 async function apply(mode, backup = file.value) {
   if (!backup || busy.value) return
-  const scoped = preview.value?.data?.format === 'vndbest-scoped-backup'
+  const format = preview.value?.data?.format
+  const scoped = format === 'vndbest-scoped-backup'
+  const shared = format === 'vndbest-device-backup'
   const label = mode === 'merge' ? w('合并数据','Merge data','統合') : w('覆盖应用数据','Replace app data','アプリデータを置換')
   const warning = scoped
     ? w('只恢复当前账号和环境的私有资料，不改动其他账号或共享设备数据。','Only private data for this account and environment will be restored. Other accounts and shared device data stay unchanged.','このアカウントと環境のプライベートデータだけを復元し、他のアカウントや共有端末データは変更しません。')
-    : w('将恢复整台设备上的数据。','Device-wide data will be restored.','端末全体のデータを復元します。')
+    : shared
+      ? w('只恢复设备共享数据（游玩日志、搜索历史、设置等），不改动账号私有收藏、其他账号数据或登录凭据。','Only device-shared data (play logs, search history, settings and similar) will be restored. Account-private favorites, other account data and credentials stay unchanged.','端末共有データ（プレイ記録、検索履歴、設定など）だけを復元し、アカウント専用のお気に入り、他のアカウントデータ、認証情報は変更しません。')
+      : w('将恢复整台设备上的数据。','Device-wide data will be restored.','端末全体のデータを復元します。')
   if (!confirm(`${label}？\n\n${warning}\n${w('恢复后页面将重新载入。','The app will reload after restore.','復元後アプリを再読み込みします。')}`)) return
   busy.value = true
   try {
     if (scoped) await restoreScoped(backup, mode, captureAccountScope())
+    else if (shared) await restoreDeviceShared(backup, mode)
     else await restore(backup, mode)
     refreshPrivacySettings()
     preview.value = null; file.value = null
@@ -160,17 +180,18 @@ onBeforeUnmount(stopScope)
       <main class="max-w-xl mx-auto p-4 pb-24 text-neutral-800 dark:text-neutral-200">
         <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
           <h2 class="font-semibold">{{ w('备份本机资料','Back up this device','データをバックアップ') }}</h2>
-          <p class="text-xs text-neutral-500 my-2">{{ w('默认只导出当前账号和环境的私有资料；其他账号、旧未归属数据和共享设备数据不包含在内。完整设备备份需明确选择，均不导出 Token、登录凭据或网络缓存。','By default only private data for the current account and environment is exported. Other accounts, unowned legacy data and shared device data are excluded. A full device backup is an explicit separate choice. Tokens, credentials and network caches are never exported.','既定では現在のアカウントと環境のプライベートデータのみをエクスポートします。他のアカウント、未所属の旧データ、共有端末データは含まれません。端末全体のバックアップは別に明示選択します。トークン、認証情報、キャッシュは含まれません。') }}</p>
+          <p class="text-xs text-neutral-500 my-2">{{ w('备份分为三层：当前账号和环境的私有资料、设备共享数据、完整设备数据。均不导出 Token、登录凭据或网络缓存；设备共享和完整设备备份请只保存在可信位置。','Backups have three levels: private data for the current account and environment, device-shared data, and full device data. Tokens, credentials and network caches are never exported. Keep shared and full backups in trusted locations.','バックアップは現在のアカウントと環境の専用データ、端末共有データ、端末全体の3段階です。トークン、認証情報、キャッシュは含まれません。共有・全体バックアップは信頼できる場所に保存してください。') }}</p>
           <p class="text-xs text-neutral-500 my-2">{{ w('当前范围：','Current scope: ','現在の範囲：') }}{{ scope.environment }} · {{ scope.account }}</p>
           <label class="flex items-center justify-between py-3 text-sm"><span>{{ w('每日自动备份（保留最近 5 份）','Daily backup (keep 5)','毎日自動バックアップ（5件）') }}</span><input type="checkbox" :checked="auto" @change="changeAuto"/></label>
-          <button class="flex w-full justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white disabled:opacity-50" :disabled="busy" @click="exportData(false)"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}</button>
-          <button class="flex w-full justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 font-semibold mt-2 disabled:opacity-50 dark:border-neutral-600" :disabled="busy" @click="exportData(true)"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}</button>
+          <button class="flex w-full justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white disabled:opacity-50" :disabled="busy" @click="exportData('scope')"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}</button>
+          <button class="flex w-full justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 font-semibold mt-2 disabled:opacity-50 dark:border-neutral-600" :disabled="busy" @click="exportData('shared')"><Icon icon="lucide:share-2"/>{{ w('导出设备共享数据','Export device-shared data','端末共有データをエクスポート') }}</button>
+          <button class="flex w-full justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 font-semibold mt-2 disabled:opacity-50 dark:border-neutral-600" :disabled="busy" @click="exportData('device')"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}</button>
         </section>
         <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4 mt-4">
           <h2 class="font-semibold">{{ w('导入并恢复','Import and restore','インポートして復元') }}</h2>
           <label class="flex w-full justify-center mt-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 px-4 py-3 font-semibold cursor-pointer"><Icon icon="lucide:folder-open" class="mr-2"/>{{ w('选择备份文件','Choose backup file','バックアップを選択') }}<input type="file" accept="application/json,.json" class="sr-only" :disabled="busy" @change="onFile"/></label>
           <div v-if="categories.length" class="mt-4">
-            <p class="text-xs text-neutral-500 mb-2">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ previewFormat === 'scoped' ? w('当前范围','Current scope','現在の範囲') : w('完整设备','Full device','端末全体') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
+            <p class="text-xs text-neutral-500 mb-2">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ previewFormat === 'scoped' ? w('当前账号私有','Current account private','現在のアカウント専用') : previewFormat === 'shared' ? w('设备共享','Device shared','端末共有') : w('完整设备','Full device','端末全体') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
             <div class="max-h-48 overflow-auto rounded-xl bg-neutral-50 dark:bg-neutral-800/60">
               <div v-for="row in categories" :key="row.key" class="flex justify-between border-b border-neutral-200/60 dark:border-neutral-700/60 p-2 text-xs"><span>{{ row.name }}</span><span>{{ row.count }}</span></div>
             </div>

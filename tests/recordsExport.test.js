@@ -39,7 +39,7 @@ function component(t, { deferSave = false } = {}) {
     getLengthVote: () => null, lengthVoteRevision: ref(0),
     readTitleLanguagePriority: () => ({ value: ['zh-Hans', 'zh-Hant', 'ja', 'en'] }),
     loadLibrary, collectTitles, reportYears, buildReport, hours, chartHeight,
-    summarizeLibrary, preferenceRanks, fetchMetadataBatch, PlayStatisticsPanel: { render: () => null },
+    summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit: 10, readMetadataCache: () => ({}), writeMetadataCache: () => true, PlayStatisticsPanel: { render: () => null },
     getVnList: async () => ({ results: [] }),
     captureAccountScope, isCurrentAccountScope, onAccountScopeChange, usePrivacy, messages,
     getUserList: async () => ({ results: [], more: false }),

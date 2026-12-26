@@ -10,7 +10,7 @@ import { useToast } from '@/composables/useToast'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { lengthVoteRevision, listLengthDrafts } from '@/utils/lengthVote'
-import { readListTasks, retryListTask } from '@/utils/syncTasks'
+import { readListTasks, retryListTask, MAX_LIST_TASKS } from '@/utils/syncTasks'
 import { getAuthInfo, getVnListItem, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 
 const { t } = useI18n()
@@ -85,6 +85,7 @@ function actionText(action) {
   if (action?.type === 'status') return `${w('修改状态', 'Set status', '状態変更')} #${action.id}`
   if (action?.type === 'add') return `${w('添加标签', 'Add label', 'ラベル追加')} #${action.id}`
   if (action?.type === 'unset') return `${w('移除标签', 'Remove label', 'ラベル削除')} #${action.id}`
+  if (action?.type === 'edit') return w('编辑收藏条目', 'Edit list entry', 'リスト項目を編集')
   if (action?.type === 'remove') return w('删除收藏条目', 'Remove list entry', 'リスト項目を削除')
   return action?.type || '—'
 }
@@ -150,6 +151,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
 
         <section class="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
           <h2 class="font-semibold">{{ w('未完成的云端收藏操作', 'Pending cloud list operations', '未完了のクラウド操作') }} ({{ listTasks.length }})</h2>
+          <p class="mt-1 text-xs text-neutral-500">{{ w('批量操作和单条编辑失败都会保留，最多保留最近 ', 'Batch and single-edit failures are kept, up to the latest ', '一括操作と単一編集の失敗を保存します（最新 ') }}{{ MAX_LIST_TASKS }}{{ w(' 条；重试前会重新核对云端内容。', ' tasks; cloud data is checked again before retry.', ' 件まで。再試行前にクラウド内容を再確認します。') }}</p>
           <p v-if="listError" role="alert" class="mt-2 text-xs text-red-600">{{ w('同步任务数据损坏，无法读取。', 'Stored sync tasks are damaged.', '保存されたタスクが破損しています。') }}</p>
           <p v-else-if="!listTasks.length" class="mt-2 text-xs text-neutral-500">{{ w('没有待处理的云端列表写入。', 'No pending cloud list writes.', '保留中のクラウド書き込みはありません。') }}</p>
           <div v-for="task in listTasks" :key="task.id" class="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-700">
