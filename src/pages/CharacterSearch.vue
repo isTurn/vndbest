@@ -816,7 +816,7 @@ const getSexClass = (sex) => {
                           ? 'bg-amber-500 dark:bg-amber-400 text-white'
                           : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-600 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
                       >
-                        {{ opt.label }}
+                        {{ opt.value === 'all' ? t('common.unlimited') : opt.label }}
                       </button>
                     </div>
                   </div>
