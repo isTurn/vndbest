@@ -745,12 +745,12 @@ export async function getUserList(params = {}) {
  * 6. 获取用户收藏标签列表
  * GET /ulist_labels
  */
-export async function getUserListLabels(userId = null) {
+export async function getUserListLabels(userId = null, { counts = false } = {}) {
   const currentUserId = userId || localStorage.getItem('vndb_user_id')
-  let path = '/ulist_labels'
-  if (currentUserId) {
-    path += `?user=${currentUserId}`
-  }
+  const query = new URLSearchParams()
+  if (currentUserId) query.set('user', currentUserId)
+  if (counts) query.set('fields', 'count')
+  const path = '/ulist_labels' + (query.toString() ? '?' + query : '')
   return request(path, {
     method: 'GET'
   })

@@ -36,7 +36,8 @@ export async function translations({ upcoming, ids, page = 1, signal, background
     filters.push(['vn', '=', rules.length === 1 ? rules[0] : ['or', ...rules]])
   }
   return getReleaseList(filters, { page, results: 40, sort: 'released', reverse: !upcoming,
-    fields: 'id,title,alttitle,released,official,patch,languages.lang,platforms,vns{id,title,alttitle}'
+    fields: 'id,title,alttitle,released,official,patch,languages.lang,platforms,vns{id,title,alttitle}' +
+      (background ? '' : ',vns.image{thumbnail,sexual}')
   }, { signal, background, cache: false })
 }
 export async function checkChinese(items) {

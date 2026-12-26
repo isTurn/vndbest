@@ -4,21 +4,23 @@ import { ref } from 'vue'
 // both pending first-page loads and appends, including their error/finally paths.
 export function useCollectionPages(request, getQuery, currentSession, formatError) {
   const items = ref([])
+  const total = ref(null)
   const loading = ref(false)
   const more = ref(false)
   const error = ref('')
   let page = 0
   let serial = 0
 
-  function clear() {
+  function clear(keepTotal = false) {
     serial++
+    if (!keepTotal) total.value = null
     page = 0
     items.value = []
     loading.value = more.value = false
     error.value = ''
   }
   async function fetchPage(reset = false) {
-    if (reset) clear()
+    if (reset) clear(true)
     if (loading.value || (page && !more.value)) return
     const next = page + 1
     const ticket = ++serial
@@ -27,13 +29,18 @@ export function useCollectionPages(request, getQuery, currentSession, formatErro
     loading.value = true
     error.value = ''
     try {
-      const res = await request({ ...getQuery(), page: next, results: 25 })
+      const query = getQuery(next)
+      const res = await request({ ...query, page: next, results: 25 })
       if (!valid()) return
       if (!Array.isArray(res?.results)) throw new Error()
       const byId = new Map(items.value.map(row => [row.id, row]))
       for (const row of res.results) byId.set(row.id, row)
       items.value = [...byId.values()]
       more.value = !!res.more && res.results.length > 0
+      if (!query.filters) {
+        if (Number.isInteger(res.count)) total.value = res.count
+        else if (!more.value) total.value = items.value.length
+      }
       page = next
     } catch (e) {
       if (valid()) error.value = formatError(e)
@@ -41,5 +48,5 @@ export function useCollectionPages(request, getQuery, currentSession, formatErro
       if (serial === ticket) loading.value = false
     }
   }
-  return { items, loading, more, error, clear, fetchPage }
+  return { items, total, loading, more, error, clear, fetchPage }
 }

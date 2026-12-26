@@ -3,6 +3,7 @@ import { checkData, validDay } from '../composables/usePlayLog.js'
 import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey, captureAccountScope, accountStorageKey, isCurrentAccountScope } from './accountScope.js'
 import { isValidSmartFolders } from './smartFolders.js'
 import { validLinks } from './linkedEntries.js'
+import { DEFAULT_COMPARE_LIMIT, MAX_COMPARE_LIMIT, validCompareLimit } from './comparison.js'
 import { isValidAlerts } from './savedSearchAlerts.js'
 
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
@@ -174,7 +175,10 @@ function validate(storageKey, value) {
   } else if (!object(value)) invalid()
   if (key === 'vndb_play_log' || key === 'vndbest_journal') checkData(value)
   if (key === 'vndbest_translations' && !['watch','seen','ignore','read'].every(name => strings(value[name]) && value[name].every(id => /^[vr]\d+$/.test(id)))) invalid()
-  if (key === 'vndbest_picks' && value.compare?.length > 4) invalid()
+  if (key === 'vndbest_picks') {
+    const limit = value.compareLimit === undefined ? DEFAULT_COMPARE_LIMIT : value.compareLimit
+    if (!validCompareLimit(limit) || value.compare?.length > limit) invalid()
+  }
   if (key === 'vndbest_picks' && !['skip','like','avoid','compare'].every(name => strings(value[name]) && value[name].every(id => /^[vg]\d+$/.test(id)))) invalid()
   if (key === 'vndb_length_votes') for (const [id, vote] of Object.entries(value)) {
     if (!vnId(id) || !object(vote) || !nonnegative(vote.minutes)) invalid()
@@ -360,7 +364,10 @@ function merge(storageKey, current, incoming) {
       if (!Array.isArray(current[name]) || !Array.isArray(incoming[name])) continue
       merged[name] = [...new Set([...current[name], ...incoming[name]])]
     }
-    if (key === 'vndbest_picks') merged.compare = merged.compare.slice(0, 4)
+    if (key === 'vndbest_picks') {
+      merged.compare = merged.compare.slice(0, MAX_COMPARE_LIMIT)
+      merged.compareLimit = Math.max(merged.compareLimit ?? DEFAULT_COMPARE_LIMIT, merged.compare.length)
+    }
     return merged
   }
   if (Array.isArray(current)) return combine(current, incoming)

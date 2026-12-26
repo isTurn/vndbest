@@ -22,6 +22,14 @@ async function run(operation) {
   } catch { showToast(w('操作失败，请检查数量和存储','Check limits and storage','上限と空き容量を確認'), 'error') }
   finally { busy.value = false }
 }
+function toggleCompare() {
+  const { compare, compareLimit } = picks.value
+  if (!compare.includes(props.vn.id) && compare.length >= compareLimit) {
+    showToast(w('已达对比上限，可在作品对比页调整', 'Change the limit on the comparison page', '作品比較で上限を変更できます'), 'info')
+    return
+  }
+  return pick('compare', props.vn.id)
+}
 function save() {
   const { id, title, alttitle, languages, image, rating, released, titles, length_minutes } = props.vn
   return addFavorite({ type: 'vn', id, title, subtitle: alttitle, image: image?.thumbnail || '', extra: { vn: { id, title, alttitle, languages, image, rating, released, titles, length_minutes } } })
@@ -30,7 +38,7 @@ function save() {
 <template>
   <div class="tools novel-actions" @click="finish"><div class="flex flex-wrap gap-1 text-xs">
     <button v-if="quick" :disabled="isFavorite(vn.id)" @click="run(save)">★ {{ w('本地收藏','Save','お気に入り') }}</button>
-    <button @click="run(() => pick('compare',vn.id))">{{ picks.compare.includes(vn.id) ? '✓' : '+' }} {{ w('对比','Compare','比較') }}</button>
+    <button @click="run(toggleCompare)">{{ picks.compare.includes(vn.id) ? '✓' : '+' }} {{ w('对比','Compare','比較') }} {{ picks.compare.length }}/{{ picks.compareLimit }}</button>
     <router-link v-if="picks.compare.length >= 2" to="/compare">{{ w('查看对比','View comparison','比較する') }} →</router-link>
     <button @click="run(() => mark('watch',vn.id))">{{ tracking.watch.includes(vn.id) ? '★' : '☆' }} {{ w('追踪汉化','Track Chinese','中国語版を追跡') }}</button>
     <button @click="run(() => pick('like',vn.id))">{{ picks.like.includes(vn.id) ? '♥' : '♡' }} {{ w('喜欢','Like','好き') }}</button>

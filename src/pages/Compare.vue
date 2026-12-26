@@ -1,72 +1,236 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import PrivacyImage from '@/components/PrivacyImage.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
-import { getVnDetail } from '@/api/vndb'
-import { picks, pick } from '@/utils/picks'
+import { getCachedVnDetail, getVnList } from '@/api/vndb'
+import { picks, pick, setCompareLimit } from '@/utils/picks'
+import { MAX_COMPARE_LIMIT, sharedEntries } from '@/utils/comparison'
 import { useWords } from '@/composables/useWords'
 import { useTranslation } from '@/composables/useTranslation'
 import { useToast } from '@/composables/useToast'
 import { getLabelName } from '@/utils/ulistLabels'
-import { useI18n } from 'vue-i18n'
+
 const { t } = useI18n()
 const { translateTagName } = useTranslation()
 const { showToast } = useToast()
 const { localItems, getLocalItem } = useLocalCollection()
 const w = useWords()
-const input = ref(''), active = ref(false), works = ref([]), reload = ref(0), failed = ref(false)
-function toggle(id) {
-  if (!/^v[1-9][0-9]*$/.test(id) || !pick('compare', id)) return showToast(w('输入 v 编号，最多四部','Use v IDs, up to four','v 番号を入力、最大4件'), 'error')
-  input.value = ''
+const input = ref('')
+const matrix = ref(null)
+const active = ref(false)
+const loading = ref(false)
+const reload = ref(0)
+const expanded = ref(false)
+const details = ref(new Map())
+const ids = computed(() => picks.value.compare)
+const full = computed(() => ids.value.length >= picks.value.compareLimit)
+const works = computed(() => ids.value.map(id => details.value.get(id)).filter(Boolean))
+const ready = computed(() => ids.value.length >= 2 && works.value.length === ids.value.length)
+const suggestions = computed(() => {
+  const text = input.value.trim().toLowerCase()
+  if (full.value || (!text && ids.value.length >= 2)) return []
+  return localItems.value.filter(({ id, vn }) => !ids.value.includes(id) &&
+    (!text || [id, vn.title, vn.alttitle].some(name => name?.toLowerCase().includes(text))))
+    .slice(0, 5)
+})
+const title = vn => vn.alttitle || vn.title || vn.id
+const hint = computed(() => w('输入 v 编号或搜索本地收藏', 'VN ID or saved title', 'v 番号・お気に入りを検索'))
+
+function saveFailure() {
+  showToast(w('保存失败，请检查存储空间', 'Could not save changes', '変更を保存できません'), 'error')
 }
+function changeLimit(event) {
+  try { setCompareLimit(Number(event.target.value)) } catch { saveFailure() }
+  event.target.value = String(picks.value.compareLimit)
+}
+async function toggle(id) {
+  try {
+    if (!pick('compare', id)) return
+    input.value = ''
+    if (ids.value.includes(id)) {
+      await nextTick()
+      if (matrix.value) matrix.value.scrollLeft = matrix.value.scrollWidth
+    }
+  } catch { saveFailure() }
+}
+function add() {
+  if (full.value) return
+  const value = input.value.trim().toLowerCase()
+  const id = value.startsWith('v') ? value : 'v' + value
+  if (!/^v[1-9][0-9]*$/.test(id)) {
+    if (value && suggestions.value.length === 1) return toggle(suggestions.value[0].id)
+    return showToast(w('请输入作品编号，如 v17，或选择收藏作品', 'Enter a VN ID such as v17 or pick a saved title', 'v17 などの番号を入力するか作品を選択してください'), 'info')
+  }
+  if (ids.value.includes(id)) return showToast(w('已加入对比', 'Already selected', '追加済みです'), 'info')
+  toggle(id)
+}
+
 onIonViewWillEnter(() => { active.value = true })
 onIonViewWillLeave(() => { active.value = false })
-watch([active, () => picks.value.compare, reload], async ([show, ids], _, cleanup) => {
-  if (!show) return
+watch([active, ids, reload], async ([show, selected], _, cleanup) => {
+  if (!show) {
+    details.value.clear()
+    return
+  }
   const controller = new AbortController()
+  const { signal } = controller
   cleanup(() => controller.abort())
-  failed.value = false
-  works.value = []
+  for (const id of details.value.keys()) if (!selected.includes(id)) details.value.delete(id)
+  loading.value = true
   try {
-    const result = await Promise.all(ids.map(id => getVnDetail(id, { signal: controller.signal })))
-    if (!controller.signal.aborted) works.value = result.map(row => row.results[0]).filter(Boolean)
-  } catch { if (!controller.signal.aborted) failed.value = true }
+    const missing = selected.filter(id => !details.value.has(id))
+    const cached = await Promise.all(missing.map(id => getCachedVnDetail(id).catch(() => null)))
+    if (signal.aborted) return
+    for (const vn of cached) if (vn) details.value.set(vn.id, vn)
+    const filters = missing.filter(id => !details.value.has(id)).map(id => ['id', '=', id])
+    if (!filters.length) return
+    const data = await getVnList(filters.length === 1 ? filters[0] : ['or', ...filters], {
+      fields: 'id,title,alttitle,image{thumbnail,sexual},rating,votecount,length_minutes,languages,released,developers.name,va.staff{id,name,original},staff{id,name,original},tags{id,name,spoiler}',
+      results: filters.length
+    }, { signal })
+    if (signal.aborted) return
+    for (const vn of data.results) details.value.set(vn.id, vn)
+  } catch {
+    // Unresolved IDs stay in their columns with retry and remove actions.
+  } finally {
+    if (!signal.aborted) loading.value = false
+  }
 })
-function shared(items, common = true) {
-  return v => items(v).filter(row => works.value.every(work => items(work).some(x => x.id === row.id)) === common)
-    .map(row => row.original || translateTagName(row.name)).join(' · ')
-}
-const tags = v => (v.tags || []).filter(tag => !tag.spoiler)
+
+const tags = vn => (vn.tags || []).filter(tag => !tag.spoiler)
+const commonTags = computed(() => sharedEntries(works.value, tags))
+const commonTagIds = computed(() => new Set(commonTags.value.map(tag => tag.id)))
+const people = rows => rows.map(row => row.original || row.name)
+const shared = computed(() => [
+  [w('共同标签', 'Shared tags', '共通タグ'), commonTags.value.map(tag => translateTagName(tag.name))],
+  [w('共同声优', 'Shared cast', '共通声優'), people(sharedEntries(works.value, vn => (vn.va || []).map(role => role.staff).filter(Boolean)))],
+  [w('共同主创', 'Shared staff', '共通スタッフ'), people(sharedEntries(works.value, vn => vn.staff || []))]
+])
+const differentTags = computed(() => works.value.map(vn => tags(vn).filter(tag => !commonTagIds.value.has(tag.id))))
 const fields = computed(() => [
-  [w('评分 / 票数','Rating / votes','評価 / 投票'), v => (v.rating ? v.rating/10 : '—') + ' / ' + v.votecount],
-  [w('时长','Length','時間'), v => v.length_minutes && (v.length_minutes / 60).toFixed(1)+' h'],
-  [w('中文','Chinese','中国語'), v => (v.languages || []).filter(lang => lang.startsWith('zh')).join(' · ')],
-  [w('发售','Released','発売'), v => v.released], [w('会社','Studios','会社'), v => (v.developers || []).map(d=>d.name).join(', ')],
-  [w('本地收藏','Local','お気に入り'), v => getLocalItem(v.id)?.labels.map(l=>getLabelName(l.id,l.label,t)).join(', ')],
-  [w('共同声优','Shared cast','共通声優'), shared(v => (v.va || []).map(a => a.staff).filter(Boolean))],
-  [w('共同主创','Shared staff','共通スタッフ'), shared(v => (v.staff || []))],
-  [w('共同标签','Shared tags','共通タグ'), shared(tags)], [w('差异标签','Other tags','相違タグ'), shared(tags, false)]
+  [w('评分 / 票数','Rating / votes','評価 / 投票'), 'star', 'rating'],
+  [w('时长', 'Length', '時間'), 'clock', vn => vn.length_minutes ? (vn.length_minutes / 60).toFixed(1) + ' h' : null],
+  [w('发售日期', 'Released', '発売日'), 'calendar', vn => vn.released],
+  [w('中文支持', 'Chinese', '中国語'), 'languages', vn => vn.languages?.filter(lang => lang.startsWith('zh')).map(lang => t('metadata.lang.' + lang, lang)).join(' · ')],
+  [w('会社', 'Studios', '会社'), 'building-2', vn => vn.developers?.map(d => d.name).join(' · ')],
+  [w('本地收藏', 'Local favorites', 'お気に入り'), 'bookmark', vn => getLocalItem(vn.id)?.labels.map(l => getLabelName(l.id, l.label, t)).join(' · ')],
+  [w('差异标签','Other tags','相違タグ'), 'tags', 'tags']
 ])
 </script>
+
 <template>
-  <ion-page><AppHeader mode="back" :title="w('作品对比','Compare novels','作品比較')" />
-    <ion-content><main class="tools mx-auto max-w-6xl p-4 pb-24">
-      <form class="line" @submit.prevent="toggle(input.trim())">
-        <input v-model="input" list="novels" placeholder="v17" />
-        <datalist id="novels"><option v-for="row in localItems" :key="row.id" :value="row.id">{{ row.vn.title }}</option></datalist>
-        <button class="action">{{ w('增减作品','Add / remove','追加・削除') }} {{ picks.compare.length }}/4</button>
-      </form>
-      <div><button v-for="id in picks.compare" :key="id" @click="toggle(id)">{{ id }} ×</button></div>
-      <button v-if="failed" @click="reload++">↻ {{ w('重试','Retry','再試行') }}</button>
-      <p v-else-if="picks.compare.length < 2">{{ w('从详情页或长按列表作品加入 2–4 部作品','Add 2–4 titles from details or long press a novel','作品詳細または長押しで2〜4作品を追加') }}</p>
-      <div v-else class="overflow-x-auto"><table><thead><tr><th>VNDB</th><th v-for="v in works" :key="v.id"><router-link :to="'/vn/'+v.id">{{ v.alttitle || v.title }}</router-link></th></tr></thead>
-        <tbody><tr v-for="[name,format] in fields" :key="name"><th>{{ name }}</th><td v-for="v in works" :key="v.id">{{ format(v) || '—' }}</td></tr></tbody>
-      </table></div>
-    </main></ion-content>
+  <ion-page>
+    <AppHeader mode="back" :title="w('作品对比','Compare novels','作品比較')" />
+    <ion-content>
+      <main class="compare mx-auto space-y-4 px-4 pt-4 pb-24 text-sm">
+        <section class="panel space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 font-semibold">
+              <Icon icon="lucide:layers" class="size-4 text-[var(--accent-ink)]" />
+              {{ w('已选作品', 'Selected', '選択中') }}
+              <span class="tabular-nums text-[var(--accent-ink)]">{{ ids.length }} / {{ picks.compareLimit }}</span>
+            </h2>
+            <label class="flex items-center gap-2 text-xs text-[var(--muted)]">
+              {{ w('对比上限', 'Limit', '上限') }}
+              <select :value="picks.compareLimit" class="rounded-lg bg-[var(--canvas)] px-2 py-2 font-semibold text-[var(--ink)]" @change="changeLimit">
+                <option v-for="n in MAX_COMPARE_LIMIT - 1" :key="n" :value="n + 1" :disabled="n + 1 < ids.length">{{ n + 1 }}</option>
+              </select>
+            </label>
+          </div>
+          <form v-if="!full" class="flex gap-2" @submit.prevent="add">
+            <input v-model="input" type="search" enterkeyhint="done" :placeholder="hint" :aria-label="hint" class="search-field min-w-0 flex-1 px-3 text-xs" />
+            <button class="action shrink-0" :aria-label="w('添加作品','Add title','作品を追加')" :disabled="!input.trim()">
+              <Icon icon="lucide:plus" class="size-5" />
+            </button>
+          </form>
+          <div v-if="suggestions.length" class="space-y-1">
+            <h3 class="text-xs text-[var(--muted)]">{{ w('从本地收藏添加','Add from favorites','お気に入りから追加') }}</h3>
+            <button v-for="item in suggestions" :key="item.id" class="flex w-full items-center gap-2 py-2 text-left text-xs" @click="toggle(item.id)">
+              <span class="truncate">{{ title(item.vn) }}</span><span class="text-[var(--muted)]">{{ item.id }}</span>
+              <Icon icon="lucide:plus" class="ml-auto size-4 shrink-0 text-[var(--accent-ink)]" />
+            </button>
+          </div>
+        </section>
+        <section v-if="!ids.length" class="flex flex-col items-center gap-3 px-5 py-10 text-center">
+          <div class="empty-icon"><Icon icon="lucide:layers" class="size-7" /></div>
+          <h2 class="font-semibold">{{ w('选择至少两部作品开始对比','Choose at least two titles','2作品以上を選んで比較') }}</h2>
+          <p class="text-xs text-[var(--muted)]">{{ w('也可以在作品详情页或长按作品时加入对比。','You can also add titles from their details or by long pressing a title.','作品詳細や長押しからも追加できます。') }}</p>
+        </section>
+        <template v-else>
+          <div v-if="ids.length > 2" class="text-right text-xs text-[var(--muted)] md:hidden">{{ w('左右滑动查看全部作品','Swipe to see all titles','左右にスワイプして表示') }} ↔</div>
+          <section ref="matrix" class="matrix panel" tabindex="0" :aria-label="w('作品对比','Compare novels','作品比較')">
+            <div class="columns" :style="{ '--count': ids.length }">
+              <div v-for="id in ids" :key="id" class="cover-cell">
+                <div class="flex items-center justify-between pl-3 text-xs font-medium text-[var(--muted)]">
+                  {{ id }}
+                  <button class="grid size-10 place-items-center" :aria-label="t('common.remove') + ' ' + id" @click="toggle(id)"><Icon icon="lucide:x" class="size-4" /></button>
+                </div>
+                <template v-if="details.has(id)">
+                  <PrivacyImage :image="details.get(id).image" class="cover" />
+                  <router-link :to="'/vn/' + id" class="block px-2 pt-3 font-semibold wrap-anywhere">{{ title(details.get(id)) }}</router-link>
+                </template>
+                <div v-else-if="loading" class="cover mx-auto animate-pulse bg-[var(--line)]"></div>
+                <button v-else class="my-4 px-2 py-3 text-xs text-[var(--accent-ink)]" @click="reload++">
+                  <Icon icon="lucide:refresh-cw" class="mx-auto mb-2 size-5" />{{ w('加载失败，重试','Retry','再試行') }}
+                </button>
+              </div>
+              <template v-if="ready">
+                <template v-for="[name, icon, format] in fields" :key="name">
+                  <h3><span><Icon :icon="'lucide:' + icon" />{{ name }}</span></h3>
+                  <div v-for="(vn, i) in works" :key="vn.id" class="cell">
+                    <template v-if="format === 'rating'">
+                      <strong class="text-lg text-[var(--accent-ink)]">{{ vn.rating ? (vn.rating / 10).toFixed(2) : '—' }}</strong>
+                      <span class="ml-1.5 text-xs text-[var(--muted)]">({{ vn.votecount ?? 0 }})</span>
+                      <div class="mt-1 h-1 rounded-full bg-[var(--line)]"><div class="h-full rounded-full bg-[var(--accent)]" :style="{ width: (vn.rating || 0) + '%' }"></div></div>
+                    </template>
+                    <div v-else-if="format === 'tags'" class="flex flex-wrap gap-1">
+                      <span v-for="tag in expanded ? differentTags[i] : differentTags[i].slice(0, 5)" :key="tag.id" class="chip">{{ translateTagName(tag.name) }}</span>
+                      <span v-if="!differentTags[i].length">—</span>
+                    </div>
+                    <template v-else>{{ format(vn) || '—' }}</template>
+                  </div>
+                </template>
+              </template>
+            </div>
+          </section>
+          <p v-if="ids.length === 1" class="text-center text-xs text-[var(--muted)]">{{ w('再添加一部作品即可对比','Add one more title to compare','もう1作品追加してください') }}</p>
+          <template v-if="ready">
+            <button v-if="differentTags.some(group => group.length > 5)" class="w-full py-1 text-xs font-semibold text-[var(--accent-ink)]" @click="expanded = !expanded">
+              {{ expanded ? t('list.collapse') : w('展开全部差异标签','Show all differences','相違タグをすべて表示') }}
+            </button>
+            <section class="panel space-y-4">
+              <div v-for="[name, entries] in shared" :key="name">
+                <h3 class="mb-2 font-semibold">{{ name }}</h3>
+                <div class="flex flex-wrap gap-1.5">
+                  <span v-for="(entry, index) in entries" :key="index" class="chip">{{ entry }}</span>
+                  <span v-if="!entries.length" class="text-xs text-[var(--muted)]">—</span>
+                </div>
+              </div>
+            </section>
+          </template>
+        </template>
+      </main>
+    </ion-content>
   </ion-page>
 </template>
+
 <style scoped>
-th,td { padding: .75rem; border-bottom: 1px solid #8884; vertical-align: top; text-align: left; }
-td { min-width: 11rem; } th:first-child { min-width: 6rem; }
+.compare { max-width: 64rem; color: var(--ink); }
+.compare .action { display: grid; place-items: center; }
+.action:disabled { opacity: .5; }
+.empty-icon { padding: 1rem; border-radius: 1.25rem; color: var(--accent-ink); background: var(--accent-soft); }
+.matrix { padding: 0; overflow-x: auto; }
+.columns { display: grid; grid-template-columns: repeat(var(--count), minmax(min(8.75rem, 43vw), 1fr)); }
+.columns h3 { grid-column: 1 / -1; background: var(--canvas); padding: .45rem .85rem; font-size: .75rem; font-weight: 600; color: var(--muted); }
+.columns h3 span { position: sticky; left: .85rem; display: inline-flex; align-items: center; gap: .4rem; }
+.cover-cell, .cell { border-inline-end: 1px solid var(--line); overflow-wrap: anywhere; }
+.cover-cell { padding-bottom: 1rem; text-align: center; }
+.cover { width: min(72%, 7rem); aspect-ratio: 3 / 4; border-radius: .75rem; box-shadow: var(--card-shadow); }
+.cell { padding: .7rem .85rem; font-variant-numeric: tabular-nums; }
+.chip { padding: .25rem .5rem; border-radius: .5rem; font-size: .75rem; background: var(--accent-soft); color: var(--accent-ink); overflow-wrap: anywhere; }
+.cell .chip { background: var(--canvas); color: var(--muted); }
 </style>

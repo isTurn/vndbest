@@ -12,7 +12,6 @@ import SmartFolders from '@/components/SmartFolders.vue'
 import { matchesSmartFolder } from '@/utils/smartFolders'
 import { enqueueOffline } from '@/composables/useOfflineQueue'
 import { clearListTask, queueListFailures } from '@/utils/syncTasks'
-import { usePlayLog } from '@/composables/usePlayLog'
 import { getImageAction } from '@/composables/usePrivacy'
 import { useWords } from '@/composables/useWords'
 import { getUserList, getUserListLabels, patchVnListItem, deleteVnListItem } from '@/api/vndb'
@@ -53,7 +52,6 @@ const selected = ref(new Set())
 const operation = ref('status')
 const target = ref(null)
 const managing = ref(false)
-const { books } = usePlayLog()
 const folderCovers = computed(() => {
   const groups = new Map()
   for (const { vn, labels } of localItems.value) {
@@ -77,15 +75,21 @@ function session() {
   const scope = captureAccountScope()
   return `${scope.environment}:${scope.account}:${scope.generation}`
 }
-const query = () => ({
+const query = page => ({
   fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang,languages,length_minutes},vn.titles{lang,title,latin}',
   sort: sortBy.value, reverse: reverse.value,
+  ...(page === 1 && activeLabel.value == null ? { count: true } : {}),
   ...(activeLabel.value == null ? {} : { filters: ['label', '=', activeLabel.value] })
 })
-const { items: remote, loading, more, error, clear, fetchPage } = useCollectionPages(
+const { items: remote, total: remoteTotal, loading, more, error, clear, fetchPage } = useCollectionPages(
   getUserList, query, session, e => translateError(e, t, 'list.error_fetching')
 )
-const term = ref(''), extraSort = ref(''), chinese = ref(false), unfiled = ref(false), canUndo = ref(false)
+const term = ref('')
+const search = ref(null)
+const searchHint = computed(() => cloud.value
+  ? w('搜索已加载的作品或笔记', 'Search loaded titles or notes', '読み込み済みの作品・メモを検索')
+  : w('搜索收藏的作品或笔记', 'Search saved titles or notes', 'お気に入りの作品・メモを検索'))
+const canUndo = ref(false)
 const dragged = ref(null)
 function undo() {
   if (!undoLocal()) showToast(w('列表已变化','List changed','リストが変更されました'),'error')
@@ -103,20 +107,11 @@ function parentOptions(folder) {
 const items = computed(() => {
   const rows = cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value)
   const text = term.value.trim().toLowerCase()
-  const result = rows.filter(row => {
+  if (!text && !smartRule.value) return rows
+  return rows.filter(row => {
     if (smartRule.value && !matchesSmartFolder(row,smartRule.value)) return false
-    if (unfiled.value && row.labels.some(label=>label.id>7)) return false
-    if (chinese.value && !row.vn?.languages?.some(lang=>lang.startsWith('zh'))) return false
     return !text || [row.id,row.vn?.title,row.vn?.alttitle,row.notes,...(row.vn?.titles || []).map(title=>title.title)].join(' ').toLowerCase().includes(text)
   })
-  if (!extraSort.value) return result
-  const score = row => {
-    if (extraSort.value === 'added') return row.added
-    const days = books.value[row.id]?.days || {}
-    if (extraSort.value === 'latest') return Date.parse(Object.keys(days).sort().at(-1)) || 0
-    return Object.values(days).reduce((sum,d)=>sum+d.ms,0)
-  }
-  return result.sort((a,b)=>score(b)-score(a))
 })
 function applyRule(rule) {
   if (busy.value || syncAccount()) return
@@ -152,7 +147,7 @@ async function fetchLabels() {
   const ticket = ++labelRequest
   labelError.value = false
   try {
-    const data = await getUserListLabels()
+    const data = await getUserListLabels(null, { counts: true })
     if (ticket !== labelRequest || account !== session()) return
     if (!Array.isArray(data?.labels)) throw new Error()
     const seen = new Set()
@@ -176,20 +171,30 @@ function endSelection() {
   target.value = null
   if (dirty.value && cloud.value && active.value && !busy.value) refresh()
 }
+// A filtered page only counts that label. Labels can overlap, so never sum them.
+async function refreshTotal(ticket) {
+  try {
+    const { count } = await getUserList({ fields: 'id', results: 1, count: true })
+    if (ticket === labelRequest && account === session() && activeLabel.value != null && Number.isInteger(count)) {
+      remoteTotal.value = count
+    }
+  } catch { /* The next unfiltered page also refreshes the total. */ }
+}
 function refresh() {
   if (!cloud.value || !loggedIn.value || busy.value) return
   dirty.value = false
   endSelection()
   fetchLabels()
+  if (activeLabel.value != null) refreshTotal(labelRequest)
   fetchPage(true)
 }
-function switchSource(useCloud) {
+function switchSource(useCloud, keepTotal = true) {
   canUndo.value = false
   panelKey.value++
   smartRule.value = null
   cloud.value = useCloud
   labelRequest++
-  clear()
+  clear(keepTotal)
   dirty.value = labelError.value = managing.value = false
   editFolder()
   activeLabel.value = null
@@ -205,8 +210,9 @@ function syncAccount() {
   operationId++
   busy.value = false
   loggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
+  term.value = ''
   remoteLabels.value = []
-  switchSource(loggedIn.value)
+  switchSource(loggedIn.value, false)
   return true
 }
 function enter() {
@@ -259,7 +265,10 @@ function changeQuery(id, sort = sortBy.value, desc = reverse.value) {
   localStorage.setItem('vndb_list_reverse', String(desc))
   dirty.value = false
   endSelection()
-  if (cloud.value && loggedIn.value) fetchPage(true)
+  if (cloud.value && loggedIn.value) {
+    if (id != null && remoteTotal.value == null) refreshTotal(labelRequest)
+    fetchPage(true)
+  }
 }
 function toggle(item) {
   if (busy.value) return
@@ -399,23 +408,20 @@ async function perform(action) {
     </AppHeader>
     <ion-content :data-pull="cloud && !selecting && !busy && !editor ? true : null" @pullrefresh="refresh">
       <div class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
-        <div class="tools">
-          <input :value="term" @input="term = $event.target.value" type="search" :placeholder="cloud ? w('筛选已加载作品','Filter loaded entries','読み込み済みを検索') : w('搜索标题或笔记','Find title or note','タイトル・メモ検索')" />
-          <div class="line">
-            <label><input type="checkbox" :checked="unfiled" @change="unfiled = $event.target.checked" /> {{ w('待整理','Unfiled','未整理') }}</label>
-            <label><input type="checkbox" :checked="chinese" @change="chinese = $event.target.checked" /> 中文</label>
-            <select :value="extraSort" @change="extraSort = $event.target.value"><option value="">{{ w('默认排序','Default','既定順') }}</option><option value="added">{{ w('收藏时间','Added','追加順') }}</option><option value="latest">{{ w('最后游玩','Recent play','最近プレイ') }}</option><option value="hours">{{ w('游玩时长','Time played','プレイ時間') }}</option></select>
-            <button v-if="canUndo && !cloud" @click="undo">↶ {{ w('撤销','Undo','元に戻す') }}</button>
-          </div>
+        <div class="list-search relative flex items-center">
+          <Icon icon="lucide:search" class="pointer-events-none absolute left-3.5 size-4" />
+          <input ref="search" :value="term" @input="term = $event.target.value" type="search" enterkeyhint="search"
+            class="search-field w-full px-10" :placeholder="searchHint" :aria-label="searchHint" />
+          <button v-if="term" class="absolute right-1 grid size-10 place-items-center" :aria-label="t('common.clear')" @click="term = ''; search.focus()">
+            <Icon icon="lucide:x-circle" class="size-4" />
+          </button>
         </div>
-        <SmartFolders :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy" :labels="labels"
-          :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
-          @apply="applyRule" />
         <div class="source-tabs grid grid-cols-2 gap-1 rounded-xl p-1">
-          <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="rounded-lg py-2 font-medium"
+          <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="flex flex-wrap items-center justify-center gap-1.5 rounded-lg py-2 font-medium"
             :disabled="busy" :aria-pressed="cloud === remoteSource"
             @click="cloud !== remoteSource && switchSource(remoteSource)">
             {{ c(remoteSource ? 'cloud' : 'local') }}
+            <small v-if="!remoteSource || remoteTotal != null" class="count">{{ remoteSource ? remoteTotal : localItems.length }}</small>
           </button>
         </div>
         <div v-if="cloud && !loggedIn" class="space-y-3 rounded-xl border border-neutral-200 p-6 text-center dark:border-neutral-700">
@@ -424,8 +430,12 @@ async function perform(action) {
           <button class="control primary" @click="router.push('/login')">{{ t('list.go_to_login') }}</button>
         </div>
         <template v-else>
+          <SmartFolders :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy" :labels="labels"
+            :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
+            @apply="applyRule" />
           <div class="flex flex-wrap items-center gap-2">
             <span class="mr-auto text-xs text-neutral-500">{{ selecting ? c('selected', { n: selected.size }) : c('hint') }}</span>
+            <button v-if="canUndo && !cloud" class="control" @click="undo">↶ {{ w('撤销','Undo','元に戻す') }}</button>
             <button v-if="!cloud && !selecting" class="control" :aria-expanded="managing" @click="managing = !managing; editFolder()">{{ c('folders') }}</button>
             <button class="control" :disabled="busy || (!selecting && !items.length)" @click="selecting ? endSelection() : (selecting = true, managing = false)">
               {{ selecting ? t('common.cancel') : c('select') }}
@@ -454,11 +464,12 @@ async function perform(action) {
             </div>
           </div>
           <div class="flex gap-4 overflow-x-auto border-b border-neutral-200 dark:border-neutral-700">
-            <button v-for="l in [{ id: null }, ...labels]" :key="l.id ?? 'all'" class="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-xs"
-              :class="activeLabel === l.id ? 'border-current font-semibold' : 'border-transparent text-neutral-500'" :disabled="busy" @click="changeQuery(l.id)">
+            <button v-for="l in [{ id: null, count: cloud ? remoteTotal : localItems.length }, ...labels]" :key="l.id ?? 'all'" class="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-xs"
+              :aria-pressed="activeLabel === l.id" :class="activeLabel === l.id ? 'border-current font-semibold text-[var(--accent-ink)]' : 'border-transparent text-[var(--muted)]'" :disabled="busy" @click="changeQuery(l.id)">
               <img v-if="!cloud && l.thumbnail" :src="l.thumbnail" class="h-7 w-5 rounded object-cover" loading="lazy" alt="" />
               <Icon v-else-if="l.id" :icon="getLabelIcon(l.id)" class="size-3.5" :class="getLabelColor(l.id)" />
-              <span :style="{color:l.color}">{{ l.icon }} {{ l.parent ? folders.find(f=>f.id===l.parent)?.label : '' }} {{ l.id ? labelText(l) : t('list.all') }}</span><small v-if="l.count">{{ l.count }}</small>
+              <span :style="{color:l.color}">{{ l.icon }} {{ l.parent ? folders.find(f=>f.id===l.parent)?.label : '' }} {{ l.id ? labelText(l) : t('list.all') }}</span>
+              <small v-if="l.count != null" class="count">{{ l.count }}</small>
             </button>
           </div>
           <p v-if="cloud && labelError" class="text-xs text-red-500">{{ c('labelsError') }} <button class="control" @click="fetchLabels">{{ t('common.retry') }}</button></p>
@@ -500,8 +511,11 @@ async function perform(action) {
 <style scoped>
 .source-tabs { background: var(--accent-soft); color: var(--muted); }
 .source-tabs [aria-pressed=true] { color: var(--accent-ink); background: var(--surface); font-weight: 600; box-shadow: var(--card-shadow); }
-.tools label { display: inline-flex; gap: .4rem; align-items: center; }
-.tools input[type=checkbox] { width: 1rem; height: 1rem; }
+.list-search { color: var(--muted); }
+.list-search:focus-within { color: var(--accent-ink); }
+.list-search input::-webkit-search-cancel-button { display: none; }
+.count { min-width: 1.25rem; padding: .1rem .4rem; border-radius: 1rem; background: var(--canvas); font-size: .7rem; font-variant-numeric: tabular-nums; }
+[aria-pressed=true] .count { background: var(--accent-soft); color: var(--accent-ink); }
 .control { padding: .5rem .65rem; font-size: .75rem; line-height: 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
 .primary { background: #0369a1; border-color: transparent; color: white; }
 .control:disabled { opacity: .5; }

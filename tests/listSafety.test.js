@@ -47,7 +47,7 @@ function component() {
     AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, SmartFolders: { render: () => null },
     useWords: () => (...words) => words[0], matchesSmartFolder: () => true, enqueueOffline: async () => 0, clearListTask: () => false, queueListFailures: () => false,
     getUserList: params => { const pending = deferred(); requests.push({ params, ...pending }); return pending.promise },
-    getUserListLabels: () => { const pending = deferred(); labelRequests.push(pending); return pending.promise },
+    getUserListLabels: (_, options) => { const pending = deferred(); labelRequests.push({ ...pending, options }); return pending.promise },
     patchVnListItem: async () => ({ _status: 204 }), deleteVnListItem: async () => ({ _status: 204 }),
     getLabelName: (id, label) => label || String(id), getLabelIcon: () => '', getLabelColor: () => '',
     applyAction, diffEntry, filterAndSort, systemLabels, useCollectionPages,
@@ -290,6 +290,32 @@ test('folder mutations are disabled for cloud source and while busy', async () =
     c.state.commitFolder(); c.state.removeFolder(100)
     assert.deepEqual(c.folderWrites, [])
     assert.deepEqual(c.folderDeletes, [])
+  } finally { c.stop() }
+})
+
+test('cloud totals include unloaded titles, survive filtering and reset across accounts', async () => {
+  const c = component()
+  try {
+    c.mount()
+    assert.equal(c.labelRequests[0].options.counts, true)
+    assert.equal(c.requests[0].params.count, true)
+    c.labelRequests[0].resolve({ labels: [{ id: 1, count: 28 }, { id: 2, count: 0 }] })
+    c.requests[0].resolve({ ...response(), count: 125 })
+    await flush()
+    assert.equal(c.state.remoteTotal.value, 125)
+    assert.deepEqual(c.state.labels.value.map(l => l.count), [28, 0])
+    c.state.changeQuery(1)
+    c.requests.at(-1).resolve(response(1, false, 3))
+    await flush()
+    assert.equal(c.state.remoteTotal.value, 125)
+    c.state.refresh()
+    const total = c.requests.at(-2)
+    assert.equal(total.params.count, true)
+    assert.equal(total.params.filters, undefined)
+    c.changeAccount()
+    total.resolve({ count: 126 })
+    await flush()
+    assert.equal(c.state.remoteTotal.value, null)
   } finally { c.stop() }
 })
 

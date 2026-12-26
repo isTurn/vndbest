@@ -1,20 +1,32 @@
 import { ref } from 'vue'
 import { readAccountStorage, writeAccountStorage, onAccountScopeChange } from './accountScope.js'
+import { DEFAULT_COMPARE_LIMIT, MAX_COMPARE_LIMIT, validCompareLimit } from './comparison.js'
+
 function read() {
   try {
     const stored = JSON.parse(readAccountStorage('vndbest_picks'))
-    if (['compare','skip','like','avoid'].every(name => Array.isArray(stored?.[name]))) return stored
+    if (['compare','skip','like','avoid'].every(name => Array.isArray(stored?.[name]))) {
+      const limit = validCompareLimit(stored.compareLimit) ? stored.compareLimit : DEFAULT_COMPARE_LIMIT
+      const compare = [...new Set(stored.compare)].slice(0, MAX_COMPARE_LIMIT)
+      return { ...stored, compare, compareLimit: Math.max(limit, compare.length) }
+    }
   } catch { /* defaults */ }
-  return { compare: [], skip: [], like: [], avoid: [] }
+  return { compare: [], compareLimit: DEFAULT_COMPARE_LIMIT, skip: [], like: [], avoid: [] }
 }
 export const picks = ref(read())
 onAccountScopeChange(() => { picks.value = read() })
-export function pick(list, id) {
-  const items = new Set(picks.value[list])
-  if (!items.delete(id)) items.add(id)
-  if (list === 'compare' && items.size > 4) return false
-  const next = { ...picks.value, [list]: [...items] }
+function save(next) {
   writeAccountStorage('vndbest_picks', JSON.stringify(next))
   picks.value = next
   return true
+}
+export function setCompareLimit(limit) {
+  if (!validCompareLimit(limit) || limit < picks.value.compare.length) return false
+  return save({ ...picks.value, compareLimit: limit })
+}
+export function pick(list, id) {
+  const items = new Set(picks.value[list])
+  if (!items.delete(id)) items.add(id)
+  if (list === 'compare' && items.size > picks.value.compareLimit) return false
+  return save({ ...picks.value, [list]: [...items] })
 }

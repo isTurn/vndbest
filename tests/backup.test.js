@@ -32,6 +32,19 @@ test('backup is a versioned allowlist, includes offline play log but excludes cr
   assert.equal(inspectBackup(result).rows.length, 2)
 })
 
+test('legacy comparison lists merge with expanded lists and round-trip their new limit', async () => {
+  const storage = new Storage()
+  const key = 'vndbest_picks:scope:production:device'
+  const picks = { skip: [], like: [], avoid: [], compare: ['v1', 'v2'] }
+  storage.setItem(key, JSON.stringify(picks))
+  const expanded = { ...picks, compare: ['v2', 'v3', 'v4', 'v5', 'v6'], compareLimit: 8 }
+  await restore(backup({ [key]: expanded }), 'merge', storage, async () => {})
+  const merged = inspectBackup(capture(storage)).data.values[key]
+  assert.deepEqual(merged.compare, ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'])
+  assert.equal(merged.compareLimit, 8)
+  assert.throws(() => inspectBackup(backup({ [key]: { ...expanded, compareLimit: 3 } })))
+})
+
 test('merge deduplicates array entries and preserves current values and active play timer', async () => {
   const storage = new Storage()
   storage.setItem('vndb_local_favorites', JSON.stringify([{ id: 'v1', title: 'local' }]))
