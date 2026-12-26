@@ -39,7 +39,7 @@ export const isLegacyFavoritesImportKey = key => /^vndb_legacy_favorites_import:
 
 // Backup allowlists should match ONLY these known bases and this exact suffix.
 export const ACCOUNT_STORAGE_BASES = Object.freeze([
-  'vndb_local_favorites', 'vndb_local_folders', 'vndb_ulist_status_cache',
+  'vndb_local_favorites', 'vndb_local_folders', 'vndb_ulist_status_cache', 'vndbest_journal', 'vndbest_picks', 'vndbest_translations',
   'vndb_length_votes', 'vndb_length_votes_fetched_at', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts'
 ])
 export function isAccountStorageKey(key, base) {
@@ -106,6 +106,10 @@ export function importLegacyLocalCollection(scope = captureAccountScope()) {
       remap.set(folder.id, id)
     }
     nextFolders.push({ ...folder, id })
+  }
+  const legacyIds = new Set(legacyFolders.map(folder => folder.id))
+  for (const folder of nextFolders.slice(folders.length)) {
+    if (folder.parent) folder.parent = legacyIds.has(folder.parent) ? remap.get(folder.parent) ?? folder.parent : 0
   }
   const seen = new Set()
   const nextFavorites = []

@@ -4,6 +4,9 @@ import { computed, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { useI18n } from 'vue-i18n'
 import AppHeader from '@/components/AppHeader.vue'
+import { picks } from '@/utils/picks'
+import { usePlayLog } from '@/composables/usePlayLog'
+import { useWords } from '@/composables/useWords'
 import VnList from '@/components/VnList.vue'
 import { getUserList, getVnList } from '@/api/vndb'
 import { useLocalCollection } from '@/composables/useLocalCollection'
@@ -66,6 +69,14 @@ const loading = ref(false)
 const error = ref('')
 const more = ref(false)
 const partial = ref(false)
+const w = useWords()
+const { books } = usePlayLog()
+const mode = ref('')
+const displayed = computed(() => {
+  if (personal.value && mode.value === 'stock') return localItems.value.filter(row => row.labels.some(l=>l.id === 5) && !picks.value.skip.includes(row.id))
+  return items.value.filter(row => !picks.value.skip.includes(row.id))
+})
+watch([mode, () => picks.value.like, () => picks.value.avoid], () => { if (personal.value) load() })
 let sources = createSourceLoader()
 let sourceContext = ''
 let page = 0
@@ -102,7 +113,9 @@ async function recommend(run, retryOnly) {
     failed += result.failed
     for (const source of result.results) rows.push(...(source.results || []))
   }
-  const seeds = selectSeeds(rows)
+  const recent = Object.entries(books.value).sort((a,b)=>b[1].updated - a[1].updated).slice(0,4)
+  const liked = picks.value.like.map(id=>({ id, vote:100 }))
+  const seeds = selectSeeds([...liked, ...recent.map(([id])=>({ id, vote:80 })), ...rows])
   const seedResult = seeds.length ? await loader.load([{
     key: `seeds:${seeds.map(row => row.id).join(',')}`,
     request: () => getVnList(anyOf(seeds.map(({ id }) => ['id', '=', id])), { fields: seedFields, results: seeds.length }, { cache: false })
@@ -110,16 +123,40 @@ async function recommend(run, retryOnly) {
   if (run !== generation) return
   failed += seedResult.failed
   const taste = personalProfile(seeds, seedResult.results[0]?.results || [])
-  const candidates = await loader.load(personalQueries(taste, signedIn, prefs).map(filters => ({
+  taste.tags = taste.tags.filter(tag=>!picks.value.avoid.includes(tag.id))
+  const queries = personalQueries(taste, signedIn, prefs)
+  const duration = { short:1, weekend:2, long:4 }[mode.value]
+  if (duration) queries.push(['and',['length',mode.value === 'long' ? '>=' : '=',duration],['released','<=','today']])
+  if (mode.value === 'new') queries.push(chartQuery('hidden',thisYear).filters)
+  const candidates = await loader.load(queries.map(filters => ({
     key: `candidates:${JSON.stringify(filters)}`,
-    request: () => getVnList(filters, { fields: candidateFields, sort: 'rating', reverse: true, results: 24 }, { cache: false })
+    request: () => getVnList(filters, { fields: candidateFields + ",relations{id,relation}", sort: 'rating', reverse: true, results: 24 }, { cache: false })
   })), retryOnly)
   if (run !== generation) return
   failed += candidates.failed
   partial.value = failed > 0
   if (!candidates.results.length && candidates.failed) throw new Error('Recommendation sources unavailable')
   profile.value = taste
-  items.value = rankPersonal(candidates.results.flatMap(source => source.results || []), taste, excludedIds(rows), prefs)
+  const pool = candidates.results.flatMap(source => source.results || []).filter(row => {
+    if (mode.value === 'new') return row.votecount < 100
+    if (mode.value === 'long') return row.length >= 4
+    return !duration || row.length === duration
+  })
+  const ranked = rankPersonal(pool, taste, excludedIds(rows), prefs)
+  const seen = new Set(), overflow = []
+  const unique = ranked.filter(row => {
+    const studio = row.developers?.[0]?.id
+    const series = (row.relations || []).filter(link => ['preq', 'seq', 'side', 'ser', 'alt'].includes(link.relation))
+    if (seen.has(studio) || seen.has(row.id) || series.some(link => seen.has(link.id))) {
+      overflow.push(row)
+      return false
+    }
+    if (studio) seen.add(studio)
+    seen.add(row.id)
+    for (const link of series) seen.add(link.id)
+    return true
+  })
+  items.value = [...unique,...overflow]
 }
 
 let viewContext = ''
@@ -140,6 +177,11 @@ async function load(append = false, refresh = false, retryOnly = false) {
   loading.value = true
   error.value = ''
   try {
+    if (personal.value && mode.value === 'stock') {
+      partial.value = false
+      profile.value = null
+      return
+    }
     if (personal.value) return await recommend(run, retryOnly)
     const { filters, params } = chartQuery(tab.value, year.value, page + 1)
     const res = await getVnList(filters, params, { forceReload: refresh })
@@ -193,7 +235,7 @@ onIonViewWillLeave(() => {
         <button class="px-3 py-2 text-xs font-semibold disabled:opacity-40" :disabled="loading" @click="load(false, true)">{{ text('refresh') }}</button>
       </template>
     </AppHeader>
-    <ion-content>
+    <ion-content :data-pull="personal && mode === 'stock' ? null : true" @pullrefresh="!loading && load(false, true)">
       <div class="page-container space-y-4">
         <nav class="flex flex-wrap gap-1.5" :aria-label="text('title')">
           <button v-for="key in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key"
@@ -204,6 +246,14 @@ onIonViewWillLeave(() => {
         </nav>
         <section class="space-y-2 rounded-xl border border-neutral-200 p-3 text-xs dark:border-neutral-700">
           <template v-if="personal">
+            <select v-model="mode" class="rounded-lg p-2 bg-neutral-100 dark:bg-neutral-800">
+              <option value="">{{ text('personal') }}</option>
+              <option value="short">{{ w('今晚玩什么','Tonight','今夜') }}</option>
+              <option value="weekend">{{ w('周末推荐','Weekend','週末') }}</option>
+              <option value="long">{{ w('长篇沉浸','Long reads','長編') }}</option>
+              <option value="new">{{ w('换换口味','Explore','新発見') }}</option>
+              <option value="stock">{{ w('清理库存','Wishlist','積みゲー') }}</option>
+            </select>
             <div class="flex flex-wrap items-center justify-between gap-2">
               <label class="flex flex-wrap items-center gap-2">{{ t('vn.length') }}
                 <select v-model="length" class="rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800">
@@ -231,13 +281,13 @@ onIonViewWillLeave(() => {
           <p>{{ text('partial') }}</p>
           <button class="mt-2 underline disabled:opacity-40" :disabled="loading" @click="load(false, false, true)">{{ t('common.retry') }}</button>
         </div>
-        <VnList :items="items" :is-loading="loading" :show-sort="false" :has-more="more && !error"
+        <VnList :items="displayed" :is-loading="loading" :show-sort="false" :has-more="more && !error"
           :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
           @load-more="load(true)" @retry="load(false, true)">
           <template #reason="{ item }">
             <div class="mt-1 text-[11px] leading-relaxed whitespace-normal break-words text-teal-700 dark:text-teal-300">
               <template v-if="item.rank">#{{ item.rank }} · {{ text('count', { n: item.votecount }) }}</template>
-              <template v-else>{{ reasons(item) }}</template>
+              <template v-else-if="mode !== 'stock'">{{ reasons(item) }}</template>
             </div>
           </template>
         </VnList>

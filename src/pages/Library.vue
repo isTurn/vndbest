@@ -5,8 +5,11 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import LocalSearch from '@/components/LocalSearch.vue'
+import NovelActions from '@/components/NovelActions.vue'
+import { readJson } from '@/utils/options'
 import AppHeader from '@/components/AppHeader.vue'
-import { IonPage, IonContent, onIonViewWillEnter } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { resolveVndbInput } from '@/utils/vndbLink'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { useSearchLabels } from '@/i18n/searchExtras'
@@ -101,7 +104,12 @@ const { groups, isSearching, search, retry, reset, refreshPrivacy } = useGlobalS
   vn: getVnList, releases: getReleaseList, producers: getProducerList,
   characters: getCharacterList, staff: getStaffList, tags: getTagList, traits: getTraitList
 }, libraryItems, normalizeItem)
-onIonViewWillEnter(refreshPrivacy)
+const visible = ref(false)
+onIonViewWillEnter(() => {
+  visible.value = true
+  refreshPrivacy()
+})
+onIonViewWillLeave(() => { visible.value = false })
 const waiting = ref(false)
 
 const {
@@ -112,6 +120,20 @@ const {
   clear: clearSearchHistory
 } = useSearchHistory()
 
+const pins = ref(readJson('vndbest_pinned_terms', []))
+function pin(term) {
+  const next = pins.value.filter(text=>text!==term)
+  if (next.length === pins.value.length) next.unshift(term)
+  localStorage.setItem('vndbest_pinned_terms', JSON.stringify(next.slice(0,20)))
+  pins.value = next.slice(0,20)
+}
+const quick = ref(null)
+function highlight(text) {
+  const i = text.toLowerCase().indexOf(query.value.trim().toLowerCase())
+  if (i < 0) return [text]
+  const end = i + query.value.trim().length
+  return [text.slice(0,i), text.slice(i,end), text.slice(end)]
+}
 let debounceTimer = null
 
 /** 从 titles 里挑一个中文标题（有中文名时优先显示，便于确认搜到的是哪部作品） */
@@ -127,6 +149,7 @@ function normalizeItem(type, it) {
     const zhTitle = pickZhTitle(it)
     const altTitle = it.alttitle && it.alttitle !== it.title ? it.alttitle : ''
     return {
+      vn: it,
       id: it.id,
       title: it.title || it.alttitle || it.id,
       subtitle: [zhTitle, altTitle, it.released].filter(Boolean).join(' · '),
@@ -318,6 +341,13 @@ onUnmounted(() => {
       <Icon icon="lucide:chevron-right" class="h-3.5 w-3.5" />
     </button>
 
+    <LocalSearch v-if="visible && query.trim()" :query="query" :history="searchHistory" @select="pickHistory" />
+    <div v-if="!hasSearched && pins.length" class="tools"><div>
+      <span v-for="term in pins" :key="term"><button @click="pickHistory(term)">{{ term }}</button><button @click="pin(term)">★</button></span>
+    </div></div>
+    <div v-if="quick" class="fixed inset-0 z-[250] flex items-end justify-center bg-black/40" @click.self="quick = null">
+      <div class="w-full max-w-xl bg-white p-6 pb-12 dark:bg-neutral-900"><strong>{{ quick.title }}</strong><NovelActions :vn="quick" quick @close="quick = null" /></div>
+    </div>
     <!-- 搜索历史：仅在还没开始搜索时展示，避免占满结果区 -->
     <section v-if="!hasSearched && !searchHistoryEmpty" class="space-y-2">
       <div class="flex items-center justify-between">
@@ -343,6 +373,7 @@ onUnmounted(() => {
             @click="pickHistory(kw)"
             class="min-w-0 truncate text-xs text-neutral-700 transition hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100 cursor-pointer"
           >{{ kw }}</button>
+          <button class="text-amber-500" @click="pin(kw)">{{ pins.includes(kw) ? '★':'☆' }}</button>
           <button
             @click.stop="removeSearchHistory(kw)"
             :title="t('library.search_history_remove')"
@@ -392,7 +423,8 @@ onUnmounted(() => {
             <button
               v-for="item in group.items"
               :key="item.id"
-              @click="openResult(item)"
+              @click="!quick && openResult(item)"
+              @contextmenu.prevent="item.vn && !item.maskCard && (quick = item.vn)"
               class="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:scale-[0.99] border-b border-neutral-50 dark:border-neutral-800 last:border-b-0"
             >
               <img
@@ -407,7 +439,7 @@ onUnmounted(() => {
               </div>
               <span v-if="item.maskCard" class="flex-1 text-neutral-400 text-xs">{{ labels.masked }}</span>
               <div v-else class="min-w-0 flex-1">
-                <p class="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">{{ item.title }}</p>
+                <p class="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100"><template v-for="(part,i) in highlight(item.title)" :key="i"><mark v-if="i===1">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
                 <p v-if="item.subtitle" class="truncate text-[11px] text-neutral-400 dark:text-neutral-500 mt-0.5">{{ item.subtitle }}</p>
               </div>
               <span v-if="!item.maskCard && item.meta" class="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">{{ item.meta }}</span>

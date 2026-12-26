@@ -13,6 +13,14 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'icons', test: /[\\/]node_modules[\\/]@iconify-icons[\\/]/ },
+            { name: 'locales', test: /[\\/]src[\\/]i18n[\\/]locales[\\/](zh|en|ja)\.json$/ },
+          ],
+        },
+      },
       treeshake: {
         // Ionic registers elements through the used Vue wrappers. Its generated
         // component modules only prepare exported classes; unused ones can go.

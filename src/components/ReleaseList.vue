@@ -329,7 +329,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                   <ion-img
                     v-if="hasCover(item)"
                     :key="`list-${item.id}-${imageLoader.getRetryCount('list-' + item.id)}`"
-                    :src="imageLoader.resolveSrc('list-' + item.id, getImage(item).thumbnail || getImage(item).url)"
+                    :src="imageLoader.resolveSrc('list-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
                     alt="cover"
                     class="h-full w-full object-cover transition-opacity duration-500"
                     :class="{ 'opacity-0': !imageLoader.isSuccess('list-' + item.id) }"
@@ -483,7 +483,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                     <ion-img
                       v-if="hasCover(item)"
                       :key="`card-${colIndex}-${item.id}-${imageLoader.getRetryCount('card-' + colIndex + '-' + item.id)}`"
-                      :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, getImage(item).thumbnail || getImage(item).url)"
+                      :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
                       alt="cover"
                       class="absolute inset-0 w-full h-full object-cover border-b border-neutral-100 dark:border-neutral-800 transition-opacity duration-500"
                       :class="{ 'opacity-0': !imageLoader.isSuccess('card-' + colIndex + '-' + item.id) }"

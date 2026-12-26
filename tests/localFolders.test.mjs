@@ -45,7 +45,7 @@ async function loadListScript() {
   assert.match(descriptor.template.content, /@submit\.prevent="commitFolder"/)
   const localI18n = createI18n({ legacy: false, locale: 'zh', messages })
   const dependencies = {
-    ref, computed, ...scope, ...collectionUtils, useLocalCollection, messages,
+    ref, computed, ...scope, ...collectionUtils, useLocalCollection, messages, usePlayLog: () => ({ books: ref({}) }),
     useI18n: options => options.useScope === 'global' ? i18n.global : localI18n.global,
     useRouter: () => ({ push() {} }), defineOptions() {},
     onMounted() {}, onUnmounted() {}, onIonViewWillEnter() {}, onIonViewWillLeave() {},

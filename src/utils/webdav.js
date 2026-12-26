@@ -17,7 +17,7 @@ export function webDavFile(scope) {
   return `vndbest-${scope.environment}-${scope.account}.json`
 }
 
-function directory(value) {
+export function directory(value) {
   // URL normalizes empty userinfo, empty queries/fragments and backslashes away.
   if (typeof value !== 'string' || value.length > 2048 || /[\\?#\x00-\x1f\x7f]/.test(value) ||
       !/^https:\/\/[^/\s@]+(?:\/|$)/i.test(value)) fail('directoryError')
@@ -28,7 +28,7 @@ function directory(value) {
   return url
 }
 
-function basic(username, password) {
+export function basic(username, password) {
   if (!username?.trim() || !password || username.length > 512 || password.length > 2048 ||
       /[:\x00-\x1f\x7f]/.test(username) || /[\x00-\x1f\x7f]/.test(password)) fail('credentials')
   return 'Basic ' + btoa(String.fromCharCode(...encoder.encode(`${username}:${password}`)))
@@ -39,13 +39,13 @@ function checkSize(text) {
   if (text.length > LIMIT || encoder.encode(text).length > LIMIT) fail('large')
 }
 
-export async function webDavFetch({ url, method, headers, body, signal }, send = fetch) {
+export async function webDavFetch({ url, method, headers, body, signal, listing }, send = fetch) {
   const response = await send(url, {
     method, headers, body, signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
     referrerPolicy: 'no-referrer', mode: 'cors'
   })
   const { status } = response
-  if (response.redirected || method !== 'GET' || status !== 200) {
+  if (response.redirected || !(listing && method === 'PROPFIND' && status === 207) && (method !== 'GET' || status !== 200)) {
     response.body?.cancel().catch(() => {})
     if (response.redirected) fail('redirect')
     return { status }
@@ -67,7 +67,7 @@ export async function webDavFetch({ url, method, headers, body, signal }, send =
   } finally { reader.cancel().catch(() => {}) }
 }
 
-async function sendRequest(request, signal, transport, timeoutMs) {
+export async function sendRequest(request, signal, transport, timeoutMs) {
   const controller = new AbortController()
   let timer, cancel
   try {

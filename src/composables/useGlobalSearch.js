@@ -28,7 +28,9 @@ export function useGlobalSearch(api, categories, normalize) {
     return getCardAction(release ? 'release' : 'vn', getImageNsfwLevel(image))
   }
 
+  const term = ref('')
   let generation = 0
+  let controller
   const sources = ref([])
   const isSearching = computed(() => sources.value.some(source => source.pending))
   const groups = computed(() => categories.value.flatMap(category => {
@@ -52,6 +54,13 @@ export function useGlobalSearch(api, categories, normalize) {
         items.push(item)
       }
     }
+    const score = item => {
+      const name = item.title?.toLowerCase() || ''
+      if (name === term.value) return 3
+      if (name.startsWith(term.value)) return 2
+      return Number((name+' '+item.subtitle).toLowerCase().includes(term.value))
+    }
+    items.sort((a,b)=>score(b)-score(a))
     const pending = matches.some(source => source.pending)
     const failed = matches.some(source => source.failed)
     if (!items.length && !pending && !failed) return []
@@ -60,6 +69,7 @@ export function useGlobalSearch(api, categories, normalize) {
 
   function reset() {
     generation++
+    controller?.abort()
     sources.value = []
   }
 
@@ -89,22 +99,24 @@ export function useGlobalSearch(api, categories, normalize) {
     const ids = [...new Set(works.map(work => work.id).filter(Boolean))]
     if (!ids.length) return
     const filter = ['vn', '=', byIds(ids)]
-    add('releases', () => api.releases(filter, { results: 6, fields: releaseFields, sort: 'released' }), true)
-    add('characters', () => api.characters(filter, { results: 8, fields: characterFields }), true)
+    add('releases', () => api.releases(filter, { results: 6, fields: releaseFields, sort: 'released' }, { signal: controller.signal }), true)
+    add('characters', () => api.characters(filter, { results: 8, fields: characterFields }, { signal: controller.signal }), true)
     add('staff', () => ({ results: collectStaff(works) }), true)
     const developers = [...new Set(works.flatMap(work => (work.developers || []).map(d => d.id)).filter(Boolean))]
-    if (developers.length) add('producers', () => api.producers(byIds(developers), { results: 6 }), true)
+    if (developers.length) add('producers', () => api.producers(byIds(developers), { results: 6 }, { signal: controller.signal }), true)
   }
 
   function search(keyword) {
     reset()
+    controller = new AbortController()
+    term.value = keyword.toLowerCase()
     const filter = ['search', '=', keyword]
     const params = {
       vn: { results: 4, fields: 'id, title, alttitle, titles{lang,title}, image{url,thumbnail,sexual}, released, rating, length_minutes, developers{id}, staff{id,role,name,original}' },
       releases: { results: 6, fields: releaseFields },
       characters: { results: 6, fields: characterFields }
     }
-    for (const { id } of categories.value) add(id, () => api[id](filter, params[id] || { results: 6 }))
+    for (const { id } of categories.value) add(id, () => api[id](filter, params[id] || { results: 6 }, { signal: controller.signal }))
   }
 
   function retry(key) {

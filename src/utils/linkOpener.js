@@ -11,6 +11,8 @@
  * - 非原生平台（浏览器里跑 dev）一律走默认行为，内置浏览器只在 App 里可用。
  */
 
+import { buildExternalButtonOption, noteBrowserUrl } from './inAppBrowserTools.js'
+import { noteInAppBrowserUrl } from './vndbTranslator.js'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
 const ExternalBrowser = registerPlugin('ExternalBrowser')
@@ -194,7 +196,6 @@ export const DESKTOP_USER_AGENT =
 async function openWithInAppBrowser(url, opts = {}) {
   const { InAppBrowser, ToolBarType } = await import('@capgo/inappbrowser')
   // 工具栏上的「用外部浏览器打开」按钮（常驻，没有开关）
-  const { buildExternalButtonOption, noteBrowserUrl } = await import('./inAppBrowserTools')
   // 插件的 headers 里 user-agent 会被原生层拿去 setUserAgentString
   // （WebViewDialog: key 等于 user-agent 时不进 requestHeaders，而是设给 WebView 自己），
   // 因此之后所有站内跳转都保持桌面 UA，不会翻页又变回手机版。
@@ -214,7 +215,6 @@ async function openWithInAppBrowser(url, opts = {}) {
   // 中文化注入要靠这个 URL 判断是不是 vndb.org
   if (id) {
     try {
-      const { noteInAppBrowserUrl } = await import('./vndbTranslator')
       noteInAppBrowserUrl(id, url)
     } catch (e) {
       /* 中文化模块不可用时忽略 */

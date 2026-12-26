@@ -23,14 +23,14 @@ export const TEXT_KEYS = new Set([
 ])
 const text = TEXT_KEYS
 const jsonScalars = new Set(['vndb_use_sandbox'])
-const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_views','vndb_search_history',
+const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_views','vndb_search_history','vndbest_pinned_terms',
   'vndb_saved_searches','vndb_title_lang_priority','vndb_home_layout','vndbest_calendar_reminders'])
-export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg',
+export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg','vndbest_display_v1',
   'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',
-  'vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts',...jsonScalars]
+  'vndbest_journal','vndbest_translations','vndbest_picks','vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
-const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
-const scopedOnly = ['vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
+const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
+const scopedOnly = ['vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
 // 只包含所有账号共享的纯设备数据；账号私有、旧版未归属数据和账号混存数据都不在此层。
 const deviceSharedExclusions = new Set([...scopedBases, 'vndb_use_sandbox', 'vndbest_following_v1', LEGACY_FAVORITES_IMPORT_KEY])
 export const DEVICE_SHARED_KEYS = Object.freeze(BACKUP_KEYS.filter(key => !deviceSharedExclusions.has(key)))
@@ -86,7 +86,7 @@ function entity(row, invalid) {
 }
 function following(value, invalid) {
   for (const [account, bucket] of Object.entries(value)) {
-    if (!/^(guest|u\d+)$/.test(account) || !object(bucket)) invalid()
+    if (!/^(?:sandbox:)?(guest|u\d+)$/.test(account) || !object(bucket)) invalid()
     optional(bucket, { wishlist:boolean, script:v => ['all','zh-Hans','zh-Hant'].includes(v),
       source:v => ['all','official','unofficial'].includes(v), lastCheck:nonnegative }, invalid)
     for (const field of ['targets', 'events', 'exclusions']) if (bucket[field] != null && !Array.isArray(bucket[field])) invalid()
@@ -136,11 +136,16 @@ function validate(storageKey, value) {
   } else if (lists.has(key) || series(key)) {
     if (!Array.isArray(value)) invalid()
     for (const row of value) {
-      if (series(key) || key === 'vndb_search_history' || key === 'vndb_title_lang_priority') {
+      if (series(key) || key === 'vndbest_pinned_terms' || key === 'vndb_search_history' || key === 'vndb_title_lang_priority') {
         if (typeof row !== 'string' || (series(key) && !/^v\d+$/.test(row))) invalid()
       } else if (!object(row) || !row.id || forbidden.has(row.id)) invalid()
       if (key === 'vndb_local_favorites' || key === 'vndb_recent_views') entity(row, invalid)
       if (key === 'vndb_local_folders' && (!Number.isSafeInteger(row.id) || row.id <= 7 || !string(row.label))) invalid()
+      if (key === 'vndb_local_folders') optional(row, {
+        parent: id => Number.isSafeInteger(id) && (id === 0 || id > 7 && id !== row.id),
+        color: string, icon: icon => string(icon) && icon.length <= 4,
+        cover: id => id === '' || vnId(id)
+      }, invalid)
       if (key === 'vndb_home_layout') {
         if (!['stats','recent','birthday','released','upcoming','saved'].includes(row.id)) invalid()
         optional(row, { enabled:boolean, count:v => Number.isInteger(v) && v >= 1 && v <= 50, cards:v => Number.isInteger(v) && v >= 0 && v <= 50 }, invalid)
@@ -167,7 +172,10 @@ function validate(storageKey, value) {
       }
     }
   } else if (!object(value)) invalid()
-  if (key === 'vndb_play_log') checkData(value)
+  if (key === 'vndb_play_log' || key === 'vndbest_journal') checkData(value)
+  if (key === 'vndbest_translations' && !['watch','seen','ignore','read'].every(name => strings(value[name]) && value[name].every(id => /^[vr]\d+$/.test(id)))) invalid()
+  if (key === 'vndbest_picks' && value.compare?.length > 4) invalid()
+  if (key === 'vndbest_picks' && !['skip','like','avoid','compare'].every(name => strings(value[name]) && value[name].every(id => /^[vg]\d+$/.test(id)))) invalid()
   if (key === 'vndb_length_votes') for (const [id, vote] of Object.entries(value)) {
     if (!vnId(id) || !object(vote) || !nonnegative(vote.minutes)) invalid()
     optional(vote, { hours:nonnegative, mins:nonnegative, speed:v => [0,1,2].includes(v), private:boolean, notes:string,
@@ -179,6 +187,19 @@ function validate(storageKey, value) {
     const fields = key === 'vndb_privacy_screenshots' ? ['sexual_screenshot','nsfw_screenshot'] : ['sexual_vn','sexual_release','nsfw_cover_vn','nsfw_cover_release']
     const max = key === 'vndb_privacy_card_list' ? 3 : key === 'vndb_privacy_detail' ? 1 : 2
     if (!fields.includes(field) || !Number.isInteger(setting) || setting < 0 || setting > max) invalid()
+  }
+  if (key === 'vndbest_display_v1') {
+    const range = (min, max) => n => finite(n) && n >= min && n <= max
+    const fields = {
+      size:range(13,23), weight:range(300,700), spacing:range(1,2.5), opacity:range(20,100), shade:range(0,90),
+      accent: color => string(color) && /^#[a-f0-9]{6}$/i.test(color),
+      black:boolean, reduce:boolean, haptic:boolean, rating:boolean, date:boolean, length:boolean, badges:boolean,
+      tab: path => ['/list','/records','/translations','/discover'].includes(path),
+      dashboard: name => ['browse','collect','play','minimal'].includes(name)
+    }
+    for (const [field, setting] of Object.entries(value)) {
+      if (!Object.hasOwn(fields, field) || !fields[field](setting)) invalid()
+    }
   }
   if (key === 'vndb_discover_preferences') optional(value, { preferChinese:boolean, length:v => Number.isInteger(v) && v >= 0 && v <= 5 }, invalid)
   if (key === 'vndb_custom_bg') {
@@ -193,7 +214,7 @@ export function capture(storage = globalThis.localStorage) {
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
     validate(key, value)
-    values[key] = key === 'vndb_play_log' ? { books: value.books, timer: null } : value
+    values[key] = ['vndb_play_log','vndbest_journal'].includes(backupBase(key)) ? { books: value.books, timer: null } : value
   }
   const data = { format:'vndbest-backup', version:1, createdAt:new Date().toISOString(), values }
   backupBytes(data)
@@ -226,7 +247,7 @@ export function inspectBackup(raw) {
   if (data?.format !== 'vndbest-backup' || data.version !== 1 || !object(data.values)) throw new Error('Invalid backup file')
   const rows = Object.entries(data.values).map(([key, value]) => {
     validate(key, value)
-    if (key === 'vndb_play_log') data.values[key] = { books: value.books, timer: null }
+    if (['vndb_play_log','vndbest_journal'].includes(backupBase(key))) data.values[key] = { books: value.books, timer: null }
     return { key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(key === 'vndb_play_log' ? value.books : value).length : 1 }
   })
   return { data, rows, bytes, createdAt:data.createdAt }
@@ -298,6 +319,9 @@ function mergeCollections(values, baseline) {
         ...folder, id, backupOrigin: { id: sourceId(folder), label: folder.label }
       })
     }
+    for (const folder of nextFolders.slice(localFolders.size)) {
+      if (folder.parent) folder.parent = importedFolders.has(folder.parent) ? remap.get(folder.parent) ?? folder.parent : 0
+    }
     // Favorites-only imports have no folder identity to match. Keep their orphans
     // orphaned instead of silently attaching them to an existing local folder.
     for (const id of memberships(incoming)) {
@@ -319,7 +343,7 @@ function mergeCollections(values, baseline) {
 }
 function merge(storageKey, current, incoming) {
   const key = backupBase(storageKey)
-  if (key === 'vndb_play_log') return { books:{ ...incoming.books, ...current.books }, timer:current.timer || null }
+  if (key === 'vndb_play_log' || key === 'vndbest_journal') return { books:{ ...incoming.books, ...current.books }, timer:current.timer || null }
   if (key === 'vndbest_following_v1') {
     const accounts = { ...incoming, ...current }
     for (const id of Object.keys(current)) {
@@ -329,6 +353,15 @@ function merge(storageKey, current, incoming) {
       accounts[id] = bucket
     }
     return accounts
+  }
+  if (key === 'vndbest_picks' || key === 'vndbest_translations') {
+    const merged = { ...incoming, ...current }
+    for (const name of Object.keys(current)) {
+      if (!Array.isArray(current[name]) || !Array.isArray(incoming[name])) continue
+      merged[name] = [...new Set([...current[name], ...incoming[name]])]
+    }
+    if (key === 'vndbest_picks') merged.compare = merged.compare.slice(0, 4)
+    return merged
   }
   if (Array.isArray(current)) return combine(current, incoming)
   return object(current) ? { ...incoming, ...current } : current
@@ -346,6 +379,7 @@ export async function restore(raw, mode = 'merge', storage = globalThis.localSto
   if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
   const collections = mode === 'merge' ? mergeCollections(values, baseline) : new Map()
   for (const [key, before] of baseline) {
+    if (mode === 'replace' && backupBase(key) === 'vndbest_journal' && JSON.parse(before)?.timer) throw new Error('ACTIVE_TIMER')
     let value = collections.has(key) ? collections.get(key) : values[key]
     if (value === undefined && mode === 'merge') continue
     if (mode === 'merge' && before != null && !collections.has(key)) {
@@ -409,7 +443,7 @@ export function exportScopedBackup(scope = captureAccountScope(), storage = glob
     if (raw == null) continue
     const value = text.has(base) ? raw : JSON.parse(raw)
     validate(key, value)
-    values[key] = value
+    values[key] = base === 'vndbest_journal' ? { books: value.books, timer: null } : value
   }
   const data = { format: 'vndbest-scoped-backup', version: 1, environment: scope.environment, account: scope.account,
     createdAt: new Date().toISOString(), values }
@@ -432,6 +466,7 @@ export function inspectScopedBackup(raw, expectedScope = null) {
   for (const [key, value] of Object.entries(data.values)) {
     if (!allowed.has(key)) throw new Error('Backup contains data outside this scope')
     validate(key, value)
+    if (backupBase(key) === 'vndbest_journal') value.timer = null
   }
   const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
   return { data, rows, bytes, createdAt: data.createdAt, scope }
@@ -454,6 +489,7 @@ export async function restoreScoped(raw, mode = 'merge', expectedScope = capture
   const previous = new Map(), next = new Map()
   for (const key of keys) {
     const before = baseline.get(key)
+    if (mode === 'replace' && backupBase(key) === 'vndbest_journal' && JSON.parse(before)?.timer) throw new Error('ACTIVE_TIMER')
     let value = collections.has(key) ? collections.get(key) : values[key]
     if (value === undefined && mode === 'merge') continue
     // For the device scope, an explicitly absent favorites/folders key must
@@ -511,7 +547,7 @@ export function exportDeviceSharedBackup(storage = globalThis.localStorage) {
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
     validate(key, value)
-    values[key] = key === 'vndb_play_log' ? { books: value.books, timer: null } : value
+    values[key] = ['vndb_play_log','vndbest_journal'].includes(backupBase(key)) ? { books: value.books, timer: null } : value
   }
   const data = { format: 'vndbest-device-backup', version: 1, createdAt: new Date().toISOString(), values }
   backupBytes(data)
@@ -527,7 +563,7 @@ export function inspectDeviceBackup(raw) {
   for (const [key, value] of Object.entries(data.values)) {
     if (!isDeviceSharedKey(key)) throw new Error('Backup contains data outside device-shared scope')
     validate(key, value)
-    if (key === 'vndb_play_log') data.values[key] = { books: value.books, timer: null }
+    if (['vndb_play_log','vndbest_journal'].includes(backupBase(key))) data.values[key] = { books: value.books, timer: null }
   }
   const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
   return { data, rows, bytes, createdAt: data.createdAt }

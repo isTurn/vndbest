@@ -57,7 +57,7 @@ let installed = false
  * 所有内置浏览器（普通外链、TouchGal）共用这套监听，
  * 因为插件的事件是全局广播、只在负载里带 webview id。
  */
-export function installExternalButtonWatcher() {
+export function installExternalButtonWatcher(openWithSystemBrowser) {
   if (installed) return
   if (!Capacitor.isNativePlatform()) return
   installed = true
@@ -75,7 +75,7 @@ export function installExternalButtonWatcher() {
       InAppBrowser.addListener('buttonNearDoneClick', (event) => {
         const id = event?.id
         const url = (id && currentUrl.get(id)) || ''
-        openExternally(url)
+        openExternally(url, openWithSystemBrowser)
       })
 
       // WebView 关闭：清掉记录，避免 id 复用后拿到旧地址
@@ -108,11 +108,10 @@ export function getBrowserUrl(webviewId) {
 }
 
 /** 交给系统浏览器（会自动遵守设置里的「自选浏览器 / 每次询问」） */
-async function openExternally(url) {
+async function openExternally(url, openWithSystemBrowser) {
   const href = String(url || '').trim()
   if (!/^https?:/i.test(href)) return
   try {
-    const { openWithSystemBrowser } = await import('./linkOpener')
     await openWithSystemBrowser(href)
   } catch (e) {
     console.warn('[inAppBrowserTools] open externally failed:', e?.message || e)

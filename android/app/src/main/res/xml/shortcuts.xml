@@ -1,0 +1,22 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="widget_search" android:shortcutShortLabel="@string/widget_search" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.vndb.OPEN" android:targetPackage="com.vndb" android:targetClass="com.vndb.MainActivity">
+            <extra android:name="path" android:value="/library" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="share_image_label" android:shortcutShortLabel="@string/share_image_label" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.vndb.OPEN" android:targetPackage="com.vndb" android:targetClass="com.vndb.MainActivity">
+            <extra android:name="path" android:value="/browse/image" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="widget_list" android:shortcutShortLabel="@string/widget_list" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.vndb.OPEN" android:targetPackage="com.vndb" android:targetClass="com.vndb.MainActivity">
+            <extra android:name="path" android:value="/list" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="widget_records" android:shortcutShortLabel="@string/widget_records" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.vndb.OPEN" android:targetPackage="com.vndb" android:targetClass="com.vndb.MainActivity">
+            <extra android:name="path" android:value="/records" />
+        </intent>
+    </shortcut>
+</shortcuts>

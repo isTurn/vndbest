@@ -140,6 +140,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
   <ion-page>
     <AppHeader mode="back" :title="w('同步中心', 'Sync center', '同期センター')" :subtitle="`${scope.environment} · ${scope.account}`" />
     <ion-content>
+      <router-link class="action mx-4 mt-3" to="/merge">{{ w('双向收藏同步','Compare and sync lists','リストの比較と同期') }} →</router-link>
       <main class="mx-auto max-w-xl space-y-4 p-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
         <p class="text-xs text-neutral-500">{{ w('这里只显示当前账号的待处理写入和下载。不会自动重试，也不会把本地收藏自动上传到 VNDB。', 'Only pending writes and downloads for this account are shown. Nothing retries automatically, and local favorites are never uploaded automatically.', 'このアカウントの保留中の書き込みとダウンロードのみ表示します。自動再試行やローカルお気に入りの自動アップロードは行いません。') }}</p>
 

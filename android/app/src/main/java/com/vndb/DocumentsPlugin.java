@@ -209,7 +209,30 @@ public class DocumentsPlugin extends Plugin {
     @Override public void load() { share(getActivity().getIntent()); }
     @Override protected void handleOnNewIntent(Intent intent) { share(intent); }
 
+    @PluginMethod
+    public void updateWidget(PluginCall call) {
+        if (LibraryWidget.installed(getContext())) {
+            getContext().getSharedPreferences("widget", android.content.Context.MODE_PRIVATE).edit()
+                .putString("title", call.getString("title", "VNDBest"))
+                .putString("summary", call.getString("summary", ""))
+                .putString("path", call.getString("path", "/"))
+                .putLong("start", call.getLong("start", 0L)).apply();
+            LibraryWidget.refresh(getContext());
+        }
+        call.resolve();
+    }
+
     private void share(Intent intent) {
+        if (intent != null && "com.vndb.OPEN".equals(intent.getAction())) {
+            String path = intent.getStringExtra("path");
+            intent.removeExtra("path");
+            if (path != null && path.matches("/(library|browse/image|records|list|discover|calendar|vn/v[0-9]+)?")) {
+                JSObject shortcut = new JSObject();
+                shortcut.put("path", path);
+                notifyListeners("shortcut", shortcut, true);
+            }
+            return;
+        }
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
         CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if (text == null) return;

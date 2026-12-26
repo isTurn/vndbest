@@ -26,6 +26,10 @@ const TraitDetail = () => import('@/pages/TraitDetail.vue')
 const ReleaseDetail = () => import('@/pages/ReleaseDetail.vue')
 
 const routes = [
+  { path: '/translations', name: 'Translations', component: () => import('@/pages/Translations.vue'), meta: { showTabBar: false } },
+  { path: '/compare', name: 'Compare', component: () => import('@/pages/Compare.vue'), meta: { showTabBar: false } },
+  { path: '/preferences', name: 'Preferences', component: () => import('@/pages/Preferences.vue'), meta: { showTabBar: false } },
+  { path: '/merge', name: 'Merge', component: () => import('@/pages/Merge.vue'), meta: { showTabBar: false } },
   { path: '/discover', name: 'Discover', component: () => import('@/pages/Discover.vue'), meta: { showTabBar: false } },
   { path: '/calendar', name: 'Calendar', component: () => import('@/pages/Calendar.vue'), meta: { showTabBar: false } },
   { path: '/following', name: 'Following', component: () => import('@/pages/Following.vue'), meta: { showTabBar: false } },
@@ -262,7 +266,8 @@ router.beforeEach((to, from) => {
 // - 返回已访问页面：恢复之前保存的滚动位置（Bug 1 修复）
 // - 前进到新页面：确保从顶部开始（Bug 2 修复）
 router.afterEach((to, from, failure) => {
-  if (failure) return
+  // 新页面首次加载已经在顶部，延迟重置会打断用户刚开始的滚动。
+  if (failure || from === START_LOCATION) return
   const navigation = scrollNavigation
   const hasSavedPos = scrollPositions.has(to.fullPath)
   const applyScroll = () => {

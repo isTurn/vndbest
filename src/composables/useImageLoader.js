@@ -1,3 +1,4 @@
+import { diskCover } from '../utils/coverCache'
 import { reactive, onScopeDispose } from 'vue'
 
 /**
@@ -57,6 +58,24 @@ export function useImageLoader() {
   const currentSrc = {}
   // 每个 key 的加载超时计时器（非响应式）
   const timers = {}
+  const urls = reactive(new Map())
+  const pending = new Set()
+  let disposed = false
+  function resolveCover(src) {
+    if (urls.has(src)) return urls.get(src)
+    if (pending.has(src)) return undefined
+    const task = diskCover(src, true)
+    if (!task) return src
+    pending.add(src)
+    task.then(blob => {
+      pending.delete(src)
+      if (disposed) return
+      if (blob && urls.size < 96) urls.set(src, URL.createObjectURL(blob))
+      else urls.set(src, src)
+    })
+    // ion-img starts its IntersectionObserver when src becomes available.
+    return undefined
+  }
 
   /** 单张图片的最长等待时间，超时按失败处理 */
   const LOAD_TIMEOUT = 15000
@@ -71,6 +90,8 @@ export function useImageLoader() {
 
   /** 组件卸载时清掉所有未完成的计时器，避免泄漏 */
   onScopeDispose(() => {
+    disposed = true
+    urls.forEach(url => { if (url.startsWith('blob:')) URL.revokeObjectURL(url) })
     Object.keys(timers).forEach(clearTimer)
   })
 
@@ -95,7 +116,7 @@ export function useImageLoader() {
    * 解析实际应渲染的 src：缩略图 404 过则返回原图
    * 需在模板中代替裸 src 使用
    */
-  function resolveSrc(key, src) {
+  function resolveSrc(key, src, cacheable = true) {
     if (!src) {
       currentSrc[key] = ''
       return ''
@@ -103,7 +124,7 @@ export function useImageLoader() {
     const fallback = thumbFallback(src)
     const use = fallback && fallback !== src && failedSrc[key] === src ? fallback : src
     currentSrc[key] = use
-    return use
+    return cacheable ? resolveCover(use) : use
   }
 
   /** 图片加载成功 */

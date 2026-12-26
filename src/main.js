@@ -1,10 +1,16 @@
 import { createApp } from 'vue'
+import { schedule, watchNetwork } from './utils/network'
+import { installScheduler } from './api/vndb'
+import { options } from './utils/options'
+import { watch, watchEffect } from 'vue'
+import { privacySettings } from './composables/usePrivacy'
+import { clearCovers } from './utils/coverCache'
 import App from './App.vue'
 import router from './router'
 import i18n from './i18n'
 import { IonicVue, createAnimation } from '@ionic/vue'
 import { registerAppIcons } from './icons/register-icons'
-import { installLinkInterceptor } from './utils/linkOpener'
+import { installLinkInterceptor, openWithSystemBrowser } from './utils/linkOpener'
 import { installCookieKeeper } from './utils/cookieKeeper'
 import { installTranslatorForInAppBrowser } from './utils/vndbTranslator'
 import { installExternalButtonWatcher } from './utils/inAppBrowserTools'
@@ -14,6 +20,30 @@ import { installElasticScroll } from './utils/elasticScroll'
 import { installSharedImageWatcher } from './utils/sharedImage'
 import './style.css'
 
+import { loadDictionaries } from './composables/useTranslation'
+router.beforeEach(to => {
+  if (i18n.global.locale.value !== 'zh') return
+  if (['TagSearch', 'TraitSearch', 'VnSearch', 'CharacterSearch'].includes(to.name)) return loadDictionaries()
+  if (to.name !== 'Home') void loadDictionaries()
+})
+watch(i18n.global.locale, locale => { if (locale === 'zh') void loadDictionaries() })
+watch(privacySettings, () => { clearCovers().catch(() => {}) }, { deep: true })
+installScheduler(schedule)
+watchNetwork()
+watchEffect(() => {
+  const root = document.documentElement
+  root.classList.toggle('oled', options.black)
+  root.classList.toggle('reduced', options.reduce)
+  root.style.fontSize = Math.min(23, Math.max(13, options.size)) + 'px'
+  root.style.setProperty('--accent', options.accent)
+  root.style.setProperty('--text-space', options.spacing)
+  root.style.setProperty('--text-weight', options.weight)
+  root.style.setProperty('--panel-opacity', options.opacity + '%')
+  root.style.setProperty('--bg-shade', options.shade / 100)
+})
+document.addEventListener('click', event => {
+  if (options.haptic && event.target.closest?.('button, [role="switch"]')) navigator.vibrate?.(12)
+}, true)
 registerAppIcons()
 // 外链按设置走内置浏览器或系统浏览器（TouchGal 等带 data-native 的链接自己处理）
 installLinkInterceptor()
@@ -22,7 +52,7 @@ installCookieKeeper()
 // 内置浏览器打开 vndb.org 时注入中文化脚本（等同内置了「VNDB优先原文和中文化」油猴脚本）
 installTranslatorForInAppBrowser()
 // 内置浏览器工具栏上的「用外部浏览器打开」按钮（点击后把当前页交给系统/自选浏览器）
-installExternalButtonWatcher()
+installExternalButtonWatcher(openWithSystemBrowser)
 // TouchGal 的外链过渡页（「即将离开…5 秒」）自动跳过
 installRedirectSkipWatcher()
 // SearchGal 只把 ?s= 填进搜索框、不自动搜，内置浏览器里补一次回车
@@ -109,7 +139,7 @@ const pageTransition = (_baseEl, opts = {}) => {
   const enteringEl = opts.enteringEl
   const leavingEl = opts.leavingEl
   const backDirection = opts.direction === 'back'
-  const instant = nextNavInstant
+  const instant = nextNavInstant || options.reduce
   nextNavInstant = false
   const DURATION = instant ? 1 : 200
 

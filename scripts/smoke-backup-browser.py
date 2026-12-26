@@ -61,9 +61,9 @@ async def main():
 
         results = {}
         with tempfile.TemporaryDirectory(prefix="vndbest-smoke-") as temp:
-            await page.get_by_role("button", name="Export JSON backup").wait_for(timeout=20000)
+            await page.get_by_role("button", name="Export full device backup").wait_for(timeout=20000)
             async with page.expect_download() as info:
-                await page.get_by_role("button", name="Export JSON backup").click()
+                await page.get_by_role("button", name="Export full device backup").click()
             download = await info.value
             backup_path = Path(temp) / "export.json"
             await download.save_as(backup_path)
@@ -87,7 +87,7 @@ async def main():
               localStorage.setItem('vndb_local_favorites', JSON.stringify([{id:'v2',title:'Local VN'}]));
             }""")
             await page.evaluate("() => { window.confirm = () => true }")
-            await page.locator('input[type="file"]').set_input_files(backup_path)
+            await page.locator('input[type="file"][accept*="application/json"]').set_input_files(backup_path)
             await page.get_by_role("button", name="Replace", exact=True).wait_for(timeout=20000)
             await page.get_by_role("button", name="Replace", exact=True).click()
 

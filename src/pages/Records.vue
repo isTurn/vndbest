@@ -16,6 +16,7 @@ import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from
 import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
 import { readTitleLanguagePriority } from '@/utils/persistedSettings'
+import PeriodReport from '@/components/PeriodReport.vue'
 import PlayStatisticsPanel from '@/components/PlayStatisticsPanel.vue'
 import { summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit, readMetadataCache, writeMetadataCache, clearMetadataCache } from '@/utils/playStatistics'
 
@@ -62,7 +63,7 @@ async function loadPreferences() {
       if (!missing.length) break
       const batch = missing.slice(0, metadataLimit)
       for (const id of batch) attempted.add(id)
-      const result = await fetchMetadataBatch(batch, getVnList)
+      const result = await fetchMetadataBatch(batch, (filters, params, opts) => getVnList(filters, params, { ...opts, background: true }))
       if (!current()) return
       const keys = Object.keys(result)
       if (!keys.length) {
@@ -199,6 +200,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
     </AppHeader>
     <ion-content>
       <div class="page-container records pb-24">
+        <PeriodReport :library="library" :local="localItems" :remote="rows" :preferences="preferences" />
         <div v-if="loading" class="rounded-xl border p-4 text-sm text-neutral-500">{{ t('load', { n: loadedCount }) }}</div>
         <div v-if="error" role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ error === 'load' ? t('failed') : error }}</div>
         <div v-if="!isLoggedIn && !rows.length" class="mb-4 rounded-xl border p-4 text-sm text-neutral-500">{{ t('login') }}</div>

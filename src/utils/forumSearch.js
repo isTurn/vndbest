@@ -15,10 +15,11 @@
  *    就静默退出，等登录成功页面重新加载后会再次注入。
  */
 
+import { buildExternalButtonOption, noteBrowserUrl } from './inAppBrowserTools.js'
 import { Capacitor } from '@capacitor/core'
 import { InAppBrowser, ToolBarType } from '@capgo/inappbrowser'
-import { DESKTOP_USER_AGENT } from './linkOpener'
-import { openSearchBrowserSession } from './searchBrowserSession'
+import { DESKTOP_USER_AGENT } from './linkOpener.js'
+import { openSearchBrowserSession } from './searchBrowserSession.js'
 
 /** 同一时间只保留一个论坛 WebView，避免连续点击叠出多个 */
 let active = null
@@ -178,7 +179,6 @@ export async function openForumSearch(url, keyword, opts = {}) {
     origin = target.origin
   } catch (e) { return false }
 
-  const { buildExternalButtonOption, noteBrowserUrl } = await import('./inAppBrowserTools')
 
   // 已经开着同一个论坛：复用，只换关键词重新注入
   if (active && active.origin === origin) {

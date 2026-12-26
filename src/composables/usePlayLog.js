@@ -1,5 +1,6 @@
 import { computed, shallowRef, ref, watch } from 'vue'
 
+import { accountStorageKey, onAccountScopeChange, captureAccountScope } from '../utils/accountScope.js'
 export const PLAY_LOG_KEY = 'vndb_play_log'
 const state = shallowRef({ books: {}, timer: null })
 const readError = ref(false)
@@ -30,13 +31,37 @@ function check(ok) {
 function isMap(obj) {
   return obj && typeof obj === 'object' && !Array.isArray(obj)
 }
+function checkRoutes(routes) {
+  check(Array.isArray(routes))
+  for (const route of routes) {
+    check(typeof route?.name === 'string' && typeof route.done === 'boolean' && typeof route.note === 'string')
+    if (route.uid != null) check(typeof route.uid === 'string')
+    if (route.finishedAt != null) check(Number.isSafeInteger(route.finishedAt) && route.finishedAt > 0)
+    if (route.ms != null) check(Number.isSafeInteger(route.ms) && route.ms >= 0)
+    check(route.score === null || (Number.isFinite(route.score) && route.score >= 1 && route.score <= 10))
+  }
+}
 export function checkData(data) {
   check(isMap(data?.books))
   for (const [id, book] of Object.entries(data.books)) {
     check(/^v\d+$/.test(id) && typeof book?.title === 'string' && Array.isArray(book.routes) && isMap(book.days))
-    for (const route of book.routes) {
-      check(typeof route?.name === 'string' && typeof route.done === 'boolean' && typeof route.note === 'string')
-      check(route.score === null || (Number.isFinite(route.score) && route.score >= 1 && route.score <= 10))
+    checkRoutes(book.routes)
+    if (book.info != null) {
+      const { progress, runs } = book.info
+      check(isMap(book.info))
+      if (progress != null) check(Number.isInteger(progress) && progress >= 0 && progress <= 100)
+      for (const key of ['route', 'device', 'version', 'note', 'reason']) {
+        if (book.info[key] != null) check(typeof book.info[key] === 'string')
+      }
+      if (runs != null) {
+        check(Array.isArray(runs))
+        for (const run of runs) {
+          check(typeof run?.date === 'string' && Number.isFinite(Date.parse(run.date)))
+          if (run.note != null) check(typeof run.note === 'string')
+          if (run.elapsed != null) check(Number.isSafeInteger(run.elapsed) && run.elapsed >= 0)
+          checkRoutes(run.routes)
+        }
+      }
     }
     for (const [date, day] of Object.entries(book.days)) {
       check(validDay(date) && Number.isSafeInteger(day?.ms) && day.ms >= 0 && typeof day.note === 'string')
@@ -47,8 +72,14 @@ export function checkData(data) {
   if (timer != null) check(Object.hasOwn(data.books, timer.id) && Number.isSafeInteger(timer.start) && timer.start > 0 && timer.start <= 8640000000000000)
   return data
 }
+function journalKey() {
+  const raw = localStorage.getItem('vndbest_options_v1')
+  if (!raw || JSON.parse(raw)?.journalPrivate !== true) return PLAY_LOG_KEY
+  if (captureAccountScope().account === 'unverified') throw new Error('Account required')
+  return accountStorageKey('vndbest_journal')
+}
 function read() {
-  const raw = localStorage.getItem(PLAY_LOG_KEY)
+  const raw = localStorage.getItem(journalKey())
   return raw === null ? { books: {}, timer: null } : checkData(JSON.parse(raw))
 }
 function reload() {
@@ -63,7 +94,7 @@ function reload() {
 function change(edit) {
   const data = read()
   edit(data)
-  localStorage.setItem(PLAY_LOG_KEY, JSON.stringify(checkData(data)))
+  localStorage.setItem(journalKey(), JSON.stringify(checkData(data)))
   state.value = data
   readError.value = false
 }
@@ -78,13 +109,19 @@ function updateBook(vn, edit) {
     edit(book, data)
     const after = progress(book).complete
     if (before !== after) book.finished = after ? localDay() : null
-    if (!book.routes.length && !Object.keys(book.days).length && data.timer?.id !== id) delete data.books[id]
+    if (!book.info && !book.routes.length && !Object.keys(book.days).length && data.timer?.id !== id) delete data.books[id]
   })
 }
-function start(vn) {
-  updateBook(vn, (_, data) => {
+function start(vn, routeIndex) {
+  updateBook(vn, (book, data) => {
     check(!data.timer)
     data.timer = { id: vn.id, start: Date.now() }
+    if (Number.isInteger(routeIndex)) {
+      const route = book.routes[routeIndex]
+      check(!!route)
+      route.uid ??= crypto.randomUUID()
+      data.timer.route = route.uid
+    }
   })
 }
 // Split elapsed wall time at local midnights (including DST and year boundaries).
@@ -105,15 +142,24 @@ function stop(discard = false) {
   if (!timer) return
   updateBook({ id: timer.id }, (book, data) => {
     check(data.timer?.id === timer.id && data.timer.start === timer.start)
-    if (!discard) addElapsed(book.days, timer.start, Date.now())
+    if (!discard) {
+      const end = Date.now()
+      addElapsed(book.days, timer.start, end)
+      const route = timer.route && book.routes.find(item => item.uid === timer.route)
+      if (route) route.ms = (route.ms || 0) + end - timer.start
+    }
     data.timer = null
   })
 }
 
+onAccountScopeChange(() => {
+  state.value = { books: {}, timer: null }
+  reload()
+})
 if (typeof window !== 'undefined') {
   reload()
   window.addEventListener('storage', e => {
-    if (!e.key || e.key === PLAY_LOG_KEY) reload()
+    if (!e.key || e.key === PLAY_LOG_KEY || e.key.startsWith('vndbest_journal:scope:') || e.key === 'vndbest_options_v1') reload()
   })
 }
 const timer = computed(() => state.value.timer)

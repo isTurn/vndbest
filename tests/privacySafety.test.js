@@ -105,5 +105,5 @@ test('Settings controls write through validated helper and local favorites use p
   assert.match(content, /setPrivacySettings\(section, \{ \[key\]: value \}\)/)
   assert.doesNotMatch(content, /localStorage.setItem\('vndb_privacy_/)
   assert.match(content, /favoriteAction\(item\) !== 'hide'/)
-  assert.match(content, /<PrivacyImage :image="favoriteImage\(item\)"/)
+  assert.match(source('components/settings/FavoriteSettings'), /<PrivacyImage :image="favoriteImage\(item\)"/)
 })

@@ -3,6 +3,8 @@ import { computed, ref, shallowRef, watch, watchEffect } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewDidLeave } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import OfflineEdit from '@/components/OfflineEdit.vue'
+import { useRoute } from 'vue-router'
 import OfflineQueue from '@/components/OfflineQueue.vue'
 import { isBookStale, listBooks } from '@/utils/offline'
 import { enqueueOffline, useOfflineQueue } from '@/composables/useOfflineQueue'
@@ -10,13 +12,14 @@ import { useWords } from '@/composables/useWords'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { useToast } from '@/composables/useToast'
 
+const route = useRoute()
 const w = useWords()
 const { showToast } = useToast()
 const { getDetailAction } = usePrivacy()
 const { scope, revision, deleting, remove } = useOfflineQueue()
 const rows = shallowRef([]), covers = shallowRef(new Map()), selected = ref([])
 const active = ref(false), query = ref(''), error = ref(false), loading = ref(true)
-const visible = computed(() => rows.value.filter(b => [b.id, b.title, b.alttitle, ...(b.titles || []).map(t => t.title)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
+const visible = computed(() => rows.value.filter(b => [b.id, b.title, b.alttitle, ...(b.aliases || []), ...(b.tags || []).map(t=>t.name), ...b.characters.flatMap(c=>[c.name,c.original]), ...(b.titles || []).map(t => t.title)].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
 const size = computed(() => (rows.value.reduce((sum, b) => sum + (b.bytes || 0), 0) / 1048576).toFixed(2))
 const stale = computed(() => visible.value.filter(b => isBookStale(b.saved)).map(b => b.id))
 
@@ -53,7 +56,7 @@ watch([active, scope, revision, reload], async ([show, owner], _, onCleanup) => 
   finally { if (current) loading.value = false }
 })
 watch(query, () => { selected.value = [] })
-onIonViewWillEnter(() => { active.value = true })
+onIonViewWillEnter(() => { active.value = true; query.value = String(route.query.q || '') })
 onIonViewDidLeave(() => { active.value = false })
 
 async function update(ids) {
@@ -87,7 +90,7 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
         <OfflineQueue />
         <div class="flex items-center gap-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 p-3">
           <Icon icon="lucide:search" />
-          <input v-model="query" type="search" class="min-w-0 flex-1 outline-none" :placeholder="w('搜索标题或 ID', 'Title or ID', 'タイトル・ID')" />
+          <input v-model="query" type="search" class="min-w-0 flex-1 outline-none" :placeholder="w('搜索标题、角色、标签或 ID', 'Title or ID', 'タイトル・ID')" />
           <span class="text-xs text-neutral-500">{{ rows.length }} · {{ size }} MB</span>
         </div>
         <p class="text-xs text-neutral-500 my-2">{{ w('资料在本机同环境的账号间共享，下载队列按账号保存。', 'Copies are shared on this device within each environment. Queues are account-specific.', '保存データは端末内の同じ環境で共有され、キューはアカウント別です。') }}</p>
@@ -115,6 +118,9 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
           </summary>
           <div class="mt-4 leading-relaxed break-words">
             <p class="text-teal-600 dark:text-teal-400">{{ b.released }} · {{ b.developers.join(' / ') }}</p>
+            <OfflineEdit :book="b" />
+            <button v-for="tag in b.tags" :key="tag.id" class="text-xs p-1" @click="query = tag.name">#{{ tag.name }}</button>
+            <p v-for="v in b.relations" :key="v.id"><button @click="query = v.id">{{ v.relation }} · {{ v.title }}</button></p>
             <p class="whitespace-pre-line my-3">{{ clean(b.description) }}</p>
             <details class="py-2"><summary>{{ w('角色（含剧透）', 'Characters (spoilers)', 'キャラクター（ネタバレ）') }} · {{ b.characters.length }}</summary>
               <details v-for="c in b.characters" :key="c.id" class="pl-3 py-1"><summary>{{ c.original || c.name }}</summary>{{ clean(c.description) || c.name }}</details>

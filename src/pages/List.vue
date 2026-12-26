@@ -12,6 +12,8 @@ import SmartFolders from '@/components/SmartFolders.vue'
 import { matchesSmartFolder } from '@/utils/smartFolders'
 import { enqueueOffline } from '@/composables/useOfflineQueue'
 import { clearListTask, queueListFailures } from '@/utils/syncTasks'
+import { usePlayLog } from '@/composables/usePlayLog'
+import { getImageAction } from '@/composables/usePrivacy'
 import { useWords } from '@/composables/useWords'
 import { getUserList, getUserListLabels, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
@@ -33,7 +35,7 @@ const w = useWords()
 const smartRule = ref(null)
 const panelKey = ref(0)
 const { setStatusLabels, clearStatusCache } = useUlistStatus()
-const { localItems, folders, saveFolder, deleteFolder, changeLocalItems } = useLocalCollection()
+const { localItems, folders, saveFolder, deleteFolder, changeLocalItems, undoLocal, moveFolder } = useLocalCollection()
 const labelText = l => getLabelName(l.id, l.label, t)
 const sortBy = ref(localStorage.getItem('vndb_list_sort') || 'lastmod')
 const reverse = ref(localStorage.getItem('vndb_list_reverse') !== 'false')
@@ -51,6 +53,19 @@ const selected = ref(new Set())
 const operation = ref('status')
 const target = ref(null)
 const managing = ref(false)
+const { books } = usePlayLog()
+const folderCovers = computed(() => {
+  const groups = new Map()
+  for (const { vn, labels } of localItems.value) {
+    if (!vn?.image?.thumbnail || getImageAction(vn.image) !== 'show') continue
+    for (const { id } of labels) {
+      if (id <= 7) continue
+      if (!groups.has(id)) groups.set(id, [])
+      groups.get(id).push(vn)
+    }
+  }
+  return groups
+})
 const folderName = ref('')
 const folderId = ref(null)
 const folderError = ref('')
@@ -70,9 +85,38 @@ const query = () => ({
 const { items: remote, loading, more, error, clear, fetchPage } = useCollectionPages(
   getUserList, query, session, e => translateError(e, t, 'list.error_fetching')
 )
+const term = ref(''), extraSort = ref(''), chinese = ref(false), unfiled = ref(false), canUndo = ref(false)
+const dragged = ref(null)
+function undo() {
+  if (!undoLocal()) showToast(w('列表已变化','List changed','リストが変更されました'),'error')
+  canUndo.value = false
+}
+function parentOptions(folder) {
+  const blocked = new Set([folder.id])
+  for (let n=0; n<folders.value.length; n++) {
+    const size = blocked.size
+    for (const row of folders.value) if (blocked.has(row.parent)) blocked.add(row.id)
+    if (size === blocked.size) break
+  }
+  return folders.value.filter(row=>!blocked.has(row.id))
+}
 const items = computed(() => {
   const rows = cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value)
-  return smartRule.value ? rows.filter(row => matchesSmartFolder(row, smartRule.value)) : rows
+  const text = term.value.trim().toLowerCase()
+  const result = rows.filter(row => {
+    if (smartRule.value && !matchesSmartFolder(row,smartRule.value)) return false
+    if (unfiled.value && row.labels.some(label=>label.id>7)) return false
+    if (chinese.value && !row.vn?.languages?.some(lang=>lang.startsWith('zh'))) return false
+    return !text || [row.id,row.vn?.title,row.vn?.alttitle,row.notes,...(row.vn?.titles || []).map(title=>title.title)].join(' ').toLowerCase().includes(text)
+  })
+  if (!extraSort.value) return result
+  const score = row => {
+    if (extraSort.value === 'added') return row.added
+    const days = books.value[row.id]?.days || {}
+    if (extraSort.value === 'latest') return Date.parse(Object.keys(days).sort().at(-1)) || 0
+    return Object.values(days).reduce((sum,d)=>sum+d.ms,0)
+  }
+  return result.sort((a,b)=>score(b)-score(a))
 })
 function applyRule(rule) {
   if (busy.value || syncAccount()) return
@@ -85,7 +129,10 @@ const labels = computed(() => {
   for (const row of localItems.value) {
     for (const label of row.labels) counts.set(label.id, (counts.get(label.id) || 0) + 1)
   }
-  return [...folders.value, ...systemLabels].map(l => ({ ...l, count: counts.get(l.id) || 0 }))
+  const local = folders.value.map(folder => ({ ...folder,
+    thumbnail: folderCovers.value.get(folder.id)?.find(vn => vn.id === folder.cover)?.image.thumbnail
+  }))
+  return [...local, ...systemLabels].map(l => ({ ...l, count: counts.get(l.id) || 0 }))
 })
 const options = computed(() => operation.value === 'status' ? systemLabels.slice(0, 6) : labels.value.filter(l => l.id > 7))
 const selectedItems = computed(() => items.value.filter(row => selected.value.has(row.id)))
@@ -137,6 +184,7 @@ function refresh() {
   fetchPage(true)
 }
 function switchSource(useCloud) {
+  canUndo.value = false
   panelKey.value++
   smartRule.value = null
   cloud.value = useCloud
@@ -314,7 +362,10 @@ async function perform(action) {
         if (account !== session() || ticket !== operationId) return
         selected.value = new Set([...selected.value].filter(id => id !== row.id))
       }
-    } else changeLocalItems(rows, action)
+    } else {
+      changeLocalItems(rows, action)
+      canUndo.value = true
+    }
     editor.value = null
     endSelection()
     showToast(t('vn.status.save_success'))
@@ -346,8 +397,17 @@ async function perform(action) {
         </button>
       </template>
     </AppHeader>
-    <ion-content>
+    <ion-content :data-pull="cloud && !selecting && !busy && !editor ? true : null" @pullrefresh="refresh">
       <div class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
+        <div class="tools">
+          <input  :value="term" @input="term = $event.target.value" type="search" :placeholder="cloud ? w('筛选已加载作品','Filter loaded entries','読み込み済みを検索') : w('搜索标题或笔记','Find title or note','タイトル・メモ検索')" />
+          <div class="line">
+            <label><input type="checkbox" :checked="unfiled" @change="unfiled = $event.target.checked" /> {{ w('待整理','Unfiled','未整理') }}</label>
+            <label><input type="checkbox" :checked="chinese" @change="chinese = $event.target.checked" /> 中文</label>
+            <select :value="extraSort" @change="extraSort = $event.target.value"><option value="">{{ w('默认排序','Default','既定順') }}</option><option value="added">{{ w('收藏时间','Added','追加順') }}</option><option value="latest">{{ w('最后游玩','Recent play','最近プレイ') }}</option><option value="hours">{{ w('游玩时长','Time played','プレイ時間') }}</option></select>
+            <button v-if="canUndo && !cloud" @click="undo">↶ {{ w('撤销','Undo','元に戻す') }}</button>
+          </div>
+        </div>
         <SmartFolders :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy" :labels="labels"
           :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
           @apply="applyRule" />
@@ -378,8 +438,17 @@ async function perform(action) {
               <button v-if="folderId" type="button" class="control" @click="editFolder()">{{ t('common.cancel') }}</button>
             </form>
             <p v-if="folderError" role="alert" class="text-xs text-red-500">{{ folderError }}</p>
-            <div v-for="f in folders" :key="f.id" class="flex items-center gap-2">
+            <div v-for="(f,index) in folders" :key="f.id" class="flex flex-wrap items-center gap-2" draggable="true" @dragstart="dragged = f.id" @dragover.prevent @drop.prevent="moveFolder(dragged,{},index)">
+              <button :disabled="!index" @click="moveFolder(f.id,{},index-1)">↑</button>
+              <input type="color" class="w-7" :value="f.color || '#0d9488'" @change="moveFolder(f.id,{ color:$event.target.value })" />
+              <input class="w-12" maxlength="4" :value="f.icon" placeholder="★" @change="moveFolder(f.id,{ icon:$event.target.value })" />
+              <select v-if="folderCovers.has(f.id) || f.cover" class="max-w-28 dark:bg-neutral-800" :value="f.cover || ''" @change="moveFolder(f.id,{ cover:$event.target.value })">
+                <option value="">{{ w('选择封面','Choose cover','表紙を選択') }}</option>
+                <option v-for="vn in folderCovers.get(f.id)" :key="vn.id" :value="vn.id">{{ vn.title }}</option>
+              </select>
               <span class="min-w-0 flex-1 truncate">{{ f.label }}</span>
+              <select class="max-w-28 dark:bg-neutral-800" :value="f.parent || ''" @change="moveFolder(f.id,{ parent:Number($event.target.value) })"><option value="">/</option><option v-for="p in parentOptions(f)" :key="p.id" :value="p.id">{{ p.label }}</option></select>
+              <button class="control" @click="enqueueOffline(localItems.filter(r=>r.labels.some(l=>l.id===f.id)).map(r=>r.id)).then(()=>router.push('/offline'))">↓</button>
               <button class="control" @click="editFolder(f)">{{ c('rename') }}</button>
               <button class="control text-red-500" @click="removeFolder(f.id)">{{ t('common.remove') }}</button>
             </div>
@@ -387,8 +456,9 @@ async function perform(action) {
           <div class="flex gap-4 overflow-x-auto border-b border-neutral-200 dark:border-neutral-700">
             <button v-for="l in [{ id: null }, ...labels]" :key="l.id ?? 'all'" class="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2 text-xs"
               :class="activeLabel === l.id ? 'border-current font-semibold' : 'border-transparent text-neutral-500'" :disabled="busy" @click="changeQuery(l.id)">
-              <Icon v-if="l.id" :icon="getLabelIcon(l.id)" class="size-3.5" :class="getLabelColor(l.id)" />
-              {{ l.id ? labelText(l) : t('list.all') }}<small v-if="l.count">{{ l.count }}</small>
+              <img v-if="!cloud && l.thumbnail" :src="l.thumbnail" class="h-7 w-5 rounded object-cover" loading="lazy" alt="" />
+              <Icon v-else-if="l.id" :icon="getLabelIcon(l.id)" class="size-3.5" :class="getLabelColor(l.id)" />
+              <span :style="{color:l.color}">{{ l.icon }} {{ l.parent ? folders.find(f=>f.id===l.parent)?.label : '' }} {{ l.id ? labelText(l) : t('list.all') }}</span><small v-if="l.count">{{ l.count }}</small>
             </button>
           </div>
           <p v-if="cloud && labelError" class="text-xs text-red-500">{{ c('labelsError') }} <button class="control" @click="fetchLabels">{{ t('common.retry') }}</button></p>

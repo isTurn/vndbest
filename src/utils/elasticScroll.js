@@ -95,6 +95,7 @@ export function installElasticScroll() {
   let offset = 0
   let snapTimer = 0
   let snapEl = null
+  let refreshTarget = null
 
   function clearInline(el) {
     if (!el) return
@@ -115,6 +116,8 @@ export function installElasticScroll() {
   }
 
   function resetState() {
+    refreshTarget?.removeAttribute('data-release')
+    refreshTarget = null
     scroller = null
     direction = null
     overscrollDir = 0
@@ -124,6 +127,7 @@ export function installElasticScroll() {
   function applyOffset(value) {
     if (!scroller) return
     offset = value
+    refreshTarget?.toggleAttribute('data-release', value >= 58)
     if (Math.abs(value) < 0.5) {
       scroller.style.removeProperty('transform')
       return
@@ -195,6 +199,7 @@ export function installElasticScroll() {
     overscrollDir = 0
     offset = 0
     startedAtTop = inner.scrollTop <= 0
+    refreshTarget = startedAtTop && content.hasAttribute('data-pull') ? content : null
     startedAtBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1
   }
 
@@ -246,6 +251,7 @@ export function installElasticScroll() {
   function onTouchEnd(event) {
     if (!scroller) return
     if (event.touches && event.touches.length > 0) return
+    if (offset >= 58) refreshTarget?.dispatchEvent(new CustomEvent('pullrefresh'))
     settle()
   }
 

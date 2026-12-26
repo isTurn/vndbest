@@ -34,6 +34,7 @@ function mount(t, initialDay = { ms: 60017, note: 'saved note' }) {
   const toasts = []
   let confirm = () => true
   const env = {
+    PlayInfo: { render: () => null },
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onBeforeUnmount: Vue.onBeforeUnmount,
     ...playLog, messages: {}, Icon: {},
     useI18n: () => ({ t: key => key }),

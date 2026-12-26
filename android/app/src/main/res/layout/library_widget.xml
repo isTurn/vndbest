@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+    android:orientation="vertical" android:padding="14dp" android:background="#133C3B">
+    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <Chronometer android:id="@+id/widget_clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#80F2DF"/>
+    <TextView android:id="@+id/widget_summary" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="#C3F2EB" android:maxLines="2" android:ellipsize="end" android:textSize="12sp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_search" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/widget_search" android:paddingTop="8dp" android:textColor="#FFFFFF"/>
+        <TextView android:id="@+id/widget_image" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/share_image_label" android:paddingTop="8dp" android:textColor="#FFFFFF"/>
+    </LinearLayout>
+</LinearLayout>

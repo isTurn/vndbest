@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, IonImg, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import Dashboard from '@/components/Dashboard.vue'
 import FeatureNav from '@/components/FeatureNav.vue'
 import HomeLayout from '@/components/HomeLayout.vue'
 import HomeFeed from '@/components/HomeFeed.vue'
@@ -16,7 +17,7 @@ import { useLazyEditor } from '@/composables/useLazyEditor'
 import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
-import { useTranslation } from '@/composables/useTranslation'
+import { useTranslation, loadDictionaries } from '@/composables/useTranslation'
 import { useImageLoader } from '@/composables/useImageLoader'
 import { useToast } from '@/composables/useToast'
 import { useWords } from '@/composables/useWords'
@@ -68,7 +69,7 @@ const active = computed(() => layout.value.filter(row => row.enabled && !(row.id
 const previews = computed(() => visibleSearches(active.value, searches.value.filter(item => item.showOnHome !== false)))
 const randomLoading = ref(false)
 const sections = ref({})
-const cache = { cache: { persistent: true, ttl: 300000 } }
+const cache = { background: true, cache: { persistent: true, ttl: 300000 } }
 const releases = ['released', 'upcoming']
 const routes = { vn: 'vn', releases: 'release', characters: 'character', producers: 'producer', staff: 'staff', tags: 'tag', traits: 'trait' }
 const loaders = { vn: getVnList, releases: getReleaseList, characters: getCharacterList, producers: getProducerList, staff: getStaffList, tags: getTagList, traits: getTraitList }
@@ -135,6 +136,10 @@ watch(jobs, tasks => {
 }, { immediate: true, deep: true })
 onUnmounted(() => { disposed = true; queue.length = 0 })
 watch(() => manager.value, open => { if (!open) refreshAlerts() })
+function refreshHome() {
+  syncContext()
+  for (const job of jobs.value) retry(job.key)
+}
 function retry(key) {
   const job = jobs.value.find(task => task.key === key)
   if (job && !sections.value[key]?.loading) { enqueue(job, true); pump() }
@@ -157,10 +162,11 @@ async function load(job, state) {
       const past = id === 'released'
       res = await getReleaseList(['released', past ? '<=' : '>', date], { sort: 'released', reverse: past, results: count }, options)
     } else {
+      if (type === 'tags' || type === 'traits') await loadDictionaries()
       const query = buildSavedSearchQuery({ type, filters })
       const term = query.query?.trim()
-      if (type === 'tags' && term) res = await searchTags(reverseLookupTagName(term), { results: count })
-      else if (type === 'traits' && term) res = await searchTraits(reverseLookupTraitName(term), { results: count })
+      if (type === 'tags' && term) res = await searchTags(reverseLookupTagName(term), { results: count }, options)
+      else if (type === 'traits' && term) res = await searchTraits(reverseLookupTraitName(term), { results: count }, options)
       else res = await loaders[type](query.filters, { results: count, sort: query.sort, reverse: query.reverse }, options)
     }
     if (disposed || sections.value[key] !== state || !isCurrentAccountScope(scope)) return
@@ -256,9 +262,10 @@ function closeUpdate(options) {
 <template>
   <ion-page>
     <AppHeader mode="page" icon="lucide:home" :title="t('home.title')" :subtitle="t('home.subtitle')" />
-    <ion-content>
+    <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
         <FeatureNav />
+        <Dashboard />
         <div class="flex flex-wrap items-center justify-between gap-2 text-neutral-700 dark:text-neutral-300">
           <button class="flex items-center gap-1.5 py-2 text-xs font-medium disabled:opacity-50" :disabled="managerLoading" :aria-busy="managerLoading" @click="openManager">
             <Icon :icon="managerLoading ? 'eos-icons:loading' : 'lucide:bookmark'" class="size-4" />{{ label('manage') }} ({{ searches.length }})

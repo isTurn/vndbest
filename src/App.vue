@@ -1,4 +1,5 @@
 <script setup>
+import { options } from './utils/options'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { documents } from '@/utils/saveFile'
@@ -27,6 +28,7 @@ onMounted(() => {
       if (!paths.length) useToast().showToast(w('未找到 VNDB 链接','No VNDB link found','VNDB リンクがありません'), 'error')
     })
   }
+  import('./utils/backgroundTasks').then(module => module.startTasks(router))
   checkBackup()
   document.addEventListener('visibilitychange', checkBackup)
   window.addEventListener('focus', checkBackup)
@@ -60,11 +62,15 @@ const { t } = useI18n()
 const tabs = computed(() => [
   { name: t('nav.home'), path: '/', icon: 'lucide:home' },
   { name: t('nav.library'), path: '/library', icon: 'lucide:search' },
-  { name: t('nav.list'), path: '/list', icon: 'lucide:file-text' },
+  ({
+    '/records': { name: w('统计','Records','記録'), path: '/records', icon: 'lucide:bar-chart-3' },
+    '/translations': { name: w('汉化','Chinese','中国語版'), path: '/translations', icon: 'lucide:languages' },
+    '/discover': { name: w('发现','Discover','発見'), path: '/discover', icon: 'lucide:compass' }
+  })[options.tab] || { name: t('nav.list'), path: '/list', icon: 'lucide:file-text' },
   { name: t('nav.settings'), path: '/settings', icon: 'lucide:settings' }
 ])
 
-const showTabBar = computed(() => route.meta.showTabBar !== false)
+const showTabBar = computed(() => route.meta.showTabBar !== false || route.path === options.tab)
 
 /** Tab 高亮：支持 /settings/* 等子路径 */
 function isTabActive(path) {

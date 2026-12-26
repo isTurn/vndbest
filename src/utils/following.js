@@ -40,11 +40,13 @@ export function createFollowing(api, storage = globalThis.localStorage) {
   const checking = ref(false)
   const failed = ref(false)
   let account = 'guest'
+  let bucket
   const state = reactive(defaults())
   try {
     const user = storage.getItem('vndb_user_id')
     if (/^u\d+$/.test(user) && storage.getItem('vndb_api_token')?.trim()) account = user
-    const saved = JSON.parse(storage.getItem(FOLLOWING_KEY) || '{}')?.[account]
+    bucket = storage.getItem('vndb_use_sandbox') === 'true' ? 'sandbox:' + account : account
+    const saved = JSON.parse(storage.getItem(FOLLOWING_KEY) || '{}')?.[bucket]
     if (saved) {
       state.targets = (saved.targets || []).filter(item => item && isId(item.type, item.id))
       state.events = (saved.events || []).filter(item => item && /^[rv]\d+$/.test(item.id) && Array.isArray(item.links))
@@ -59,7 +61,7 @@ export function createFollowing(api, storage = globalThis.localStorage) {
   function save() {
     try {
       const accounts = JSON.parse(storage.getItem(FOLLOWING_KEY) || '{}')
-      storage.setItem(FOLLOWING_KEY, JSON.stringify({ ...accounts, [account]: state }))
+      storage.setItem(FOLLOWING_KEY, JSON.stringify({ ...accounts, [bucket]: state }))
       storageError.value = false
     } catch { storageError.value = true }
   }

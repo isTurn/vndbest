@@ -3,6 +3,9 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import NovelActions from './NovelActions.vue'
+import { options } from '@/utils/options'
+import { readTitleLanguagePriority } from '@/utils/persistedSettings'
 import BaseSelect from './BaseSelect.vue'
 import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
@@ -226,6 +229,7 @@ function formatDate(timestamp) {
 
 defineExpose({ displayItems })
 
+const quick = ref(null)
 let press, suppressClick
 function stopPress() {
   if (press) clearTimeout(press.timer)
@@ -234,11 +238,12 @@ function stopPress() {
 function startPress(event, item) {
   stopPress()
   suppressClick = null
-  if (!props.editable || props.selecting || event.button !== 0 || event.isPrimary === false) return
+  if (props.selecting || event.button !== 0 || event.isPrimary === false) return
   const timer = setTimeout(() => {
-    if (!props.selecting && props.editable) {
+    if (!props.selecting) {
       suppressClick = { id: item.id, expires: Date.now() + 800 }
-      emit('edit', item)
+      if (props.editable) emit('edit', item)
+      else quick.value = item.vn || item
     }
     stopPress()
   }, 520)
@@ -248,9 +253,8 @@ function movePress(event) {
   if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) stopPress()
 }
 function itemBindings(item) {
-  if (!props.editable) return {}
   return {
-    class: ['select-none', props.selectedIds.has(item.id) && 'ring-2 ring-inset ring-sky-500'],
+    class: ['select-none', props.selectedIds?.has(item.id) && 'ring-2 ring-inset ring-sky-500'],
     onPointerdown: e => startPress(e, item), onPointermove: movePress,
     onPointerup: stopPress, onPointerleave: stopPress, onPointercancel: stopPress,
     onContextmenu: e => e.preventDefault(), onDragstart: e => e.preventDefault()
@@ -286,7 +290,7 @@ function getTitle(item) {
 
   // 1. 如果有 titles 数组，根据优先级查找
   if (vn.titles && vn.titles.length > 0) {
-    const priority = JSON.parse(localStorage.getItem('vndb_title_lang_priority') || '["zh-Hans", "zh-Hant", "ja", "en"]')
+    const priority = readTitleLanguagePriority().value
     for (const lang of priority) {
       const match = vn.titles.find(t => t.lang === lang)
       if (match) {
@@ -321,7 +325,10 @@ function getAltTitle(item) {
 }
 
 function getImage(item) { return item.vn?.image || item.image || null }
-function getReleased(item) { return item.vn?.released || item.released || '' }
+function getReleased(item) {
+  if (!options.date) return null
+  return item.vn?.released || item.released || ''
+}
 
 const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow({
   items: displayItems,
@@ -338,7 +345,10 @@ const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow(
 })
 
 function getOlang(item) { return item.vn?.olang || item.olang || '' }
-function getRating(item) { return item.vn?.rating || item.rating || null }
+function getRating(item) {
+  if (!options.rating) return null
+  return item.vn?.rating || item.rating || null
+}
 // 自己的评分：收藏列表条目自带 vote；其它列表从收藏状态缓存里取（登录后自动批量拉取）
 function getUserVote(item) {
   if (item.vote || Array.isArray(item.labels)) return item.vote ?? null
@@ -353,6 +363,7 @@ function getVnIdOf(item) {
 }
 // 自己记录的游玩时长（本地填写的，或从 VNDB 拉回来的那条）
 function getPlayTime(item) {
+  if (!options.length) return null
   void lengthVoteRevision.value
   const id = getVnIdOf(item)
   if (!id) return ''
@@ -407,6 +418,7 @@ function collectLabels(item) {
 }
 
 function getStatusLabel(item) {
+  if (!options.badges) return null
   const labels = collectLabels(item)
   if (!labels.length) return null
   const byId = new Map(labels.map((l) => [Number(l.id), l]))
@@ -570,7 +582,7 @@ function toggleReverse() {
                 <ion-img
                   v-if="getImage(item)?.thumbnail || getImage(item)?.url"
                   :key="`list-${item.id}-${imageLoader.getRetryCount('list-' + item.id)}`"
-                  :src="imageLoader.resolveSrc('list-' + item.id, getImage(item).thumbnail || getImage(item).url)"
+                  :src="imageLoader.resolveSrc('list-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
                   alt="cover"
                   class="h-full w-full object-cover transition-opacity duration-500"
                   :class="{ 'opacity-0': !imageLoader.isSuccess('list-' + item.id) }"
@@ -732,7 +744,7 @@ function toggleReverse() {
                   <ion-img
                     v-if="getImage(item)?.url"
                     :key="`card-${colIndex}-${item.id}-${imageLoader.getRetryCount('card-' + colIndex + '-' + item.id)}`"
-                    :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, getImage(item).thumbnail || getImage(item).url)"
+                    :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, getImage(item).thumbnail || getImage(item).url, getItemAction(item) === 'show')"
                     alt="cover"
                     class="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
                     :class="{ 'opacity-0': !imageLoader.isSuccess('card-' + colIndex + '-' + item.id) }"
@@ -927,6 +939,15 @@ function toggleReverse() {
       </template>
     </div>
 
+    <Teleport to="body">
+      <div v-if="quick" class="fixed inset-0 z-[300] flex items-end justify-center bg-black/40" @click.self="quick = null">
+        <section role="dialog" class="w-full max-w-lg rounded-t-2xl bg-white p-5 pb-10 dark:bg-neutral-900">
+          <button class="float-right p-2" @click="quick = null">×</button>
+          <strong>{{ quick.title }}</strong>
+          <NovelActions :vn="quick" quick @close="quick = null" />
+        </section>
+      </div>
+    </Teleport>
     <!-- 空状态 -->
     <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-12 text-center shadow-xs space-y-3">
       <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700">

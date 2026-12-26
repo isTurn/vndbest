@@ -6,4 +6,7 @@
     <string name="custom_url_scheme">com.vndb</string>
     <!-- 分享面板里的入口名：别的应用点「分享」时，选 VNDB 就是「以图搜作品」 -->
     <string name="share_image_label">以图搜作品</string>
+    <string name="widget_search">快速搜索</string>
+    <string name="widget_records">游玩统计</string>
+    <string name="widget_list">收藏列表</string>
 </resources>

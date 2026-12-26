@@ -2,25 +2,14 @@
  * 翻译查找工具
  * 提供 VN 标签和角色特征的名称翻译，未收录时回退显示原文。
  */
-import vnTags from '@/i18n/locales/vn-tags.json'
-import charTraits from '@/i18n/locales/char-traits.json'
+import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-
-// 去掉非翻译字段（以 _ 开头的元数据字段）
-const vnTagsMap = Object.fromEntries(
-  Object.entries(vnTags).filter(([k]) => !k.startsWith('_'))
-)
-const charTraitsMap = Object.fromEntries(
-  Object.entries(charTraits).filter(([k]) => !k.startsWith('_'))
-)
-
-// 构建反向映射：中文 → 英文原文
-const vnTagsReverseMap = Object.fromEntries(
-  Object.entries(vnTagsMap).map(([en, zh]) => [zh, en])
-)
-const charTraitsReverseMap = Object.fromEntries(
-  Object.entries(charTraitsMap).map(([en, zh]) => [zh, en])
-)
+const dictionary = shallowRef({ vnTagsMap: {}, charTraitsMap: {}, vnTagsReverseMap: {}, charTraitsReverseMap: {} })
+let pending
+export function loadDictionaries() {
+  return pending ??= import('../utils/dictionaries.js').then(data => { dictionary.value = data })
+    .catch(() => { pending = null })
+}
 
 export function useTranslation() {
   const { locale } = useI18n()
@@ -33,7 +22,7 @@ export function useTranslation() {
   function translateTagName(name) {
     if (!name) return ''
     if (locale.value === 'zh') {
-      return vnTagsMap[name] || name
+      return dictionary.value.vnTagsMap[name] || name
     }
     return name
   }
@@ -46,7 +35,7 @@ export function useTranslation() {
   function translateTraitName(name) {
     if (!name) return ''
     if (locale.value === 'zh') {
-      return charTraitsMap[name] || name
+      return dictionary.value.charTraitsMap[name] || name
     }
     return name
   }
@@ -59,7 +48,7 @@ export function useTranslation() {
   function reverseLookupTagName(zhName) {
     if (!zhName) return ''
     if (locale.value === 'zh') {
-      return vnTagsReverseMap[zhName] || zhName
+      return dictionary.value.vnTagsReverseMap[zhName] || zhName
     }
     return zhName
   }
@@ -72,7 +61,7 @@ export function useTranslation() {
   function reverseLookupTraitName(zhName) {
     if (!zhName) return ''
     if (locale.value === 'zh') {
-      return charTraitsReverseMap[zhName] || zhName
+      return dictionary.value.charTraitsReverseMap[zhName] || zhName
     }
     return zhName
   }
@@ -87,7 +76,7 @@ export function useTranslation() {
     const kw = keyword.trim().toLowerCase()
     if (!kw) return []
     const results = []
-    for (const [en, zh] of Object.entries(vnTagsMap)) {
+    for (const [en, zh] of Object.entries(dictionary.value.vnTagsMap)) {
       if (zh.toLowerCase().includes(kw)) {
         results.push({ en, zh })
       }
@@ -105,7 +94,7 @@ export function useTranslation() {
     const kw = keyword.trim().toLowerCase()
     if (!kw) return []
     const results = []
-    for (const [en, zh] of Object.entries(charTraitsMap)) {
+    for (const [en, zh] of Object.entries(dictionary.value.charTraitsMap)) {
       if (zh.toLowerCase().includes(kw)) {
         results.push({ en, zh })
       }

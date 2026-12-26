@@ -134,7 +134,7 @@ function mountHome(t, loadManager) {
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onMounted: Vue.onMounted, onUnmounted: Vue.onUnmounted, defineOptions() {}, loadManager,
     useRouter: () => ({ push() {} }), useI18n: () => ({ t: key => key, locale: Vue.ref('en') }),
     IonPage: container(), IonContent: container(), IonImg: container(), IonSpinner: container(), Icon: container(),
-    AppHeader: container(), FeatureNav: container(), HomeLayout: container(), HomeFeed: container(), UpdateDialog: container(), LanguageFlag: container(),
+    AppHeader: container(), Dashboard: container(), FeatureNav: container(), HomeLayout: container(), HomeFeed: container(), UpdateDialog: container(), LanguageFlag: container(),
     onIonViewWillEnter() {}, onIonViewWillLeave: fn => { leave = fn },
     useLazyEditor, useSavedSearches: () => ({ list: Vue.ref([]) }), SEARCH_TYPE_MAP: {},
     useRecentViews: () => ({ list: Vue.ref([]), isEmpty: Vue.ref(true), clear() {}, toPath() {} }),

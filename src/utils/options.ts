@@ -1,0 +1,47 @@
+import { reactive } from 'vue'
+import { openDB } from 'idb'
+
+export const defaults = {
+  size: 16, weight: 400, spacing: 1.5, accent: '#0d9488', opacity: 100, shade: 0,
+  black: false, reduce: false, haptic: false, cache: 100, hdWifi: true,
+  rating: true, date: true, length: true, badges: true, offlineAuto: false,
+  characters: true, releases: true, covers: true, journalPrivate: false,
+  tab: '/list', dashboard: 'browse', timerNotice: false, alerts: false
+}
+export type Options = typeof defaults
+export function readJson<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback }
+  catch { return fallback }
+}
+const deviceKey = 'vndbest_options_v1'
+const displayKey = 'vndbest_display_v1'
+const localOnly = new Set(['offlineAuto', 'journalPrivate', 'timerNotice', 'alerts', 'characters', 'releases', 'covers', 'hdWifi', 'cache'])
+const device = readJson<Partial<Options>>(deviceKey, {})
+const display = readJson<Partial<Options>>(displayKey, {})
+export const options = reactive({ ...defaults })
+export function setOption<K extends keyof Options>(name: K, value: Options[K], persist = true) {
+  if (typeof value !== typeof defaults[name]) return
+  if (typeof value === 'number' && (!Number.isFinite(value) || value < 0 || value > 1024)) return
+  if (name === 'accent' && !/^#[a-f0-9]{6}$/i.test(String(value))) return
+  if (name === 'tab' && !['/list','/records','/translations','/discover'].includes(String(value))) return
+  if (name === 'dashboard' && !['browse','minimal','collect','play'].includes(String(value))) return
+  if (persist) {
+    const local = localOnly.has(name)
+    const key = local ? deviceKey : displayKey
+    const group = Object.entries(options).filter(([field]) => localOnly.has(field) === local)
+    localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(group), [name]: value }))
+  }
+  options[name] = value
+}
+for (const name of Object.keys(defaults) as (keyof Options)[]) {
+  const saved = localOnly.has(name) ? device : display
+  setOption(name, saved?.[name] ?? defaults[name], false)
+}
+
+let db: ReturnType<typeof openDB> | undefined
+export function libraryDb() {
+  return db ??= openDB('vndbest.extras', 1, { upgrade(database) {
+    database.createObjectStore('covers')
+    database.createObjectStore('index')
+  } }).catch(error => { db = undefined; throw error })
+}

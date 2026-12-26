@@ -1,11 +1,15 @@
 <script setup>
+import StorageSettings from '@/components/settings/StorageSettings.vue'
+import LinkSettings from '@/components/settings/LinkSettings.vue'
+import FavoriteSettings from '@/components/settings/FavoriteSettings.vue'
+import ContentSettings from '@/components/settings/ContentSettings.vue'
+import AboutSettings from '@/components/settings/AboutSettings.vue'
 defineOptions({ name: 'Settings' })
 
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
-import StorageOverview from '@/components/StorageOverview.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -48,7 +52,6 @@ import { cacheManager } from '@/utils/cacheManager'
 import { useToast } from '@/composables/useToast'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useFavorites } from '@/composables/useFavorites'
-import PrivacyImage from '@/components/PrivacyImage.vue'
 import { usePrivacy } from '@/composables/usePrivacy'
 import {
   getCrossSearchBrowserMode,
@@ -162,7 +165,8 @@ async function handleRecoverEnvironment(sandbox) {
 /** 由真实路由驱动：/settings 为 root，/settings/:section 为二级页 */
 const activeSection = computed(() => route.meta.settingsSection || 'root')
 
-const settingsSections = computed(() => ([
+const settingsQuery = ref('')
+const settingsSections = computed(() => [
   {
     key: 'appearance',
     title: t('settings.sections.appearance.title'),
@@ -199,7 +203,7 @@ const settingsSections = computed(() => ([
     description: t('settings.sections.about.description'),
     icon: SETTINGS_SECTION_ICONS.about
   }
-]))
+].filter(row => (row.title + row.description).toLowerCase().includes(settingsQuery.value.trim().toLowerCase())))
 
 const activeSectionMeta = computed(() => {
   return settingsSections.value.find(section => section.key === activeSection.value) || null
@@ -507,6 +511,10 @@ const themeOptions = [
         :class="activeSection === 'root' ? 'pb-24' : 'pb-8'"
       >
 
+        <div v-if="activeSection === 'root'" class="tools">
+          <input type="search" v-model="settingsQuery" :placeholder="t('settings.title') + '…'" />
+          <router-link class="action" to="/preferences">{{ t('settings.sections.appearance.title') }} · {{ t('settings.sections.storage.title') }} ＋</router-link>
+        </div>
         <div
           v-if="apiEnvironment.error"
           role="alert"
@@ -876,456 +884,30 @@ const themeOptions = [
           </div>
         </template>
 
-        <template v-else-if="activeSection === 'privacy'">
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
-            <div class="border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
-              <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.title') }}</h2>
-              <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.description') }}</p>
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="space-y-0.5">
-                <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.card_list') }}</h3>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.card_list_desc') }}</p>
-              </div>
-              <div class="space-y-3">
-                <div
-                  v-for="key in ['sexual_vn', 'sexual_release', 'nsfw_cover_vn', 'nsfw_cover_release']"
-                  :key="'card-' + key"
-                  class="space-y-1.5"
-                >
-                  <span class="block text-xs font-medium text-neutral-700 dark:text-neutral-300 whitespace-nowrap">{{ t(`settings.privacy.label_${key}`) }}</span>
-                  <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
-                    <button
-                      v-for="opt in cardListOptions"
-                      :key="opt.value"
-                      type="button"
-                      @click="updatePrivacy('cardList', key, opt.value)"
-                      class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
-                      :class="privacyCardList[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
-                    >
-                      {{ t(opt.label) }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="space-y-0.5">
-                <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.detail_page') }}</h3>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.detail_page_desc') }}</p>
-              </div>
-              <div class="space-y-3">
-                <div
-                  v-for="key in ['sexual_vn', 'sexual_release', 'nsfw_cover_vn', 'nsfw_cover_release']"
-                  :key="'detail-' + key"
-                  class="space-y-1.5"
-                >
-                  <span class="block text-xs font-medium text-neutral-700 dark:text-neutral-300 whitespace-nowrap">{{ t(`settings.privacy.label_${key}`) }}</span>
-                  <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
-                    <button
-                      v-for="opt in detailOptions"
-                      :key="opt.value"
-                      type="button"
-                      @click="updatePrivacy('detail', key, opt.value)"
-                      class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
-                      :class="privacyDetail[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
-                    >
-                      {{ t(opt.label) }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="space-y-0.5">
-                <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.screenshots') }}</h3>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.screenshots_desc') }}</p>
-              </div>
-              <div class="space-y-3">
-                <div
-                  v-for="key in ['sexual_screenshot', 'nsfw_screenshot']"
-                  :key="'screenshot-' + key"
-                  class="space-y-1.5"
-                >
-                  <span class="block text-xs font-medium text-neutral-700 dark:text-neutral-300 whitespace-nowrap">{{ t(`settings.privacy.label_${key}`) }}</span>
-                  <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
-                    <button
-                      v-for="opt in screenshotOptions"
-                      :key="opt.value"
-                      type="button"
-                      @click="updatePrivacy('screenshots', key, opt.value)"
-                      class="flex-1 flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-medium leading-tight transition-all duration-200"
-                      :class="privacyScreenshots[key] === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
-                    >
-                      {{ t(opt.label) }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'favorites'">
-          <div class="space-y-4">
-            <!-- 分类筛选器与清空按钮 -->
-            <div class="flex items-center justify-between gap-2 overflow-x-auto pb-1 no-scrollbar">
-              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                <button
-                  v-for="fType in favFilterTypes"
-                  :key="fType.key"
-                  type="button"
-                  @click="favActiveType = fType.key"
-                  class="rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0"
-                  :class="favActiveType === fType.key
-                    ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
-                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-700'"
-                >
-                  {{ fType.label }}
-                </button>
-              </div>
-
-              <button
-                v-if="favList.length > 0"
-                type="button"
-                @click="handleClearAllFavorites"
-                class="inline-flex items-center gap-1 text-xs text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 shrink-0 px-2 py-1 transition cursor-pointer"
-              >
-                <Icon icon="lucide:trash-2" class="h-3.5 w-3.5" />
-                <span>{{ t('favorites.clear_all') }}</span>
-              </button>
-            </div>
-
-            <!-- 空状态 -->
-            <div
-              v-if="filteredFavorites.length === 0"
-              class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-10 text-center shadow-xs space-y-3"
-            >
-              <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-neutral-100 dark:bg-neutral-800">
-                <Icon icon="lucide:heart" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
-              </div>
-              <div class="space-y-1">
-                <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('favorites.empty') }}</h3>
-                <p class="text-xs text-neutral-400 dark:text-neutral-500 max-w-sm mx-auto leading-relaxed">
-                  {{ t('favorites.empty_hint') }}
-                </p>
-              </div>
-            </div>
-
-            <!-- 收藏列表 -->
-            <div v-else class="space-y-2.5">
-              <div
-                v-for="item in filteredFavorites"
-                :key="item.id"
-                @click="handleNavigateFavorite(item)"
-                class="group flex items-center justify-between gap-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 shadow-xs transition hover:border-neutral-300 dark:hover:border-neutral-600 hover:shadow-sm cursor-pointer"
-              >
-                <div class="flex items-center gap-3 min-w-0 flex-1">
-                  <!-- 缩略图 / 图标 -->
-                  <div class="relative h-14 w-11 shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800">
-                    <PrivacyImage :image="favoriteImage(item)" :type="item.type === 'release' ? 'release' : 'vn'" :alt="item.title" class="h-full w-full" @reveal="revealFavorite(item)" />
-                  </div>
-
-                  <!-- 文本信息 -->
-                  <div class="min-w-0 flex-1 space-y-1" :class="{ 'blur-md select-none': favoriteAction(item) === 'blur_card' && !revealedFavorites.has(item.id) }">
-                    <div class="flex items-center gap-1.5">
-                      <span class="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200/80 dark:border-neutral-700/80">
-                        {{ t(`favorites.item_types.${item.type}`) }}
-                      </span>
-                      <span class="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">{{ item.id }}</span>
-                    </div>
-                    <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-100 truncate group-hover:text-primary transition">
-                      {{ item.title }}
-                    </h3>
-                    <p v-if="item.subtitle" class="text-xs text-neutral-400 dark:text-neutral-500 truncate">
-                      {{ item.subtitle }}
-                    </p>
-                  </div>
-                </div>
-
-                <!-- 取消收藏按钮 -->
-                <button
-                  type="button"
-                  @click="handleRemoveFavorite(item.id, $event)"
-                  class="p-2 rounded-lg text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition shrink-0 cursor-pointer"
-                  :title="t('favorites.remove')"
-                >
-                  <Icon icon="lucide:heart" class="h-4 w-4 fill-red-500 text-red-500" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'navigation'">
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
-            <div class="border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
-              <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.sections.navigation.title') }}</h2>
-              <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.sections.navigation.description') }}</p>
-            </div>
-
-            <!-- 跨站搜索打开方式 -->
-            <div class="space-y-2 py-1">
-              <div>
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.cross_search_browser') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.cross_search_browser_desc') }}</p>
-              </div>
-              <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
-                <button
-                  v-for="opt in linkBrowserOptions"
-                  :key="'cross-' + opt.value"
-                  type="button"
-                  @click="crossSearchBrowserMode = opt.value"
-                  class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
-                  :class="crossSearchBrowserMode === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
-                >
-                  <Icon :icon="opt.icon" class="h-4 w-4" />
-                  <span>{{ t(opt.label) }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- 版本外链打开方式 -->
-            <div class="space-y-2 py-1 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div>
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.release_link_browser') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.release_link_browser_desc') }}</p>
-              </div>
-              <div class="flex rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-0.5 gap-0.5">
-                <button
-                  v-for="opt in linkBrowserOptions"
-                  :key="'rel-' + opt.value"
-                  type="button"
-                  @click="releaseLinkBrowserMode = opt.value"
-                  class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
-                  :class="releaseLinkBrowserMode === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
-                >
-                  <Icon :icon="opt.icon" class="h-4 w-4" />
-                  <span>{{ t(opt.label) }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- 自选浏览器：从已安装应用里挑一个，固定用它打开外链 -->
-            <div class="space-y-2 py-1 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div>
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.browser_custom') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">
-                  {{ customBrowserPkg ? t('settings.browser_desc_custom') : t('settings.browser_pick_desc') }}
-                </p>
-              </div>
-              <button
-                type="button"
-                @click="openBrowserPicker"
-                class="flex w-full items-center justify-between gap-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3 py-2 text-left transition hover:bg-neutral-100 dark:hover:bg-neutral-700/60 cursor-pointer"
-              >
-                <span class="flex min-w-0 items-center gap-2">
-                  <Icon icon="lucide:globe" class="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
-                  <span class="truncate text-xs font-medium text-neutral-800 dark:text-neutral-200">{{ currentBrowserLabel }}</span>
-                </span>
-                <Icon icon="lucide:chevron-right" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
-              </button>
-            </div>
-
-            <!-- TouchGal 单独开关：打开后固定用内置浏览器打开，方便页面加载好再甩给外部浏览器 -->
-            <div class="flex items-start justify-between gap-3 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="min-w-0 flex-1">
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.touchgal_inapp') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.touchgal_inapp_desc') }}</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                :aria-checked="touchGalInApp"
-                @click="touchGalInApp = !touchGalInApp"
-                class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="touchGalInApp ? 'bg-sky-500' : 'bg-neutral-300 dark:bg-neutral-600'"
-              >
-                <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200"
-                  :class="touchGalInApp ? 'translate-x-[20px]' : 'translate-x-0'"
-                />
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'storage'">
-          <button @click="router.push('/backup')" class="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm font-semibold dark:border-neutral-700">
-            <Icon icon="lucide:database" class="size-5 text-teal-500" />
-            {{ locale === 'zh' ? '数据备份与恢复' : locale === 'ja' ? 'バックアップと復元' : 'Backup and restore' }}
-            <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
-          </button>
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
-            <div class="border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
-              <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.storage.title') }}</h2>
-              <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.storage.description') }}</p>
-            </div>
-
-            <StorageOverview />
-
-            <!-- 游玩时长缓存：列表卡片上显示的「自己的游玩时长」 -->
-            <div class="pt-4 border-t border-neutral-100 dark:border-neutral-700/50 space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.storage.refresh_playtime') }}</h3>
-                  <p class="text-[10px] text-neutral-400 dark:text-neutral-500 leading-relaxed mt-0.5">{{ t('settings.storage.refresh_playtime_desc') }}</p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                @click="handleRefreshPlaytime"
-                :disabled="isRefreshingPlaytime"
-                class="w-full flex items-center justify-center gap-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 py-2.5 px-4 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150 disabled:opacity-50"
-              >
-                <Icon
-                  :icon="isRefreshingPlaytime ? 'lucide:loader' : 'lucide:download-cloud'"
-                  class="h-4 w-4"
-                  :class="{ 'animate-spin': isRefreshingPlaytime }"
-                />
-                <span>{{ isRefreshingPlaytime ? t('settings.storage.refreshing_playtime') : t('settings.storage.refresh_playtime') }}</span>
-              </button>
-            </div>
-
-          </div>
-        </template>
-
-        <template v-else-if="activeSection === 'about'">
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-3">
-            <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.about.title') }}</h2>
-            <div class="space-y-2 text-xs text-neutral-600 dark:text-neutral-400">
-              <div class="flex justify-between">
-                <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.version') }}</span>
-                <div class="flex items-center gap-1.5">
-                  <span class="font-medium text-neutral-800 dark:text-neutral-200">{{ APP_VERSION }}</span>
-                  <span
-                    v-if="updateState === 'available'"
-                    class="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0"
-                  />
-                </div>
-              </div>
-
-              <button
-                @click="checkForUpdate"
-                :disabled="updateState === 'checking'"
-                class="flex items-center justify-between w-full py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150 disabled:opacity-50"
-              >
-                <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.check_update') }}</span>
-                <div class="flex items-center gap-1.5">
-                  <template v-if="updateState === 'idle'">
-                    <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                  </template>
-                  <template v-else-if="updateState === 'checking'">
-                    <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 animate-spin" />
-                    <span class="text-neutral-400 dark:text-neutral-500">{{ t('settings.about.checking') }}</span>
-                  </template>
-                  <template v-else-if="updateState === 'available'">
-                    <span class="text-[10px] font-medium text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 px-1.5 py-0.5 rounded-full border border-green-100 dark:border-green-800/30">
-                      {{ latestVersion }}
-                    </span>
-                    <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-                  </template>
-                  <template v-else-if="updateState === 'up-to-date'">
-                    <Icon icon="lucide:check" class="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-                    <span class="text-green-600 dark:text-green-400">{{ t('settings.about.up_to_date') }}</span>
-                  </template>
-                  <template v-else-if="updateState === 'error'">
-                    <Icon icon="lucide:info" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                    <span class="text-neutral-400 dark:text-neutral-500">{{ t('settings.about.check_failed') }}</span>
-                  </template>
-                </div>
-              </button>
-
-              <a
-                v-if="updateState === 'available'"
-                :href="latestReleaseUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-native
-                class="flex items-center justify-between py-2 px-3 -mx-3 rounded-lg border border-green-100 dark:border-green-800/30 bg-green-50/50 dark:bg-green-900/10 transition hover:bg-green-50 dark:hover:bg-green-900/20 active:bg-green-100 dark:active:bg-green-900/30"
-              >
-                <span class="text-green-700 dark:text-green-300 font-medium">{{ t('settings.about.download_update') }}</span>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[10px] text-green-600 dark:text-green-400">{{ latestReleaseDate }}</span>
-                  <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-green-600 dark:text-green-400 shrink-0" />
-                </div>
-              </a>
-
-              <div class="flex justify-between">
-                <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.developer') }}</span>
-                <span class="font-medium text-neutral-800 dark:text-neutral-200">Heki喵 (Cyancat000)</span>
-              </div>
-              <div class="flex justify-between gap-2">
-                <span class="text-neutral-500 dark:text-neutral-400 shrink-0">{{ t('settings.about.maintainer') }}</span>
-                <span class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
-                  <span
-                    v-for="m in MAINTAINERS"
-                    :key="m"
-                    class="font-medium text-neutral-800 dark:text-neutral-200"
-                  >{{ m }}</span>
-                </span>
-              </div>
-
-              <!-- 本项目（完善后的分支） -->
-              <a
-                :href="REPO_URL"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="flex items-center justify-between py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-              >
-                <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.github') }}</span>
-                <div class="flex items-center gap-1 min-w-0">
-                  <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate max-w-[180px]">{{ REPO_LABEL }}</span>
-                  <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-                </div>
-              </a>
-
-              <!-- 上游原作者项目 -->
-              <a
-                :href="UPSTREAM_REPO_URL"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="flex items-center justify-between py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-              >
-                <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.upstream') }}</span>
-                <div class="flex items-center gap-1 min-w-0">
-                  <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate max-w-[180px]">{{ UPSTREAM_REPO_LABEL }}</span>
-                  <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-                </div>
-              </a>
-
-              <!-- 第三方脚本致谢 -->
-              <div class="pt-1">
-                <div class="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
-                  <Icon icon="lucide:heart" class="h-3 w-3 text-rose-400" />
-                  {{ t('settings.about.credits') }}
-                </div>
-                <p class="mt-0.5 text-[10px] leading-relaxed text-neutral-400 dark:text-neutral-500">{{ t('settings.about.credits_note') }}</p>
-              </div>
-              <a
-                v-for="credit in THIRD_PARTY_CREDITS"
-                :key="credit.url"
-                :href="credit.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="flex items-start justify-between gap-2 py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-              >
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate">{{ credit.name }}</span>
-                    <span class="text-[9px] px-1 rounded bg-neutral-200/70 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400 shrink-0">{{ credit.version }}</span>
-                  </div>
-                  <p class="text-[10px] text-neutral-400 dark:text-neutral-500 leading-snug">{{ t(credit.desc) }}</p>
-                </div>
-                <Icon icon="lucide:external-link" class="mt-0.5 h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-              </a>
-            </div>
-          </div>
-        </template>
+        <ContentSettings v-else-if="activeSection === 'privacy'"
+          :cardListOptions="cardListOptions" :updatePrivacy="updatePrivacy" :privacyCardList="privacyCardList"
+          :detailOptions="detailOptions" :privacyDetail="privacyDetail" :screenshotOptions="screenshotOptions"
+          :privacyScreenshots="privacyScreenshots" />
+        <FavoriteSettings v-else-if="activeSection === 'favorites'"
+          :favFilterTypes="favFilterTypes" :favList="favList" :handleClearAllFavorites="handleClearAllFavorites"
+          :filteredFavorites="filteredFavorites" :handleNavigateFavorite="handleNavigateFavorite"
+          :favoriteImage="favoriteImage" :revealFavorite="revealFavorite" :favoriteAction="favoriteAction"
+          :revealedFavorites="revealedFavorites" :handleRemoveFavorite="handleRemoveFavorite"
+          v-model:favActiveType="favActiveType" />
+        <LinkSettings v-else-if="activeSection === 'navigation'"
+          :linkBrowserOptions="linkBrowserOptions" :customBrowserPkg="customBrowserPkg"
+          :openBrowserPicker="openBrowserPicker" :currentBrowserLabel="currentBrowserLabel"
+          v-model:crossSearchBrowserMode="crossSearchBrowserMode"
+          v-model:releaseLinkBrowserMode="releaseLinkBrowserMode" v-model:touchGalInApp="touchGalInApp" />
+        <StorageSettings v-else-if="activeSection === 'storage'"
+          :locale="locale" :handleRefreshPlaytime="handleRefreshPlaytime"
+          :isRefreshingPlaytime="isRefreshingPlaytime" />
+        <AboutSettings v-else-if="activeSection === 'about'"
+          :APP_VERSION="APP_VERSION" :updateState="updateState" :checkForUpdate="checkForUpdate"
+          :latestVersion="latestVersion" :latestReleaseUrl="latestReleaseUrl" :latestReleaseDate="latestReleaseDate"
+          :MAINTAINERS="MAINTAINERS" :REPO_URL="REPO_URL" :REPO_LABEL="REPO_LABEL"
+          :UPSTREAM_REPO_URL="UPSTREAM_REPO_URL" :UPSTREAM_REPO_LABEL="UPSTREAM_REPO_LABEL"
+          :THIRD_PARTY_CREDITS="THIRD_PARTY_CREDITS" />
       </div>
     </ion-content>
 

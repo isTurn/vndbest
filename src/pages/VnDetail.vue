@@ -1,4 +1,19 @@
 <script setup>
+import SiteSearch from '@/components/detail/SiteSearch.vue'
+import RelatedNovels from '@/components/detail/RelatedNovels.vue'
+import NovelDescription from '@/components/detail/NovelDescription.vue'
+import NovelBasics from '@/components/detail/NovelBasics.vue'
+import ImageViewer from '@/components/detail/ImageViewer.vue'
+import EditionGroups from '@/components/detail/EditionGroups.vue'
+import CollectionStatus from '@/components/detail/CollectionStatus.vue'
+const TagTab = defineAsyncComponent(() => import('@/components/detail/TagTab.vue'))
+const SimilarTab = defineAsyncComponent(() => import('@/components/detail/SimilarTab.vue'))
+const ScreenshotTab = defineAsyncComponent(() => import('@/components/detail/ScreenshotTab.vue'))
+const QuoteTab = defineAsyncComponent(() => import('@/components/detail/QuoteTab.vue'))
+const PeopleTab = defineAsyncComponent(() => import('@/components/detail/PeopleTab.vue'))
+const GalleryTab = defineAsyncComponent(() => import('@/components/detail/GalleryTab.vue'))
+const CollectionForm = defineAsyncComponent(() => import('@/components/detail/CollectionForm.vue'))
+const CharacterTab = defineAsyncComponent(() => import('@/components/detail/CharacterTab.vue'))
 import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests } from '@/utils/detailRequests'
@@ -10,27 +25,27 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
-import ReleaseCompare from '@/components/ReleaseCompare.vue'
-import SeriesGraph from '@/components/SeriesGraph.vue'
 import OfflineButton from '@/components/OfflineButton.vue'
 import FollowButton from '@/components/FollowButton.vue'
 import PlayLog from '@/components/PlayLog.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useVnReleases, chineseLanguages as ZH_LANGS } from '@/composables/useVnReleases'
 import { useDetailText } from '@/i18n/vnDetailExtras'
-import VnList from '@/components/VnList.vue'
-import LanguageFlag from '@/components/LanguageFlag.vue'
-import LengthVoteModal from '@/components/LengthVoteModal.vue'
+import { defineAsyncComponent } from 'vue'
+import NovelActions from '@/components/NovelActions.vue'
+import ReleaseSummary from '@/components/ReleaseSummary.vue'
+const VoteChart = defineAsyncComponent(() => import('@/components/VoteChart.vue'))
+const LengthVoteModal = defineAsyncComponent(() => import('@/components/LengthVoteModal.vue'))
 import ActionSheet from '@/components/ActionSheet.vue'
 import { getLengthVote, formatPlayTime } from '@/utils/lengthVote'
 import { fetchVnStats, getCachedVnStats } from '@/utils/vnStats'
-import AgeRating from '@/components/AgeRating.vue'
 import { usePrivacy, privacySettings } from '@/composables/usePrivacy'
 import { useTranslation } from '@/composables/useTranslation'
 import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import LinkedWorks from '@/components/LinkedWorks.vue'
 import { readTitleLanguagePriority } from '@/utils/persistedSettings'
+import { customize } from '@/utils/sites'
 import { buildCrossSearchLinks, buildCrossSearchTitles, pickDefaultTitle, openCrossSearchSite } from '@/utils/crossSearch'
 import { openExternalUrl, getReleaseLinkBrowserMode, getCrossSearchBrowserMode } from '@/utils/linkOpener'
 import { useClipboard } from '@/composables/useClipboard'
@@ -102,7 +117,7 @@ function handleToggleVnFavorite() {
       rating: vn.value.rating,
       released: vn.value.released,
       vn: {
-        id: vn.value.id, titles: vn.value.titles, image: vn.value.image, released: vn.value.released,
+        id: vn.value.id, titles: vn.value.titles, aliases: vn.value.aliases, image: vn.value.image, released: vn.value.released,
         languages: vn.value.languages, length_minutes: vn.value.length_minutes,
         olang: vn.value.olang, rating: vn.value.rating, votecount: vn.value.votecount,
         title: vn.value.title, alttitle: vn.value.alttitle
@@ -1147,14 +1162,26 @@ const handleKeyDown = (e) => {
 let touchStartX = 0
 let touchStartY = 0
 let isScrolling = false
+const zoom = ref(1)
+let pinchDistance = 0, initialZoom = 1
+function distance(touches) {
+  return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+}
+watch([lightboxImageIndex, showImageLightbox], () => { zoom.value = 1 })
 
 const handleTouchStart = (e) => {
+  pinchDistance = e.touches.length === 2 ? distance(e.touches) : 0
+  initialZoom = zoom.value
   touchStartX = e.touches[0].clientX
   touchStartY = e.touches[0].clientY
   isScrolling = false
 }
 
 const handleTouchMove = (e) => {
+  if (pinchDistance && e.touches.length === 2) {
+    zoom.value = Math.max(1, Math.min(4, initialZoom * distance(e.touches) / pinchDistance))
+    return e.preventDefault()
+  }
   const deltaX = Math.abs(e.touches[0].clientX - touchStartX)
   const deltaY = Math.abs(e.touches[0].clientY - touchStartY)
   if (deltaX > deltaY) {
@@ -1165,6 +1192,8 @@ const handleTouchMove = (e) => {
 }
 
 const handleTouchEnd = (e) => {
+  if (pinchDistance || zoom.value > 1) return
+  if (!isScrolling && e.changedTouches[0].clientY - touchStartY > 100) return closeLightbox()
   if (!isScrolling) return
   
   const touchEndX = e.changedTouches[0].clientX
@@ -1180,28 +1209,6 @@ const handleTouchEnd = (e) => {
 }
 
 // BBCode 渲染函数
-const parseBBCode = (text) => {
-  if (!text) return ''
-  // 先转义再拼 HTML：VNDB 的描述是用户可编辑内容，不转义直接 v-html 等于 XSS
-  let escaped = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
-
-  // 1. [url=link]text[/url]
-  escaped = escaped.replace(/\[url=(https?:\/\/[^\]]+)\](.*?)\[\/url\]/gi, (match, url, label) => {
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline text-neutral-900 font-semibold hover:text-neutral-600 transition-colors">${label}</a>`
-  })
-
-  // 2. [url]link[/url]
-  escaped = escaped.replace(/\[url\](https?:\/\/[^\[]+)\[\/url\]/gi, (match, url) => {
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline text-neutral-900 font-semibold hover:text-neutral-600 transition-colors">${url}</a>`
-  })
-
-  return escaped
-}
 
 // 格式化时长（对齐 VNDB 官网风格：Medium (11h from 4 votes)）
 const formatLength = (vnData) => {
@@ -1475,8 +1482,13 @@ const loadVnDetail = async (id) => {
       relationsSectionOpen.value = false
       showSeries.value = false
       loadReleases(vn.value.id)
-      loadCharacters(id)
-      loadQuotes(id)
+      const secondary = () => {
+        if (!owns()) return
+        loadCharacters(id)
+        loadQuotes(id)
+      }
+      if (window.requestIdleCallback) window.requestIdleCallback(secondary, { timeout: 600 })
+      else secondary()
       loadCollectionStatus(id)
       loadUserLabels()
     } else {
@@ -1627,70 +1639,6 @@ const statsData = ref(null)
 const statsLoading = ref(false)
 const statsError = ref('')
 const statsLoadedFor = ref('')
-
-const statsMaxCount = computed(() => {
-  const dist = statsData.value?.distribution || []
-  return dist.reduce((m, d) => Math.max(m, Number(d.count) || 0), 0)
-})
-
-const statsTotalVotes = computed(() => {
-  if (statsData.value?.total) return Number(statsData.value.total)
-  return (statsData.value?.distribution || []).reduce((s, d) => s + (Number(d.count) || 0), 0)
-})
-
-const statsMedian = computed(() => {
-  const dist = statsData.value?.distribution || []
-  const total = statsTotalVotes.value
-  if (!total) return null
-  const half = total / 2
-  let acc = 0
-  // distribution 已按 10 → 1 降序，中位数从低分往上数更直观
-  const asc = [...dist].sort((a, b) => a.score - b.score)
-  for (const d of asc) {
-    acc += Number(d.count) || 0
-    if (acc >= half) return d.score
-  }
-  return null
-})
-
-// 评分分布柱状图的逐档配色：1~4 分保持低饱和中性灰（低分不该抢眼），
-// 5~10 分统一走蓝绿色系，色相沿青→蓝绿→翠绿缓慢推进，相邻两档只差一小步，
-// 分数越高颜色略深，整排看过去是一条连贯的冷色渐变带，不用渐变填充。
-//
-// 这里不用 Tailwind 的 bg-emerald/teal/cyan 调色板，因为它们的亮度阶梯是跳跃的
-// （400→500 常常一下暗 20 多级），高分段 8/9/10 拼在一起过渡会显得生硬。
-// 改用 hsl() 自己算一条等亮度差的色带：色相每档 -6°，饱和度拉满保持纯度，
-// 亮度按「感知亮度 L 每档 -8」反解，实测每档 ΔL 都在 -7.3 ~ -8.6 之间，肉眼均匀。
-// 亮色用 S=95%、暗色用 S=90%（暗底上纯度过高会刺眼），色相两端保持同一条曲线。
-// 注意亮色整体停在 37%~57%：更暗在白底上会闷，高分段反而不好读。
-// 旧实现只有三档（>=8 绿、>=5 蓝、其余灰），5/6/7 与 8/9/10 两两糊成一片。
-const STATS_BAR_CLASS = {
-  10: 'bg-[hsl(160_95%_36.6%)] dark:bg-[hsl(160_90%_43.9%)]',
-  9: 'bg-[hsl(166_95%_38.4%)] dark:bg-[hsl(166_90%_45.6%)]',
-  8: 'bg-[hsl(172_95%_40%)] dark:bg-[hsl(172_90%_47.2%)]',
-  7: 'bg-[hsl(178_95%_41.8%)] dark:bg-[hsl(178_90%_49%)]',
-  6: 'bg-[hsl(184_95%_46.2%)] dark:bg-[hsl(184_90%_59.9%)]',
-  5: 'bg-[hsl(190_95%_56.7%)] dark:bg-[hsl(190_90%_71.9%)]'
-}
-
-const statsBarClass = (score) =>
-  STATS_BAR_CLASS[Number(score)] ||
-  (Number(score) >= 4 ? 'bg-neutral-400 dark:bg-neutral-500' : 'bg-neutral-300 dark:bg-neutral-600')
-
-const statsRows = computed(() =>
-  (statsData.value?.distribution || []).map((d) => {
-    const count = Number(d.count) || 0
-    const max = statsMaxCount.value || 1
-    const total = statsTotalVotes.value || 1
-    return {
-      score: d.score,
-      count,
-      percent: ((count / total) * 100).toFixed(1),
-      width: Math.max(2, Math.round((count / max) * 100)),
-      barClass: statsBarClass(d.score)
-    }
-  })
-)
 
 const translateStatsError = (code) => {
   const map = {
@@ -1864,11 +1812,11 @@ const crossSearchZhTitle = computed(() => {
 })
 
 const crossSearchGroups = computed(() =>
-  buildCrossSearchLinks(crossSearchKeyword.value, {
+  customize(buildCrossSearchLinks(crossSearchKeyword.value, {
     zhTitle: crossSearchZhTitle.value,
     // 只在「没手动挑标题」时让中文站优先用中文标题，与用户脚本一致
     preferZh: crossSearchMode.value === 'title' && !crossSearchPickedTitle.value
-  })
+  }), crossSearchKeyword.value)
 )
 
 // 面板里最多再列 8 个候选标题（与脚本一致）
@@ -1943,7 +1891,7 @@ const openReleaseExtLink = (link) => {
 }
 
 // 跨站搜索内联在顶部信息卡里，默认折叠成一行按钮，点击展开
-const showCrossSearch = ref(false)
+const showCrossSearch = ref(route.query?.cross === '1')
 
 // 当前已加载的 VN ID，用于避免从子页面返回时重复加载
 const currentLoadedId = ref(null)
@@ -2014,7 +1962,7 @@ onUnmounted(stopAccountScope)
     </template>
   </AppHeader>
   <ion-content ref="ionContentRef">
-  <div class="page-container space-y-4">
+  <div class="page-container detail-container space-y-4">
 
     <!-- 骨架屏 -->
     <div v-if="loading" class="animate-pulse space-y-4">
@@ -2039,7 +1987,8 @@ onUnmounted(stopAccountScope)
     </div>
 
     <!-- 详情内容 (Notion Style Layout) -->
-    <div v-else class="space-y-5">
+    <div v-else class="detail-columns">
+      <section class="min-w-0 space-y-5">
       <!-- 1. 封面图与基本信息 (固定在选项卡上方) -->
       <!-- 不再套一层带边框/底色的卡片：上半区内容直接铺在页面上，避免多出一圈框 -->
       <div class="flex flex-col items-center sm:flex-row sm:items-start gap-4">
@@ -2066,291 +2015,22 @@ onUnmounted(stopAccountScope)
 
           <!-- 跨站搜索（显眼入口：内联在信息卡里，点击展开全部站点） -->
           <LinkedWorks v-if="vn?.id" :vn-id="vn.id" />
-          <div v-if="crossSearchGroups.length">
-            <button
-              type="button"
-              @click="showCrossSearch = !showCrossSearch"
-              class="flex w-full items-center gap-2 px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800 text-left hover:bg-neutral-100 dark:hover:bg-neutral-700 active:scale-[0.99] transition"
-            >
-              <Icon icon="lucide:compass" class="h-4 w-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
-              <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200">{{ t('vn.links.cross_search') }}</span>
-              <span class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate flex-1 min-w-0">{{ crossSearchKeyword }}</span>
-              <Icon :icon="showCrossSearch ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-            </button>
-            <div v-if="showCrossSearch" class="mt-2 space-y-2">
-              <!-- 搜索方式：游戏名 / v{id} -->
-              <div class="flex items-center gap-1.5 min-w-0">
-                <button
-                  type="button"
-                  @click="setCrossSearchMode('title')"
-                  class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors"
-                  :class="crossSearchMode === 'title'
-                    ? 'bg-indigo-500 border-indigo-500 text-white'
-                    : 'border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400'"
-                >{{ t('vn.links.cross_mode_title') }}</button>
-                <button
-                  type="button"
-                  @click="setCrossSearchMode('vn')"
-                  class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors"
-                  :class="crossSearchMode === 'vn'
-                    ? 'bg-indigo-500 border-indigo-500 text-white'
-                    : 'border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400'"
-                >{{ vn.id }}</button>
-                <span class="text-[10px] text-neutral-400 dark:text-neutral-500 ml-1 truncate min-w-0 flex-1">{{ crossSearchKeyword }}</span>
-              </div>
-
-              <div v-for="group in crossSearchGroups" :key="'inline-' + group.key">
-                <div class="text-[10px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500 mb-1.5">{{ t(group.labelKey) }}</div>
-                <div class="flex flex-wrap gap-1.5">
-                  <a
-                    v-for="site in group.sites"
-                    :key="'inline-' + group.key + '-' + site.name"
-                    :href="site.url"
-                    data-cross-search
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    @click="handleCrossSearchClick($event, site)"
-                    class="inline-flex items-center px-3 py-1.5 rounded-full text-xs border border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 transition-colors"
-                  >
-                    {{ site.name }}
-                  </a>
-                </div>
-              </div>
-
-              <!-- 换个标题搜 -->
-              <div v-if="crossSearchChips.length > 1" class="pt-1 border-t border-neutral-100 dark:border-neutral-700/60">
-                <div class="text-[10px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500 mb-1.5">{{ t('vn.links.cross_other_titles') }}</div>
-                <div class="flex flex-wrap gap-1">
-                  <button
-                    v-for="chip in crossSearchChips"
-                    :key="'chip-' + chip.text"
-                    type="button"
-                    :title="chip.text"
-                    @click="pickCrossSearchTitle(chip.text)"
-                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border transition-colors max-w-full"
-                    :class="crossSearchMode === 'title' && crossSearchKeyword === chip.text
-                      ? 'bg-indigo-50 dark:bg-indigo-500/20 border-indigo-300 dark:border-indigo-500/50 text-indigo-700 dark:text-indigo-300'
-                      : 'border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'"
-                  >
-                    <span class="rounded bg-black/5 dark:bg-white/10 px-1 py-0.5 text-[9px] uppercase opacity-70 shrink-0">{{ chip.lang }}</span>
-                    <span class="truncate min-w-0">{{ chip.text }}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <SiteSearch
+            :crossSearchKeyword="crossSearchKeyword" :setCrossSearchMode="setCrossSearchMode"
+            :crossSearchMode="crossSearchMode" :vn="vn" :crossSearchGroups="crossSearchGroups"
+            :handleCrossSearchClick="handleCrossSearchClick" :crossSearchChips="crossSearchChips"
+            :pickCrossSearchTitle="pickCrossSearchTitle" v-model:showCrossSearch="showCrossSearch" />
 
           <div class="grid grid-cols-[80px_1fr] items-start gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.id') }}</span>
-            <span class="font-mono text-neutral-800 dark:text-neutral-200">{{ vn.id }}</span>
-
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.developer') }}</span>
-            <span class="truncate flex flex-wrap gap-1">
-              <template v-if="vn.developers?.length">
-                <span
-                  v-for="(d, i) in vn.developers"
-                  :key="d.id || i"
-                  @click="d.id && router.push(`/producer/${d.id}`)"
-                  class="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-700/70 text-neutral-700 dark:text-neutral-300 font-medium cursor-pointer hover:bg-neutral-200 dark:hover:bg-neutral-600 active:bg-neutral-300 active:scale-95 transition-all"
-                >
-                  {{ d.name }}
-                  <Icon icon="lucide:external-link" class="h-3 w-3 text-neutral-400 dark:text-neutral-500 shrink-0" />
-                </span>
-              </template>
-              <span v-else class="text-neutral-800 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-            </span>
-
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.released') }}</span>
-            <span class="text-neutral-800 dark:text-neutral-200">{{ vn.released || t('metadata.gender.unknown') }}</span>
-
-            <span class="text-neutral-400 dark:text-neutral-500 pt-0.5">{{ t('vn.olang') }}</span>
-            <div>
-              <span
-                v-if="vn.olang"
-                class="inline-flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-700/70 text-neutral-700 dark:text-neutral-300 font-medium"
-                :title="t(`metadata.lang.${vn.olang}`, vn.olang)"
-              >
-                <LanguageFlag :lang="vn.olang" class="h-3.5 w-3.5" />
-                <span class="truncate">{{ t(`metadata.lang.${vn.olang}`, vn.olang) }}</span>
-              </span>
-              <span v-else class="text-neutral-800 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-            </div>
-
-            <span class="text-neutral-400 dark:text-neutral-500 pt-0.5">{{ t('vn.languages') }}</span>
-            <div class="flex flex-wrap gap-1">
-              <span v-for="lang in (vn.languages || [])" :key="lang"
-                class="inline-flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-700/70 text-neutral-700 dark:text-neutral-300 font-medium"
-                :title="t(`metadata.lang.${lang}`, lang)">
-                <LanguageFlag :lang="lang" class="h-3.5 w-3.5" />
-                <span>{{ t(`metadata.lang.${lang}`, lang) }}</span>
-              </span>
-              <span v-if="!vn.languages?.length" class="text-neutral-800 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-            </div>
-
-            <span class="text-neutral-400 dark:text-neutral-500 pt-0.5">{{ t('vn.platforms') }}</span>
-            <div class="flex flex-wrap gap-1">
-              <span v-for="p in (vn.platforms || [])" :key="p"
-                class="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-neutral-100 dark:bg-neutral-700/70 text-neutral-700 dark:text-neutral-300 font-medium">
-                <Icon :icon="getPlatformIcon(p)" class="h-3.5 w-3.5 shrink-0" />
-                {{ t(`metadata.platform.${p}`, p) }}
-              </span>
-              <span v-if="!vn.platforms?.length" class="text-neutral-800 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-            </div>
-
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.length') }}</span>
-            <button
-              type="button"
-              @click="openLengthVote"
-              class="inline-flex w-fit flex-col items-start gap-0.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-left text-neutral-800 dark:text-neutral-200 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-              :title="t('vn.length_vote_hint')"
-            >
-              <span class="inline-flex items-center gap-1">
-                <span>{{ lengthDisplay }}</span>
-                <span
-                  v-if="localLengthVote?.minutes"
-                  class="inline-flex items-center gap-0.5 rounded-full bg-neutral-100 dark:bg-neutral-700/70 px-1.5 py-0.5 -my-0.5 text-[9px] font-medium text-neutral-500 dark:text-neutral-300"
-                  :class="localLengthVote.syncedAt ? 'text-emerald-600 dark:text-emerald-400' : ''"
-                >{{ localLengthVote.syncedAt ? t('vn.length_vote.synced_badge') : t('vn.length_vote.local_badge') }}</span>
-                <Icon icon="lucide:pencil-line" class="h-3 w-3 shrink-0 text-neutral-400 dark:text-neutral-500" />
-              </span>
-              <!-- 自己填过时长后，社区平均与投票人数仍然保留显示 -->
-              <span
-                v-if="localLengthVote?.minutes && hasCommunityLength"
-                class="text-[10px] font-normal leading-tight text-neutral-400 dark:text-neutral-500"
-              >
-                {{ t('vn.length_vote.community_avg') }} · {{ communityLengthText }}
-              </span>
-            </button>
-
-            <template v-if="vn.rating">
-              <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.rating') }}</span>
-              <span class="text-neutral-800 dark:text-neutral-200 font-semibold flex items-center gap-1">
-                <Icon icon="lucide:star" class="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />
-                {{ vn.rating }} ({{ t('vn.votes', { count: vn.votecount }) }})
-              </span>
-            </template>
-
-            <!-- 收藏状态 -->
-            <template v-if="isLoggedIn">
-              <!-- 骨架屏：加载中 -->
-              <template v-if="collectionLoading">
-                <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
-                <div class="flex items-center gap-2">
-                  <div class="h-5 w-20 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-                  <div class="h-4 w-14 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-                  <div class="ml-auto h-5 w-14 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-                </div>
-
-                <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.notes') }}</span>
-                <div class="h-10 w-full rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-
-                <div class="col-span-2 flex items-center gap-4">
-                  <div class="h-4 w-28 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-                  <div class="h-4 w-28 rounded bg-neutral-100 dark:bg-neutral-700 animate-pulse"></div>
-                </div>
-              </template>
-
-              <!-- 已加载 -->
-              <template v-else>
-                <!-- 收藏状态 + 我的评分 + 编辑按钮：同一行 -->
-                <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
-                <div class="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    @click="showStatusActionSheet = true"
-                    :disabled="statusLoading"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-neutral-800 dark:text-neutral-200 hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer max-w-[180px]"
-                  >
-                    <Icon
-                      :icon="currentSelectedLabels.length === 0 ? 'lucide:bookmark-plus' : (currentStatusLabel?.icon || 'lucide:tag')"
-                      class="h-3.5 w-3.5 shrink-0"
-                      :class="currentSelectedLabels.length === 0 ? 'text-neutral-400 dark:text-neutral-500' : (currentStatusLabel?.color || 'text-amber-500 dark:text-amber-400')"
-                    />
-                    <span class="truncate">{{ currentStatusLabel?.name || t('vn.status.none') }}</span>
-                    <Icon icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500 shrink-0 ml-0.5" />
-                  </button>
-                  <Icon
-                    v-if="statusLoading"
-                    icon="lucide:loader-2"
-                    class="h-4 w-4 animate-spin text-neutral-400 dark:text-neutral-500 flex-shrink-0"
-                  />
-
-                  <!-- 我的评分：未收藏时先提示加入收藏，避免点了没反应 -->
-                  <button
-                    v-if="collectionEntry"
-                    type="button"
-                    @click="openEditModal"
-                    class="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                    :title="t('vn.status.vote_hint')"
-                  >
-                    <Icon
-                      icon="lucide:star"
-                      class="h-3.5 w-3.5 shrink-0"
-                      :class="formattedVote != null ? 'text-amber-500 fill-amber-500' : 'text-neutral-300 dark:text-neutral-600'"
-                    />
-                    <span class="text-neutral-800 dark:text-neutral-200 whitespace-nowrap" :class="{ 'text-neutral-400 dark:text-neutral-500': !formattedVote }">
-                      {{ formattedVote != null ? `${formattedVote.toFixed(1)}` : t('vn.status.add_vote') }}
-                    </span>
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    @click="showStatusActionSheet = true"
-                    class="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-0.5 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                  >
-                    <Icon icon="lucide:star" class="h-3.5 w-3.5 shrink-0 text-neutral-300 dark:text-neutral-600" />
-                    <span class="text-neutral-400 dark:text-neutral-500 whitespace-nowrap">{{ t('vn.status.vote_need_collect') }}</span>
-                  </button>
-
-                  <!-- 编辑按钮：该行最右 -->
-                  <button
-                    @click="openEditModal"
-                    class="ml-auto inline-flex items-center gap-1 shrink-0 text-xs text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition cursor-pointer"
-                  >
-                    <Icon icon="lucide:pencil" class="h-3.5 w-3.5" />
-                    {{ t('vn.status.edit') }}
-                  </button>
-                </div>
-
-                <!-- 笔记 -->
-                <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.notes') }}</span>
-                <template v-if="collectionEntry?.notes">
-                  <div
-                    class="rounded-md border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 pl-3 pr-2 py-2 mt-0.5"
-                  >
-                    <p
-                      class="text-xs text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-words leading-relaxed"
-                      :class="[notesExpanded ? '' : 'line-clamp-5']"
-                    >{{ collectionEntry.notes }}</p>
-                    <button
-                      v-if="collectionEntry.notes.length > 100"
-                      @click="notesExpanded = !notesExpanded"
-                      class="mt-1 flex items-center gap-1 text-[10px] text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 transition cursor-pointer"
-                    >
-                      <Icon :icon="notesExpanded ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3 w-3" />
-                      {{ notesExpanded ? t('vn.notes_collapse') : t('vn.notes_expand') }}
-                    </button>
-                  </div>
-                </template>
-                <span v-else class="text-neutral-400 dark:text-neutral-500">—</span>
-
-                <!-- 开始日期 + 结束日期：同一行显示 -->
-                <div class="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.started') }}</span>
-                    <span class="text-neutral-800 dark:text-neutral-200" :class="{ 'text-neutral-400 dark:text-neutral-500': !collectionEntry?.started }">
-                      {{ collectionEntry?.started || '—' }}
-                    </span>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.finished_date') }}</span>
-                    <span class="text-neutral-800 dark:text-neutral-200" :class="{ 'text-neutral-400 dark:text-neutral-500': !collectionEntry?.finished }">
-                      {{ collectionEntry?.finished || '—' }}
-                    </span>
-                  </span>
-                </div>
-              </template>
-            </template>
+            <NovelBasics
+            :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
+            :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
+            :communityLengthText="communityLengthText" />
+            <CollectionStatus
+              :isLoggedIn="isLoggedIn" :collectionLoading="collectionLoading" :statusLoading="statusLoading"
+              :currentSelectedLabels="currentSelectedLabels" :currentStatusLabel="currentStatusLabel"
+              :collectionEntry="collectionEntry" :openEditModal="openEditModal" :formattedVote="formattedVote"
+              v-model:showStatusActionSheet="showStatusActionSheet" v-model:notesExpanded="notesExpanded" />
           </div>
         </div>
       </div>
@@ -2361,133 +2041,19 @@ onUnmounted(stopAccountScope)
         <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
       </div>
 
-      <!-- 2. 简介 (固定在选项卡上方) -->
-      <div class="space-y-1.5" v-if="vn.description">
-        <div class="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            class="flex min-w-0 items-center gap-1 rounded-md py-0.5 text-left transition-colors hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
-            :aria-expanded="descriptionSectionOpen"
-            @click="descriptionSectionOpen = !descriptionSectionOpen"
-          >
-            <Icon
-              :icon="descriptionSectionOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'"
-              class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
-            />
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">{{ t('vn.description') }}</h3>
-          </button>
-          <button
-            @click="translateDescription"
-            :disabled="translationLoading"
-            class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 py-1 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
-          >
-            <Icon :icon="translationLoading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': translationLoading }" />
-            {{ translationLoading ? t('vn.translation.loading') : (translatedDescription ? t('vn.translation.retranslate') : t('vn.translation.action')) }}
-          </button>
-        </div>
-
-        <div v-show="descriptionSectionOpen" class="space-y-1.5">
-          <div class="relative">
-            <div
-              class="relative border-l-3 border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800 px-4 py-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 whitespace-pre-wrap bbcode-container selectable-text transition-all duration-300"
-              :class="[isDescriptionExpanded ? 'rounded-lg' : 'max-h-32 overflow-hidden rounded-t-lg rounded-b-none']"
-            >
-              <div v-html="parseBBCode(vn.description)"></div>
-              <!-- 渐变蒙层，移至简介卡片内部以适配圆角裁剪 -->
-              <div
-                v-if="!isDescriptionExpanded"
-                class="absolute bottom-0 left-0 right-0 h-12 bg-gradient-to-t from-neutral-50 dark:from-neutral-800 to-transparent pointer-events-none"
-              ></div>
-            </div>
-            <button
-              @click="isDescriptionExpanded = !isDescriptionExpanded"
-              class="mt-1 text-[10px] font-bold text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 flex items-center gap-0.5 transition-colors cursor-pointer"
-            >
-              <Icon :icon="isDescriptionExpanded ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3 w-3" />
-              {{ isDescriptionExpanded ? t('vn.collapse') : t('vn.expand') }}
-            </button>
-          </div>
-
-          <div v-if="translatedDescription || translationError || translationLoading" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 space-y-2">
-            <div class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-violet-500 dark:text-violet-400">
-              <Icon icon="lucide:languages" class="h-3.5 w-3.5" />
-              <span>{{ t('vn.translation.title') }}</span>
-            </div>
-
-            <div v-if="translationLoading" class="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-              <Icon icon="lucide:loader-circle" class="h-4 w-4 animate-spin" />
-              <span>{{ t('vn.translation.loading') }}</span>
-            </div>
-
-            <div v-else-if="translationError" class="text-xs leading-relaxed text-rose-500 dark:text-rose-400">
-              {{ translationError }}
-            </div>
-
-            <p v-else class="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap selectable-text">
-              {{ translatedDescription }}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. 相关作品 (固定在选项卡上方) -->
-      <div class="space-y-1.5" v-if="vn.relations && vn.relations.length > 0">
-        <div class="flex items-center justify-between">
-          <button
-            type="button"
-            class="flex min-w-0 items-center gap-1 rounded-md py-0.5 text-left transition-colors hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
-            :aria-expanded="relationsSectionOpen"
-            @click="relationsSectionOpen = !relationsSectionOpen"
-          >
-            <Icon
-              :icon="relationsSectionOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'"
-              class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
-            />
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">{{ t('vn.relations') }}</h3>
-            <span
-              v-if="filteredRelations.length"
-              class="ml-0.5 shrink-0 rounded-full bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400"
-            >{{ filteredRelations.length }}</span>
-          </button>
-          <button type="button" class="mx-2 rounded-md border border-neutral-200 dark:border-neutral-700 px-2 py-1.5 text-xs" :aria-pressed="showSeries && relationsSectionOpen" @click="showSeries = !showSeries || !relationsSectionOpen; relationsSectionOpen = true">
-            {{ detailText(showSeries && relationsSectionOpen ? 'list' : 'graph') }}
-          </button>
-          <!-- 同人作开关 -->
-          <label v-if="!showSeries || !relationsSectionOpen" class="flex shrink-0 items-center gap-1.5 cursor-pointer select-none">
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.show_doujin', '同人作') }}</span>
-            <button
-              @click="showDoujin = !showDoujin"
-              class="relative inline-flex h-4 w-7 items-center rounded-full transition-colors cursor-pointer"
-              :class="showDoujin ? 'bg-neutral-800 dark:bg-neutral-200' : 'bg-neutral-300 dark:bg-neutral-600'"
-              role="switch"
-              :aria-checked="showDoujin"
-            >
-              <span
-                class="inline-block h-3 w-3 transform rounded-full bg-white transition-all"
-                :class="showDoujin ? 'translate-x-3.5' : 'translate-x-0.5'"
-              />
-            </button>
-          </label>
-        </div>
-        <div v-show="relationsSectionOpen">
-          <SeriesGraph v-if="showSeries" :key="vn.id" :vn="vn" :title-of="getTitle" />
-          <VnList v-else
-            :items="filteredRelations"
-            :show-sort="false"
-            :compact="true"
-            :show-footer-status="false"
-            :max-items="8"
-            :empty-title="t('vn.relations_empty_title', '暂无相关作品')"
-            :empty-desc="t('vn.relations_empty_desc', '该作品没有相关联的其他作品')"
-            default-layout="list"
-            title-mode="ja-romaji"
-            show-status
-            storage-key="vndb_vn_relations_layout_v2"
-          />
-        </div>
-      </div>
-
-      <!-- 4. 跨站搜索已内联到上方信息卡，不再单独占区块 -->
+      <NovelActions :vn="vn" />
+      <ReleaseSummary :vn="vn" :releases="releases" :more="allReleasePages.more" />
+      <NovelDescription
+        :vn="vn" :translateDescription="translateDescription" :translationLoading="translationLoading"
+        :translatedDescription="translatedDescription" :translationError="translationError"
+        v-model:descriptionSectionOpen="descriptionSectionOpen"
+        v-model:isDescriptionExpanded="isDescriptionExpanded" />
+      <RelatedNovels
+        :vn="vn" :filteredRelations="filteredRelations" :detailText="detailText" :getTitle="getTitle"
+        v-model:relationsSectionOpen="relationsSectionOpen" v-model:showSeries="showSeries"
+        v-model:showDoujin="showDoujin" />
+      </section>
+      <section class="min-w-0 space-y-5">
 
       <!-- 选项卡导航 (Notion Tab Style) -->
       <div class="border-b border-neutral-200 dark:border-neutral-700 pt-2">
@@ -2506,6 +2072,7 @@ onUnmounted(stopAccountScope)
             ]"
             :key="tab.id"
             @click="activeTab = tab.id"
+            :aria-pressed="activeTab === tab.id"
             class="whitespace-nowrap pb-2.5 px-0.5 border-b-2 font-medium text-xs transition-colors"
             :class="[ activeTab === tab.id ? 'border-neutral-900 dark:border-neutral-100 text-neutral-900 dark:text-neutral-100 font-semibold' : 'border-transparent text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600' ]"
           >
@@ -2517,715 +2084,48 @@ onUnmounted(stopAccountScope)
       <!-- 选项卡对应的内容区 -->
       <div class="space-y-4 pt-1">
         <!-- 1. 版本发行 Tab -->
-        <div v-if="activeTab === 'releases'" class="space-y-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-            <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-3 py-2"
-              :class="chineseOnly ? 'bg-teal-700 text-white border-teal-700' : 'border-neutral-200 dark:border-neutral-700'">{{ detailText('chinese') }}</button>
-            <span aria-live="polite">{{ detailText('loaded', { count: visibleReleases.length }) }}</span>
-          </div>
-          <ReleaseCompare v-if="visibleReleases.length || compared.length" :selected="compared" @remove="toggleCompare" @clear="compared = []" />
-          <div v-if="releasePage.loading && !visibleReleases.length" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
-          </div>
-          <div v-else-if="!visibleReleases.length" class="text-center text-xs text-neutral-400 dark:text-neutral-500">
-            <span v-if="!releasePage.error">{{ t('vn.releases.empty') }}</span>
-          </div>
-          <div v-else class="space-y-3">
-            <!-- 分组工具行：说明 + 全部展开/收起 -->
-            <div class="flex items-center justify-between px-0.5">
-              <span class="text-[10px] text-neutral-400 dark:text-neutral-500 inline-flex items-center gap-1">
-                <Icon icon="lucide:languages" class="h-3 w-3 shrink-0" />{{ t('vn.releases.group_hint') }}
-              </span>
-              <button
-                type="button"
-                @click="toggleAllReleaseGroups"
-                class="text-[10px] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition cursor-pointer"
-              >{{ allReleaseGroupsExpanded ? t('vn.releases.collapse_all') : t('vn.releases.expand_all') }}</button>
-            </div>
-
-            <!-- 同语言归为一组，可折叠 -->
-            <div
-              v-for="group in releaseGroups"
-              :key="group.lang || '__none'"
-              class="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden"
-            >
-              <button
-                type="button"
-                @click="toggleReleaseGroup(group.lang)"
-                class="w-full flex items-center gap-2 px-3 py-2.5 bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition cursor-pointer"
-              >
-                <Icon
-                  :icon="isReleaseGroupExpanded(group.lang) ? 'lucide:chevron-down' : 'lucide:chevron-right'"
-                  class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
-                />
-                <LanguageFlag v-if="group.lang" :lang="group.lang" class="h-3.5 w-3.5 shrink-0" />
-                <Icon v-else icon="lucide:globe" class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
-                <span class="text-xs font-semibold text-neutral-800 dark:text-neutral-200">{{ group.lang ? t(`metadata.lang.${group.lang}`, group.lang) : t('vn.releases.lang_other') }}</span>
-                <span class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.releases.count', { count: group.items.length }) }}</span>
-              </button>
-
-              <div v-show="isReleaseGroupExpanded(group.lang)" class="space-y-3 p-3 bg-white dark:bg-neutral-900 border-t border-neutral-100 dark:border-neutral-800">
-                <div
-                  v-for="rel in group.items"
-                  :key="rel.id"
-                  @click="router.push(`/release/${rel.id}`)"
-                  class="p-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition space-y-2 cursor-pointer active:scale-[0.98]"
-                >
-              <div class="flex justify-between items-start gap-2">
-                <div class="min-w-0">
-                  <h4 class="font-semibold text-xs text-neutral-800 dark:text-neutral-200 leading-snug">{{ rel.alttitle || rel.title }}</h4>
-                  <p v-if="rel.alttitle && rel.title && rel.alttitle !== rel.title" class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate mt-0.5">{{ rel.title }}</p>
-                </div>
-                <span 
-                  class="text-[9px] px-1.5 py-0.5 rounded flex-shrink-0"
-                  :class="rel.official ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400'"
-                >
-                  {{ rel.official ? t('vn.releases.official') : t('vn.releases.unofficial') }}
-                </span>
-              </div>
-              
-              <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10px] text-neutral-500 dark:text-neutral-400 pt-1 border-t border-neutral-100 dark:border-neutral-800">
-                <div>{{ t('vn.releases.date') }}: <span class="text-neutral-700 dark:text-neutral-300">{{ rel.released || t('metadata.gender.unknown') }}</span></div>
-                <div class="flex flex-wrap items-center gap-1">{{ t('vn.releases.lang') }}:
-                  <template v-if="rel.languages?.length">
-                    <span v-for="l in rel.languages" :key="l.lang" class="inline-flex items-center gap-0.5 text-neutral-700 dark:text-neutral-300">
-                      <LanguageFlag :lang="l.lang" class="h-3 w-3 shrink-0" />{{ t(`metadata.lang.${l.lang}`, l.lang) }}
-                    </span>
-                  </template>
-                  <span v-else class="text-neutral-700 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-                </div>
-                <div class="flex flex-wrap items-center gap-1">{{ t('vn.releases.platform') }}:
-                  <template v-if="rel.platforms?.length">
-                    <span v-for="p in rel.platforms" :key="p" class="inline-flex items-center gap-0.5 text-neutral-700 dark:text-neutral-300">
-                      <Icon :icon="getPlatformIcon(p)" class="h-3 w-3 shrink-0" />{{ t(`metadata.platform.${p}`, p) }}
-                    </span>
-                  </template>
-                  <span v-else class="text-neutral-700 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
-                </div>
-                <div v-if="rel.minage !== null" class="flex items-center gap-1">{{ t('vn.releases.age') }}: <AgeRating :minage="rel.minage" :uncensored="rel.uncensored" class="font-semibold" /></div>
-              </div>
-              
-              <label class="inline-flex items-center gap-1.5 py-1.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer" @click.stop>
-                <input type="checkbox" :checked="comparedIds.has(rel.id)" :disabled="compared.length >= 3 && !comparedIds.has(rel.id)" @change="toggleCompare(rel)" />
-                {{ detailText('compare') }} · {{ rel.id }}
-              </label>
-              <!-- 外部链接（VNDB 提供，走「版本外链」独立设置） -->
-              <div v-if="rel.extlinks?.length" class="flex flex-wrap items-center gap-1.5 pt-1" @click.stop>
-                <span class="text-[11px] text-neutral-500 dark:text-neutral-400 shrink-0">{{ t('release.extlinks') }}</span>
-                <button
-                  v-for="link in rel.extlinks"
-                  :key="link.url"
-                  type="button"
-                  @click.stop="openReleaseExtLink(link)"
-                  class="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 px-2.5 py-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition active:scale-[0.98] cursor-pointer"
-                >
-                  {{ link.label }}
-                  <Icon icon="lucide:external-link" class="h-3 w-3 shrink-0 opacity-60" />
-                </button>
-              </div>
-
-              <div v-if="rel.notes" class="text-[10px] text-neutral-400 dark:text-neutral-500 bg-neutral-50 dark:bg-neutral-800 p-1.5 rounded whitespace-pre-wrap leading-normal" v-html="parseBBCode(rel.notes)"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <EditionGroups v-if="activeTab === 'releases'"
+          :chineseOnly="chineseOnly" :toggleChinese="toggleChinese" :detailText="detailText"
+          :visibleReleases="visibleReleases" :toggleCompare="toggleCompare" :releasePage="releasePage"
+          :toggleAllReleaseGroups="toggleAllReleaseGroups" :allReleaseGroupsExpanded="allReleaseGroupsExpanded"
+          :releaseGroups="releaseGroups" :toggleReleaseGroup="toggleReleaseGroup"
+          :isReleaseGroupExpanded="isReleaseGroupExpanded" :getPlatformIcon="getPlatformIcon"
+          :comparedIds="comparedIds" :openReleaseExtLink="openReleaseExtLink" v-model:compared="compared" />
         <!-- 2. 封面画册 Tab (从各种 Release 汇总正面、背面、数字大图) -->
-        <div v-else-if="activeTab === 'covers'" class="space-y-3">
-          <div v-if="allReleasePages.loading && !releases.length" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
-          </div>
-          <div v-else-if="allCovers.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.covers.empty') }}
-          </div>
-          <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div
-              v-for="(cover, idx) in filteredCovers"
-              :key="idx"
-              @click="openLightbox(idx, filteredCovers)"
-              class="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition cursor-pointer flex flex-col justify-between items-center text-center space-y-2"
-            >
-              <div class="h-40 w-full overflow-hidden rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 flex items-center justify-center relative">
-                <PrivacyImage :image="cover.image" type="release" :src="cover.thumbnail || cover.url" :alt="cover.title || ''" class="h-full w-full" />
-              </div>
-              <div class="w-full text-left">
-                <div class="text-[10px] font-semibold text-neutral-800 dark:text-neutral-200 truncate">{{ cover.title }}</div>
-                <div class="text-[9px] text-neutral-400 dark:text-neutral-500 mt-0.5">{{ cover.desc }}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <GalleryTab v-else-if="activeTab === 'covers'"
+          :allReleasePages="allReleasePages" :releases="releases" :allCovers="allCovers"
+          :filteredCovers="filteredCovers" :openLightbox="openLightbox" />
         <!-- 3. 关联角色 Tab (展示更饱满的角色背景、属性三围，采用 Notion 网格卡片) -->
-        <div v-else-if="activeTab === 'characters'" class="space-y-3">
-          <div v-if="charactersLoading" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
-          </div>
-
-          <!-- 角色特征筛选面板 -->
-          <div v-else-if="characters.length > 0" class="flex flex-col gap-1.5 p-2.5 rounded-lg border border-neutral-200/80 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40">
-            <!-- 剧透等级过滤 -->
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                <Icon icon="lucide:info" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                {{ t('vn.characters.trait_spoiler_filter') }}
-              </span>
-              <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                <button
-                  v-for="level in [
-                    { val: 0, label: t('vn.characters.trait_spoiler_0') },
-                    { val: 1, label: t('vn.characters.trait_spoiler_1') },
-                    { val: 2, label: t('vn.characters.trait_spoiler_2') }
-                  ]"
-                  :key="level.val"
-                  @click="handleSelectTraitSpoiler(level.val)"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ traitSpoilerLevel === level.val ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ level.label }}
-                </button>
-              </div>
-            </div>
-
-            <!-- 性内容过滤 -->
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                <Icon icon="lucide:layers" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                {{ t('vn.characters.trait_sexual_filter') }}
-              </span>
-              <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                <button
-                  @click="showTraitSexual = false"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ !showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ t('vn.characters.trait_sexual_hide') }}
-                </button>
-                <button
-                  @click="showTraitSexual = true"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ t('vn.characters.trait_sexual_show') }}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="!charactersLoading && characters.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.characters.empty') }}
-          </div>
-          <div v-else-if="!charactersLoading && characters.length > 0 && filteredCharacters.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.characters.filtered_empty') }}
-          </div>
-          <div v-else-if="!charactersLoading && filteredCharacters.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div
-              v-for="char in filteredCharacters"
-              :key="char.id"
-              class="p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 flex items-start gap-3 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition"
-            >
-              <!-- 角色立绘头像 - 点击跳转 -->
-              <div
-                @click="router.push(`/character/${char.id}`)"
-                class="w-16 h-20 rounded-lg overflow-hidden flex-shrink-0 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 cursor-pointer hover:opacity-80 transition"
-              >
-                <PrivacyImage :image="char?.image" :alt="char?.name || ''" class="h-full w-full" />
-              </div>
-
-              <!-- 角色档案属性展示 -->
-              <div class="flex-1 min-w-0 space-y-1">
-                <div class="flex justify-between items-start gap-2">
-                  <div
-                    @click="router.push(`/character/${char.id}`)"
-                    class="min-w-0 flex-1 cursor-pointer group"
-                  >
-                    <h4 class="font-bold text-xs text-neutral-900 dark:text-neutral-100 truncate group-hover:text-neutral-600 dark:group-hover:text-neutral-400 transition flex items-center gap-1">
-                      {{ char.original || char.name }}
-                      <Icon icon="lucide:chevron-right" class="h-2.5 w-2.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </h4>
-                    <p v-if="char.original && char.name" class="text-[10px] text-neutral-400 dark:text-neutral-500 font-normal truncate leading-none mt-0.5">{{ char.name }}</p>
-                  </div>
-                  <span
-                    class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0"
-                    :class="[ char.vns?.find(v => v.id === vn?.id || v.id === vn?.id)?.role === 'main' ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800/50' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400' ]"
-                  >
-                    {{ translateCharRole(char.vns?.find(v => v.id === vn?.id || v.id === vn?.id)?.role || 'appears') }}
-                  </span>
-                </div>
-
-                <!-- 各种身体三围与信息 (点击展开/收起) -->
-                <div
-                  @click="toggleCharExpansion(char.id)"
-                  class="cursor-pointer"
-                >
-                  <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-neutral-400 dark:text-neutral-500 font-medium">
-                    <span v-if="char.sex">{{ t('vn.characters.gender') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ translateGender(char.sex) }}</strong></span>
-                    <span v-if="char.age">{{ t('vn.characters.age') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.age }}</strong></span>
-                    <span v-if="char.blood_type">{{ t('vn.characters.blood_type') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold uppercase">{{ char.blood_type }}</strong></span>
-                    <span v-if="char.height">{{ t('vn.characters.height') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.height }}cm</strong></span>
-                    <span v-if="char.weight">{{ t('vn.characters.weight') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.weight }}kg</strong></span>
-                    <span v-if="char.bust || char.waist || char.hips">
-                      {{ t('vn.characters.measurements') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.bust || '?' }}/{{ char.waist || '?' }}/{{ char.hips || '?' }}</strong>
-                      <strong v-if="char.cup" class="text-purple-600 dark:text-purple-400 font-semibold ml-0.5">({{ t('vn.characters.cup', { cup: char.cup }) }})</strong>
-                    </span>
-                    <span v-if="char.birthday">{{ t('vn.characters.birthday') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ t('vn.characters.birthday_val', { month: char.birthday[0], day: char.birthday[1] }) }}</strong></span>
-                  </div>
-
-                  <!-- 角色简述 -->
-                  <div v-if="char.description || (char.traits && char.traits.length > 0)">
-                    <p
-                      v-if="char.description"
-                      class="text-[10px] leading-relaxed text-neutral-500 dark:text-neutral-400 pt-1 border-t border-neutral-100 dark:border-neutral-800 transition-all duration-300 selectable-text"
-                      :class="[expandedCharIds.has(char.id) ? '' : 'line-clamp-2']"
-                      v-html="parseBBCode(char.description)"
-                    ></p>
-                    
-                    <!-- 角色特征标签 (Traits) - 仅在展开时显示 -->
-                    <div
-                      v-if="expandedCharIds.has(char.id) && char.traits && char.traits.length > 0"
-                      class="mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800 space-y-2"
-                    >
-                      <div
-                        v-for="(traits, group) in groupTraits(char.traits)"
-                        :key="group"
-                        class="space-y-1"
-                      >
-                        <h5 class="text-[8px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-tighter">{{ translateTraitGroup(group) }}</h5>
-                        <div class="flex flex-wrap gap-1">
-                          <span
-                            v-for="trait in traits"
-                            :key="trait.name"
-                            class="px-1.5 py-0.5 rounded text-[8px] font-medium transition-colors"
-                             :class="[ trait.spoiler === 2 ? 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-100 dark:border-red-800/50' : trait.spoiler === 1 ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border border-transparent' ]"
-                          >
-                            {{ translateTraitName(trait.name) }}
-                          </span>
-                        </div>
-                      </div>
-
-                      <!-- Voiced by (CV) -->
-                      <div v-if="getCharacterVA(char.id)" class="space-y-1">
-                        <h5 class="text-[8px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-tighter">{{ t('vn.characters.voiced_by') }}</h5>
-                        <div class="text-[10px] text-neutral-700 dark:text-neutral-300 font-medium">
-                          <span
-                            class="cursor-pointer hover:text-neutral-500 dark:hover:text-neutral-400 active:text-neutral-600 dark:active:text-neutral-300 transition-colors"
-                            @click="getCharacterVA(char.id).staff?.id && router.push(`/staff/${getCharacterVA(char.id).staff.id}`)"
-                          >{{ getCharacterVA(char.id).staff?.name }}</span>
-                          <span v-if="getCharacterVA(char.id).staff?.original" class="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal">({{ getCharacterVA(char.id).staff.original }})</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="flex justify-end mt-0.5">
-                      <Icon :icon="expandedCharIds.has(char.id) ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3 w-3 text-neutral-300 dark:text-neutral-600" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <CharacterTab v-else-if="activeTab === 'characters'"
+          :charactersLoading="charactersLoading" :characters="characters"
+          :handleSelectTraitSpoiler="handleSelectTraitSpoiler" :traitSpoilerLevel="traitSpoilerLevel"
+          :filteredCharacters="filteredCharacters" :isFavorite="isFavorite" :vn="vn"
+          :translateCharRole="translateCharRole" :toggleCharExpansion="toggleCharExpansion"
+          :translateGender="translateGender" :expandedCharIds="expandedCharIds" :groupTraits="groupTraits"
+          :translateTraitGroup="translateTraitGroup" :translateTraitName="translateTraitName"
+          :getCharacterVA="getCharacterVA" v-model:showTraitSexual="showTraitSexual" />
         <!-- 4. 演职人员 Tab -->
-        <div v-else-if="activeTab === 'staff'" class="space-y-5">
-          <!-- 声优 (Voice Actors) -->
-          <div class="space-y-2">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400">{{ t('vn.staff.va_title') }}</h3>
-            <div v-if="!vn.va || vn.va.length === 0" class="text-xs text-neutral-400 py-3 text-center">
-              {{ t('vn.staff.va_empty') }}
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div
-                v-for="(actor, idx) in vn.va"
-                :key="idx"
-                class="flex items-center gap-3 p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-              >
-                <!-- 角色头像 - 点击进入角色详情 -->
-                <div
-                  class="h-10 w-10 flex-shrink-0 rounded-full overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 cursor-pointer"
-                  @click="actor.character?.id && router.push(`/character/${actor.character.id}`)"
-                >
-                  <PrivacyImage :image="actor.character?.image" :alt="actor.character?.name || ''" class="h-full w-full" />
-                </div>
-                
-                <div class="min-w-0 flex-1">
-                  <div
-                    class="text-xs font-semibold text-neutral-800 dark:text-neutral-200 truncate cursor-pointer hover:text-neutral-500 dark:hover:text-neutral-400 active:text-neutral-600 dark:active:text-neutral-300 transition-colors"
-                    @click="actor.character?.id && router.push(`/character/${actor.character.id}`)"
-                  >
-                    {{ actor.character?.name }}
-                    <span v-if="actor.character?.original" class="text-[10px] text-neutral-400 dark:text-neutral-500 font-normal">({{ actor.character.original }})</span>
-                  </div>
-                  <div class="text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
-                    CV: <span
-                      class="font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer hover:text-neutral-500 dark:hover:text-neutral-400 active:text-neutral-600 dark:active:text-neutral-300 transition-colors"
-                      @click="actor.staff?.id && router.push(`/staff/${actor.staff.id}`)"
-                    >{{ actor.staff?.name }}</span>
-                    <span v-if="actor.staff?.original" class="text-[9px] text-neutral-400 dark:text-neutral-500"> ({{ actor.staff.original }})</span>
-                  </div>
-                  <div v-if="actor.note" class="text-[9px] text-neutral-400 dark:text-neutral-500 italic truncate mt-0.5">
-                    {{ actor.note }}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 演职人员 (Staff)：放在声优配音卡片下面 -->
-          <div class="space-y-2">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400">{{ t('vn.staff.title') }}</h3>
-            <div v-if="!vn.staff || vn.staff.length === 0" class="text-xs text-neutral-400 py-3 text-center">
-              {{ t('vn.staff.empty') }}
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div
-                v-for="(st, idx) in vn.staff"
-                :key="idx"
-                class="flex justify-between items-center p-2 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700 transition-colors"
-                @click="st.id && router.push(`/staff/${st.id}`)"
-              >
-                <div class="min-w-0">
-                  <div class="text-xs font-medium text-neutral-800 dark:text-neutral-200 truncate">{{ st.original || st.name }}</div>
-                  <div v-if="st.original && st.name" class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate">{{ st.name }}</div>
-                </div>
-                <span class="text-[10px] text-neutral-500 dark:text-neutral-400 bg-neutral-100 dark:bg-neutral-700 px-2 py-0.5 rounded-full flex-shrink-0">
-                  {{ translateStaffRole(st.role) }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <PeopleTab v-else-if="activeTab === 'staff'"
+          :vn="vn" :translateStaffRole="translateStaffRole" />
         <!-- 5. 标签 Tab -->
-        <div v-else-if="activeTab === 'tags'" class="space-y-4">
-          <!-- 标签筛选面板（合并） -->
-          <div class="flex flex-col gap-1.5 p-2.5 rounded-lg border border-neutral-200/80 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40">
-            <!-- 剧透等级过滤 -->
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                <Icon icon="lucide:info" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                {{ t('vn.tags.spoiler_filter') }}
-              </span>
-              <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                <button
-                  v-for="level in [
-                    { val: 0, label: t('vn.tags.spoiler_0') },
-                    { val: 1, label: t('vn.tags.spoiler_1') },
-                    { val: 2, label: t('vn.tags.spoiler_2') }
-                  ]"
-                  :key="level.val"
-                  @click="handleSelectSpoiler(level.val)"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ spoilerLevel === level.val ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ level.label }}
-                </button>
-              </div>
-            </div>
-
-            <!-- 标签分类过滤（多选，三分类与 VNDB 官网一致） -->
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                <Icon icon="lucide:layers" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                {{ t('vn.tags.category_filter') }}
-              </span>
-              <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                <button
-                  v-for="cat in [
-                    { val: 'cont', label: t('vn.tags.category_cont') },
-                    { val: 'ero', label: t('vn.tags.category_ero') },
-                    { val: 'tech', label: t('vn.tags.category_tech') }
-                  ]"
-                  :key="cat.val"
-                  @click="toggleTagCategory(cat.val)"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ activeTagCategories.includes(cat.val) ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ cat.label }}
-                </button>
-              </div>
-            </div>
-
-            <!-- 标签范围过滤（单选） -->
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                <Icon icon="lucide:filter" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                {{ t('vn.tags.search_mode_filter') }}
-              </span>
-              <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                <button
-                  v-for="mode in [
-                    { val: 'summary', label: t('vn.tags.search_mode_summary') },
-                    { val: 'all', label: t('vn.tags.search_mode_all') }
-                  ]"
-                  :key="mode.val"
-                  @click="tagSearchMode = mode.val"
-                  class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                  :class="[ tagSearchMode === mode.val ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                >
-                  {{ mode.label }}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="filteredTags.length === 0" class="text-xs text-neutral-400 dark:text-neutral-500 py-6 text-center">
-            {{ t('vn.tags.empty') }}
-          </div>
-          <div v-else class="flex flex-wrap gap-1.5">
-            <div
-              v-for="tag in filteredTags"
-              :key="tag.id"
-              @click="router.push(`/browse/vn?tag=${tag.id}`)"
-              class="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full text-[13px] border cursor-pointer active:scale-[0.98] transition hover:border-neutral-400 dark:hover:border-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              :class="[ tag.spoiler === 2 ? 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border-red-200 dark:border-red-800/50' : tag.spoiler === 1 ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/50' : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700' ]"
-              :title="t('vn.tag_rating_title', { rating: tag.rating.toFixed(1), spoiler: tag.spoiler })"
-            >
-              <span class="leading-snug">{{ translateTagName(tag.name) }}</span>
-              <span class="shrink-0 rounded-full bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-[10px] font-mono leading-none opacity-70">
-                {{ tag.rating.toFixed(1) }}
-              </span>
-            </div>
-          </div>
-        </div>
-
+        <TagTab v-else-if="activeTab === 'tags'"
+          :handleSelectSpoiler="handleSelectSpoiler" :spoilerLevel="spoilerLevel"
+          :toggleTagCategory="toggleTagCategory" :activeTagCategories="activeTagCategories"
+          :filteredTags="filteredTags" :translateTagName="translateTagName" v-model:tagSearchMode="tagSearchMode" />
         <!-- 6. 截图 Tab -->
-        <div v-else-if="activeTab === 'screenshots'" class="space-y-2">
-          <div v-if="!vn.screenshots || vn.screenshots.length === 0" class="text-xs text-neutral-400 dark:text-neutral-500 py-6 text-center">
-            {{ t('vn.screenshots.empty') }}
-          </div>
-          <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div
-              v-for="(scr, idx) in vn.screenshots"
-              :key="idx"
-              @click="openLightbox(idx, vn.screenshots)"
-              class="group relative block overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 aspect-video shadow-xs transition hover:opacity-90 cursor-pointer"
-            >
-              <PrivacyImage :image="scr" context="screenshot" :alt="vn.title + ' screenshot'" class="h-full w-full" />
-            </div>
-          </div>
-        </div>
-
+        <ScreenshotTab v-else-if="activeTab === 'screenshots'"
+          :vn="vn" :openLightbox="openLightbox" />
         <!-- 7. 精选摘录 Tab (Quotes) -->
-        <div v-else-if="activeTab === 'quotes'" class="space-y-3">
-          <div v-if="quotesLoading" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
-          </div>
-          <div v-else-if="quotes.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.quotes.empty') }}
-          </div>
-          <div v-else class="space-y-3">
-            <div
-                v-for="q in quotes"
-                :key="q.id"
-                class="p-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 relative space-y-2 cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <!-- 引用气泡图标 -->
-                <Icon icon="lucide:quote" class="absolute top-2 right-3 h-8 w-8 text-neutral-200 dark:text-neutral-700 pointer-events-none" />
-                
-                <!-- 摘录内容 -->
-                <p @click="copyQuote(q)" class="text-xs text-neutral-700 dark:text-neutral-300 italic leading-relaxed pr-6 whitespace-pre-wrap selectable-text">
-                  "{{ q.quote }}"
-                </p>
-
-                <div v-if="quoteTranslations[q.id]?.translated || quoteTranslations[q.id]?.error || quoteTranslations[q.id]?.loading" class="rounded-lg border border-violet-200 dark:border-violet-800/50 bg-violet-50/60 dark:bg-violet-900/20 p-3 space-y-2">
-                  <div class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-violet-500 dark:text-violet-400">
-                    <Icon icon="lucide:languages" class="h-3.5 w-3.5" />
-                    <span>{{ t('vn.translation.title') }}</span>
-                  </div>
-                  <div v-if="quoteTranslations[q.id]?.loading" class="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-                    <Icon icon="lucide:loader-circle" class="h-4 w-4 animate-spin" />
-                    <span>{{ t('vn.translation.loading') }}</span>
-                  </div>
-                  <div v-else-if="quoteTranslations[q.id]?.error" class="text-xs leading-relaxed text-rose-500 dark:text-rose-400">
-                    {{ quoteTranslations[q.id].error }}
-                  </div>
-                  <p v-else class="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap selectable-text">
-                    {{ quoteTranslations[q.id].translated }}
-                  </p>
-                </div>
-  
-                <!-- 台词主人名与评分 -->
-                <div class="flex justify-between items-center gap-3 text-[10px] text-neutral-500 dark:text-neutral-400 pt-2 border-t border-neutral-200/60 dark:border-neutral-700/60">
-                  <span v-if="q.character" class="font-semibold text-neutral-800 dark:text-neutral-200">
-                    —— {{ q.character.name }} <span v-if="q.character.original" class="font-normal text-neutral-400 dark:text-neutral-500">({{ q.character.original }})</span>
-                  </span>
-                  <span v-else class="font-semibold text-neutral-400 dark:text-neutral-500">—— {{ t('vn.quotes.narrator') }}</span>
-
-                  <div class="flex items-center gap-3">
-                    <button
-                      @click.stop="translateQuote(q)"
-                      :disabled="quoteTranslations[q.id]?.loading"
-                      :title="quoteTranslations[q.id]?.translated ? t('vn.quotes.retranslate') : t('vn.quotes.translate')"
-                      :aria-label="quoteTranslations[q.id]?.translated ? t('vn.quotes.retranslate') : t('vn.quotes.translate')"
-                      class="inline-flex items-center justify-center rounded-md border border-neutral-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-800 p-1.5 text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
-                    >
-                      <Icon :icon="quoteTranslations[q.id]?.loading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': quoteTranslations[q.id]?.loading }" />
-                    </button>
-                    <span @click="copyQuote(q)" class="flex items-center gap-1.5">
-                      <template v-if="copiedQuoteId === q.id">
-                        <Icon icon="lucide:check" class="h-3 w-3 text-green-500 dark:text-green-400" />
-                        <span class="text-green-600 dark:text-green-400 font-semibold">{{ t('vn.quotes.copied') }}</span>
-                      </template>
-                      <template v-else>
-                        <Icon icon="lucide:copy" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                        <span>{{ t('vn.quotes.score') }}: <strong class="text-neutral-700 dark:text-neutral-300">{{ q.score }}</strong></span>
-                      </template>
-                    </span>
-                  </div>
-                </div>
-              </div>
-          </div>
-        </div>
-
+        <QuoteTab v-else-if="activeTab === 'quotes'"
+          :quotesLoading="quotesLoading" :quotes="quotes" :copyQuote="copyQuote"
+          :quoteTranslations="quoteTranslations" :translateQuote="translateQuote" :copiedQuoteId="copiedQuoteId" />
         <!-- 8. 相似作品 Tab：按共同标签推荐的同类型作品 -->
-        <div v-else-if="activeTab === 'similar'" class="space-y-3">
-          <div v-if="similarLoading" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('common.loading') }}</span>
-          </div>
-
-          <div v-else-if="similarError" class="flex flex-col items-center justify-center gap-2 py-8 text-center">
-            <Icon icon="lucide:alert-triangle" class="h-5 w-5 text-amber-500 dark:text-amber-400" />
-            <p class="text-[11px] text-neutral-500 dark:text-neutral-400">{{ similarError }}</p>
-            <button
-              @click="loadSimilar(true)"
-              class="inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 py-1 text-[10px] font-semibold text-neutral-600 dark:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer"
-            >
-              <Icon icon="lucide:refresh-cw" class="h-3 w-3" />
-              {{ t('common.retry') }}
-            </button>
-          </div>
-
-          <div v-else-if="!similarVns.length" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.similar_empty') }}
-          </div>
-
-          <template v-else>
-            <p class="text-[11px] leading-relaxed text-neutral-400 dark:text-neutral-500">
-              {{ detailText('similar', { count: similarVns.length }) }}
-            </p>
-            <VnList
-              :items="similarVns"
-              :show-sort="false"
-              :compact="true"
-              :max-items="20"
-              default-layout="list"
-              title-mode="ja-romaji"
-              show-status
-              storage-key="vndb_vn_similar_layout"
-            >
-              <template #reason="{ item }">
-                <div class="text-[10px] leading-relaxed text-teal-700 dark:text-teal-300">
-                  <p v-if="item.sharedTags?.length">{{ detailText('tags') }} · {{ item.sharedTags.slice(0, 3).map(tag => translateTagName(tag.name)).join(' / ') }}</p>
-                  <p v-if="item.sharedCreators?.length">{{ detailText('creators') }} · {{ item.sharedCreators.slice(0, 2).map(person => person.name || person.original || person).join(' / ') }}</p>
-                </div>
-              </template>
-            </VnList>
-          </template>
-        </div>
-
+        <SimilarTab v-else-if="activeTab === 'similar'"
+          :similarLoading="similarLoading" :similarError="similarError" :loadSimilar="loadSimilar"
+          :similarVns="similarVns" :detailText="detailText" :translateTagName="translateTagName" />
         <!-- 9. 用户统计 Tab：评分分布柱状图 -->
-        <div v-else-if="activeTab === 'stats'" class="space-y-3">
-          <!-- 加载中 -->
-          <div v-if="statsLoading" class="flex flex-col items-center justify-center py-10 gap-2">
-            <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
-            <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('vn.stats.loading') }}</span>
-          </div>
-
-          <!-- 错误 / 空 -->
-          <div v-else-if="statsError" class="flex flex-col items-center justify-center gap-2 py-8 text-center">
-            <Icon icon="lucide:alert-triangle" class="h-5 w-5 text-amber-500 dark:text-amber-400" />
-            <p class="text-[11px] text-neutral-500 dark:text-neutral-400">{{ statsError }}</p>
-            <button
-              @click="reloadStats"
-              class="inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 py-1 text-[10px] font-semibold text-neutral-600 dark:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer"
-            >
-              <Icon icon="lucide:refresh-cw" class="h-3 w-3" />
-              {{ t('vn.stats.reload') }}
-            </button>
-          </div>
-
-          <div v-else-if="!statsRows.length" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
-            {{ t('vn.stats.empty') }}
-          </div>
-
-          <!-- 柱状图 + 概览 -->
-          <template v-else>
-            <!-- 概览三格 -->
-            <div class="grid grid-cols-3 gap-2">
-              <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 px-2 py-2">
-                <div class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.votes') }}</div>
-                <div class="mt-0.5 text-sm font-bold text-neutral-800 dark:text-neutral-200">{{ statsTotalVotes }}</div>
-                <div v-if="statsData?.votesRank" class="text-[9px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.rank', { rank: statsData.votesRank }) }}</div>
-              </div>
-              <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 px-2 py-2">
-                <div class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.average') }}</div>
-                <div class="mt-0.5 text-sm font-bold text-neutral-800 dark:text-neutral-200">{{ statsData?.average ?? '—' }}</div>
-                <div v-if="statsData?.averageRank" class="text-[9px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.rank', { rank: statsData.averageRank }) }}</div>
-              </div>
-              <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 px-2 py-2">
-                <div class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.median') }}</div>
-                <div class="mt-0.5 text-sm font-bold text-neutral-800 dark:text-neutral-200">{{ statsMedian ?? '—' }}</div>
-                <div v-if="collectionEntry?.vote" class="text-[9px] text-neutral-400 dark:text-neutral-500">{{ t('vn.stats.user_vote') }}: {{ collectionEntry.vote }}</div>
-              </div>
-            </div>
-
-            <!-- 评分分布柱状图（横向条，10 → 1 自上而下，高分在上） -->
-            <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3">
-              <div class="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500">
-                <Icon icon="lucide:bar-chart-3" class="h-3.5 w-3.5" />
-                <span>{{ t('vn.stats.distribution') }}</span>
-              </div>
-              <div class="space-y-1">
-                <div
-                  v-for="row in statsRows"
-                  :key="row.score"
-                  class="flex items-center gap-2"
-                  :title="`${row.score} — ${row.count}`"
-                >
-                  <span class="w-4 shrink-0 text-right text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">{{ row.score }}</span>
-                  <div class="relative h-3.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-neutral-100 dark:bg-neutral-800">
-                    <div
-                      class="h-full rounded-sm transition-all duration-300"
-                      :class="row.barClass"
-                      :style="{ width: row.width + '%' }"
-                    ></div>
-                  </div>
-                  <span class="w-14 shrink-0 text-right text-[10px] tabular-nums text-neutral-400 dark:text-neutral-500">{{ row.count }}<span class="ml-1 opacity-60">{{ row.percent }}%</span></span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 最近的投票 -->
-            <div v-if="statsData?.recent?.length" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden">
-              <div class="flex items-center gap-1.5 border-b border-neutral-100 dark:border-neutral-800 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500">
-                <Icon icon="lucide:users" class="h-3.5 w-3.5" />
-                <span>{{ t('vn.stats.recent') }}</span>
-                <button
-                  @click="reloadStats"
-                  class="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 transition cursor-pointer"
-                >
-                  <Icon icon="lucide:refresh-cw" class="h-3 w-3" />
-                  {{ t('vn.stats.reload') }}
-                </button>
-              </div>
-              <div class="divide-y divide-neutral-100 dark:divide-neutral-800">
-                <div v-for="(rv, idx) in statsData.recent" :key="`${rv.uid}-${idx}`" class="flex items-center gap-2 px-3 py-1.5 text-[11px]">
-                  <span class="min-w-0 flex-1 truncate text-neutral-700 dark:text-neutral-300">{{ rv.user }}</span>
-                  <span class="shrink-0 rounded-full bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-neutral-600 dark:text-neutral-300">{{ rv.vote }}</span>
-                  <span class="shrink-0 text-[10px] tabular-nums text-neutral-400 dark:text-neutral-500">{{ rv.date }}</span>
-                </div>
-              </div>
-            </div>
-          </template>
-        </div>
-
+        <VoteChart v-else-if="activeTab === 'stats'" :stats-data="statsData" :stats-loading="statsLoading"
+          :stats-error="statsError" :collection-entry="collectionEntry" @reload="reloadStats" />
         <div v-if="['releases', 'covers'].includes(activeTab) && activeReleasePage.more" class="text-center space-y-2 text-xs">
           <p v-if="activeReleasePage.error" role="alert" class="text-rose-600 dark:text-rose-400">{{ detailText('failed') }}</p>
           <button v-if="!activeReleasePage.loading || activeReleasePage.rows.length" type="button" :disabled="activeReleasePage.loading"
@@ -3235,6 +2135,7 @@ onUnmounted(stopAccountScope)
         </div>
 
       </div>
+      </section>
     </div>
 
     <!-- Teleport: 剧透防雷提示框 -->
@@ -3310,254 +2211,22 @@ onUnmounted(stopAccountScope)
     </Teleport>
 
     <!-- Teleport: 大图查看器 -->
-    <Teleport to="body">
-      <div 
-        v-if="showImageLightbox"
-        class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95 select-none"
-        style="touch-action: none;"
-        @click="closeLightbox"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
-      >
-        <button
-          @click.stop="closeLightbox"
-          class="absolute top-4 right-4 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full bg-neutral-800/80 text-white hover:bg-neutral-700 hover:scale-105 active:scale-95 transition cursor-pointer"
-        >
-          <Icon icon="lucide:x" class="h-5 w-5" />
-        </button>
-
-        <!-- 保存到手机按钮 -->
-        <button
-          v-if="Capacitor.isNativePlatform()"
-          @click.stop="saveImageToPhone"
-          :disabled="savingImage || !canSaveCurrentLightboxImage"
-          class="absolute top-4 right-16 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full bg-neutral-800/80 text-white hover:bg-neutral-700 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Icon v-if="!savingImage" icon="lucide:download" class="h-5 w-5" />
-          <Icon v-else icon="lucide:loader" class="h-5 w-5 animate-spin" />
-        </button>
-
-        <button 
-          v-if="lightboxImagesList.length > 1"
-          @click.stop="prevImage"
-          class="absolute left-4 z-40 hidden sm:inline-flex h-12 w-12 items-center justify-center rounded-full bg-neutral-800/60 text-white hover:bg-neutral-700 transition"
-        >
-          <Icon icon="lucide:chevron-left" class="h-6 w-6" />
-        </button>
-
-        <button 
-          v-if="lightboxImagesList.length > 1"
-          @click.stop="nextImage"
-          class="absolute right-4 z-40 hidden sm:inline-flex h-12 w-12 items-center justify-center rounded-full bg-neutral-800/60 text-white hover:bg-neutral-700 transition"
-        >
-          <Icon icon="lucide:chevron-right" class="h-6 w-6" />
-        </button>
-
-        <div 
-          ref="scrollContainer"
-          @scroll="handleScroll"
-          class="flex w-full h-[80vh] overflow-x-hidden snap-x snap-mandatory no-scrollbar"
-          @click.stop
-        >
-          <div
-            v-for="(img, idx) in lightboxImagesList"
-            :key="idx"
-            class="relative flex-shrink-0 w-full h-full flex flex-col items-center justify-center snap-center p-6 space-y-2"
-          >
-            <!-- 大图容器（overflow-hidden 防止模糊溢出） -->
-            <div class="relative max-w-full max-h-[72vh] overflow-hidden rounded-lg border border-neutral-800 shadow-2xl">
-              <PrivacyImage v-if="idx === lightboxImageIndex" :key="img.url" :image="img.image || img" :src="img.url" :context="img.image ? 'card' : 'screenshot'" :type="img.image ? 'release' : 'vn'" :alt="img.title || vn.title || 'cover'" class="detail-lightbox-image max-w-full max-h-[72vh] min-w-32 min-h-32" @reveal="handleLightboxReveal" />
-            </div>
-            <div v-if="img.title" class="text-center max-w-lg px-4 text-xs text-neutral-300 truncate">
-              {{ img.title }}
-            </div>
-          </div>
-        </div>
-        
-        <div class="absolute bottom-6 text-[11px] text-neutral-500 text-center">
-          <div>{{ lightboxImageIndex + 1 }} / {{ lightboxImagesList.length }}</div>
-        </div>
-      </div>
-    </Teleport>
-
+    <ImageViewer
+      :showImageLightbox="showImageLightbox" :closeLightbox="closeLightbox" :handleTouchStart="handleTouchStart"
+      :handleTouchMove="handleTouchMove" :handleTouchEnd="handleTouchEnd" :saveImageToPhone="saveImageToPhone"
+      :savingImage="savingImage" :canSaveCurrentLightboxImage="canSaveCurrentLightboxImage"
+      :lightboxImagesList="lightboxImagesList" :prevImage="prevImage" :nextImage="nextImage"
+      :handleScroll="handleScroll" :lightboxImageIndex="lightboxImageIndex" :vn="vn"
+      :handleLightboxReveal="handleLightboxReveal" :setContainer="el => scrollContainer = el"
+      v-model:zoom="zoom" />
     <!-- 收藏编辑弹窗 -->
-    <Teleport to="body">
-      <Transition name="modal">
-        <div
-          v-if="showEditModal"
-          class="fixed inset-0 z-[200] flex items-end sm:items-center justify-center"
-        >
-          <!-- 背景遮罩 -->
-          <div class="absolute inset-0 bg-black/40" @click="closeEditModal"></div>
-
-          <!-- 弹窗内容 -->
-          <div class="relative z-10 w-full sm:w-[420px] max-h-[85vh] bg-white dark:bg-neutral-900 sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200">
-            <!-- 顶部栏 -->
-            <div class="flex items-center justify-between px-4 pt-4 pb-2">
-              <h3 class="text-base font-bold text-neutral-900 dark:text-neutral-100">{{ t('vn.status.edit_collection') }}</h3>
-              <button
-                @click="closeEditModal"
-                class="p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-              >
-                <Icon icon="lucide:x" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-              </button>
-            </div>
-
-            <!-- 表单内容 -->
-            <div class="px-4 pb-4 space-y-4 overflow-y-auto flex-1">
-              <!-- 状态选择（多选标签） -->
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between">
-                  <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.title') }}</label>
-                  <span class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('vn.status.labels_description') }}</span>
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  <button
-                    v-for="opt in statusOptions"
-                    :key="opt.value"
-                    type="button"
-                    @click="toggleEditModalLabel(opt)"
-                    class="flex items-center gap-2 p-2.5 rounded-xl border text-left transition cursor-pointer"
-                    :class="[
-                      (opt.value === 0 ? editForm.selectedLabelIds.length === 0 : editForm.selectedLabelIds.includes(opt.value))
-                        ? 'border-neutral-900 dark:border-neutral-100 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-semibold shadow-xs'
-                        : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 text-neutral-700 dark:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600'
-                    ]"
-                  >
-                    <Icon
-                      v-if="opt.icon"
-                      :icon="opt.icon"
-                      class="h-4 w-4 shrink-0"
-                      :class="[
-                        (opt.value === 0 ? editForm.selectedLabelIds.length === 0 : editForm.selectedLabelIds.includes(opt.value))
-                          ? 'text-white dark:text-neutral-900'
-                          : (opt.destructive ? 'text-red-400' : (opt.color || 'text-neutral-400 dark:text-neutral-500'))
-                      ]"
-                    />
-                    <span class="text-xs truncate flex-1">{{ opt.label }}</span>
-                    <Icon
-                      v-if="opt.value === 0 ? editForm.selectedLabelIds.length === 0 : editForm.selectedLabelIds.includes(opt.value)"
-                      icon="lucide:check"
-                      class="h-3.5 w-3.5 shrink-0"
-                      :class="(opt.value === 0 ? editForm.selectedLabelIds.length === 0 : editForm.selectedLabelIds.includes(opt.value)) ? 'text-white dark:text-neutral-900' : ''"
-                    />
-                  </button>
-                </div>
-              </div>
-
-              <!-- 评分 -->
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.my_vote') }}</label>
-                  <!-- 自定义评分输入（支持小数） -->
-                  <div class="flex items-center gap-1">
-                    <input
-                      v-model="editForm.vote"
-                      type="number"
-                      inputmode="decimal"
-                      min="1"
-                      max="10"
-                      step="0.1"
-                      placeholder="—"
-                      @blur="normalizeVoteInput"
-                      class="w-16 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-2 py-1 text-xs text-center outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700 placeholder-neutral-400 dark:placeholder-neutral-500"
-                    />
-                    <span class="text-[11px] text-neutral-400 dark:text-neutral-500">/ 10</span>
-                  </div>
-                </div>
-                <div class="flex items-center justify-center gap-1">
-                  <!-- 取消评分按钮 -->
-                  <button
-                    @click="clearVote"
-                    type="button"
-                    class="inline-flex items-center justify-center p-0.5 transition-transform hover:scale-110 cursor-pointer"
-                    :title="t('vn.status.no_vote')"
-                  >
-                    <Icon
-                      icon="solar:star-broken"
-                      class="h-5 w-5 transition-colors"
-                      :class="editForm.vote === '' ? 'text-red-400 dark:text-red-500' : 'text-neutral-300 dark:text-neutral-600 hover:text-neutral-500 dark:hover:text-neutral-400'"
-                    />
-                  </button>
-                  <!-- 评分星星 -->
-                  <button
-                    v-for="n in 10"
-                    :key="n"
-                    type="button"
-                    @click="setVote(n)"
-                    @mouseenter="hoverVote = n"
-                    @mouseleave="hoverVote = null"
-                    class="inline-flex items-center justify-center p-0.5 transition-transform hover:scale-110 cursor-pointer"
-                  >
-                    <Icon
-                      icon="solar:star-bold"
-                      class="h-6 w-6 transition-colors"
-                      :class="(hoverVote !== null ? n <= hoverVote : n <= Number(editForm.vote || 0)) ? 'text-amber-400' : 'text-neutral-200 dark:text-neutral-700'"
-                      :style="(hoverVote !== null ? n <= hoverVote : n <= Number(editForm.vote || 0))
-                        ? { fill: '#fbbf24' }
-                        : { fill: '#e5e5e5' }"
-                    />
-                  </button>
-                </div>
-              </div>
-
-              <!-- 笔记 -->
-              <div class="space-y-2.5">
-                <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.notes') }}</label>
-                <textarea
-                  v-model="editForm.notes"
-                  rows="5"
-                  :placeholder="t('vn.status.no_notes')"
-                  class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-xs leading-relaxed outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700 placeholder-neutral-400 dark:placeholder-neutral-500 resize-none"
-                ></textarea>
-              </div>
-
-              <!-- 开始日期 -->
-              <div class="space-y-1.5">
-                <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.started') }}</label>
-                <input
-                  v-model="editForm.started"
-                  type="date"
-                  class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-sm outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700"
-                />
-              </div>
-
-              <!-- 结束日期 -->
-              <div class="space-y-1.5">
-                <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.finished_date') }}</label>
-                <input
-                  v-model="editForm.finished"
-                  type="date"
-                  class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-sm outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700"
-                />
-              </div>
-            </div>
-
-            <!-- 底部按钮 -->
-            <div class="sheet-safe-bottom flex items-center justify-end gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-              <button
-                @click="closeEditModal"
-                class="px-4 py-2 text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition cursor-pointer"
-              >
-                {{ t('vn.status.cancel') }}
-              </button>
-              <button
-                @click="saveEditForm"
-                :disabled="editSaving"
-                class="px-4 py-2 text-sm font-medium text-white dark:text-neutral-900 bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-lg transition disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-              >
-                <Icon v-if="editSaving" icon="lucide:loader-2" class="h-3.5 w-3.5 animate-spin" />
-                {{ t('vn.status.save') }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-
+    <CollectionForm v-if="showEditModal"
+      :showEditModal="showEditModal" :closeEditModal="closeEditModal" :statusOptions="statusOptions"
+      :toggleEditModalLabel="toggleEditModalLabel" :editForm="editForm" :normalizeVoteInput="normalizeVoteInput"
+      :clearVote="clearVote" :setVote="setVote" :saveEditForm="saveEditForm" :editSaving="editSaving"
+      v-model:hoverVote="hoverVote" />
     <!-- 游戏时长填写小卡（与收藏信息弹窗同形态） -->
-    <LengthVoteModal
+    <LengthVoteModal v-if="showLengthVote"
       v-model:show="showLengthVote"
       :vn-id="vn?.id || ''"
       :releases="releases"
@@ -3598,12 +2267,10 @@ onUnmounted(stopAccountScope)
 </template>
 
 <style scoped>
-.detail-lightbox-image :deep(img) {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 72vh;
-  object-fit: contain;
+.detail-columns { display: grid; gap: 1.25rem; }
+@media (min-width: 64rem) {
+  .detail-container { max-width: 86rem; }
+  .detail-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

@@ -39,7 +39,7 @@ async function mount(t, rows = [row(1), row(2)], language = 0, handlers = {}) {
   const env = {
     ref: Vue.ref, computed: Vue.computed, onBeforeUnmount: Vue.onBeforeUnmount,
     IonPage: passthrough, IonContent: passthrough,
-    Icon: { render: () => null }, AppHeader: { render: () => null }, WebDavPanel: { render: () => null },
+    Icon: { render: () => null }, AppHeader: { render: () => null }, DavArchive: { render: () => null }, WebDavPanel: { render: () => null },
     captureAccountScope: () => ({ environment: 'production', account: 'u1' }),
     onAccountScopeChange: () => () => {}, isCurrentAccountScope: () => true,
     exportScopedBackup: unexpected, inspectScopedBackup: unexpected,
@@ -256,7 +256,9 @@ test('restore dispatch follows the supplied backup, not an unrelated preview for
 test('Settings compiles without the local collection notice and retains filters and favorite actions', () => {
   const settings = compilePage('Settings')
   assert.doesNotMatch(settings.source, /localScopeNotice|favorites\.notice|本地数据按账号及环境分别保存/)
-  const favorites = settings.descriptor.template.content.split(`activeSection === 'favorites'`)[1].split('</template>')[0]
+  assert.match(settings.descriptor.template.content, /<FavoriteSettings v-else-if="activeSection === 'favorites'"/)
+  const favorites = compilePage('../components/settings/FavoriteSettings').descriptor.template.content
+  assert.doesNotMatch(favorites, /localScopeNotice|favorites\.notice|本地数据按账号及环境分别保存/)
   assert.doesNotMatch(favorites, /border-amber-|bg-amber-|lucide:info/)
   for (const part of [
     'v-for="fType in favFilterTypes"', '@click="favActiveType = fType.key"',

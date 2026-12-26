@@ -6,6 +6,7 @@ import AppHeader from '@/components/AppHeader.vue'
 import { capture, inspectBackup, restore, snapshotBackup, backupBase, exportDeviceSharedBackup, inspectDeviceBackup, restoreDeviceShared } from '@/utils/backup'
 import { exportScopedBackup, inspectScopedBackup, restoreScoped } from '@/utils/scopedBackup'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
+import DavArchive from '@/components/DavArchive.vue'
 import WebDavPanel from '@/components/WebDavPanel.vue'
 import { archive, snapshot, autoBackup } from '@/utils/localArchive'
 import { saveFile } from '@/utils/saveFile'
@@ -27,6 +28,8 @@ const knownNames = {
   vndb_custom_bg:'自定义背景', vndb_theme:'主题', vndb_lang:'语言', vndb_title_lang_priority:'标题语言偏好',
   vndb_privacy_card_list:'封面隐私', vndb_privacy_detail:'详情隐私', vndb_privacy_screenshots:'截图隐私',
   vndb_home_layout:'首页布局', vndb_play_log:'游玩路线与时长', vndb_discover_preferences:'推荐偏好', vndbest_following_v1:'关注动态', vndbest_calendar_reminders:'日历提醒',
+  vndbest_display_v1:'显示与导航', vndbest_pinned_terms:'置顶搜索', vndbest_journal:'私有日志',
+  vndbest_picks:'推荐与对比', vndbest_translations:'汉化追踪',
   vndbest_smart_folders:'智能收藏夹', vndbest_linked_entries:'站外作品关联', vndb_saved_search_alerts:'搜索新增提醒'
 }
 const file = ref(null)
@@ -205,6 +208,7 @@ onBeforeUnmount(stopScope)
             <div class="grid grid-cols-2 gap-2"><button class="rounded-xl border border-neutral-300 p-3 dark:border-neutral-600" :disabled="busy" @click="apply('merge')">{{ w('合并到本机','Merge','統合') }}</button><button class="rounded-xl bg-rose-600 p-3 text-white" :disabled="busy" @click="apply('replace')">{{ w('覆盖应用数据','Replace','置換') }}</button></div>
           </div>
         </section>
+        <DavArchive :busy="busy" @preview="davPreview" />
         <WebDavPanel :busy="busy" @preview="davPreview" />
         <section class="mt-4 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
           <h2 class="font-semibold">{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>

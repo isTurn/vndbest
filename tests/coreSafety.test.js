@@ -305,15 +305,18 @@ test('404 and network errors clear stale update metadata and release pending che
 test('obsolete scroll callbacks cannot affect a later navigation, including A -> B -> A', () => {
   let before, after
   const frames = [], timers = []
+  const initial = {}
   const inner = { scrollTop: 10 }
   const page = { classList: { contains: cls => cls === 'ion-page' }, querySelector: () => ({ shadowRoot: { querySelector: () => inner } }) }
   const router = { currentRoute: { value: { fullPath: '/a' } }, beforeEach(fn) { before = fn }, afterEach(fn) { after = fn } }
   load('src/router/index.js', [], {
-    createRouter: () => router, createWebHashHistory() {}, START_LOCATION: {}, Home: {},
+    createRouter: () => router, createWebHashHistory() {}, START_LOCATION: initial, Home: {},
     document: { querySelector: () => ({ children: [page] }) },
     requestAnimationFrame: fn => frames.push(fn), setTimeout: fn => timers.push(fn),
   })
   const a = { fullPath: '/a' }, b = { fullPath: '/b' }
+  after(a, initial)
+  assert.equal(frames.length, 0)
   before(b, a)
   router.currentRoute.value = b
   after(b, a)

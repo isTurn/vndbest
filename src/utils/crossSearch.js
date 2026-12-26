@@ -1,3 +1,5 @@
+import { getCrossSearchBrowserMode, getTouchGalInAppEnabled, LINK_BROWSER_INAPP, openExternalUrl } from './linkOpener.js'
+
 /**
  * 跨站搜索站点表（移植自 VNDB 跨站搜索用户脚本 v2.8.0）
  *
@@ -259,12 +261,6 @@ export function pickDefaultTitle(titles) {
  */
 export async function openCrossSearchSite(site, keyword) {
   if (!site) return
-  const {
-    getCrossSearchBrowserMode,
-    getTouchGalInAppEnabled,
-    LINK_BROWSER_INAPP,
-    openExternalUrl
-  } = await import('./linkOpener')
   // 跨站搜索有独立设置（默认系统浏览器）
   const mode = getCrossSearchBrowserMode()
   const touchgalForced = site.native === 'touchgal' && getTouchGalInAppEnabled()

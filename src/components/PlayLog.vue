@@ -1,4 +1,5 @@
 <script setup>
+import PlayInfo from './PlayInfo.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -88,9 +89,12 @@ function setName(index, input) {
   })) name.value = ''
 }
 function patch(index, key, value) {
-  edit(b => { b.routes[index][key] = value })
+  edit(b => { const route = b.routes[index]
+    route[key] = value
+    if (key === 'done') route.finishedAt = value ? Date.now() : null })
 }
 function removeRoute(index) {
+  if (active.value && timer.value.route && timer.value.route === book.value.routes[index]?.uid) return invalid()
   if (window.confirm(t('confirm'))) edit(b => b.routes.splice(index, 1))
 }
 function saveDay() {
@@ -158,7 +162,7 @@ function end(discard) {
           <div class="flex-1 overflow-y-auto px-4 pb-4">
             <p v-if="readError" role="alert">{{ t('problem') }}</p>
             <div v-else class="space-y-4">
-              <p class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('local') }}</p>
+              <PlayInfo :vn="vn" :book="book" :timer="timer" @edit="edit" />
               <div class="row">
                 <button v-if="!timer" class="primary" @click="attempt(() => start(vn))">{{ t('start') }}</button>
                 <template v-else-if="active">
@@ -180,7 +184,12 @@ function end(discard) {
                       <option value="">★ —</option>
                       <option v-for="n in 10" :key="n" :value="n">★ {{ n }}</option>
                     </select>
-                    <button class="text-red-500" :aria-label="t('remove')" @click="removeRoute(i)">×</button>
+                    <button class="text-red-500 disabled:opacity-40" :disabled="active && !!timer.route && timer.route === route.uid" :aria-label="t('remove')" @click="removeRoute(i)">×</button>
+                  </div>
+                  <div class="row text-xs">
+                    <button v-if="!timer" @click="attempt(() => start(vn, i))">▶ {{ t('start') }}</button>
+                    <span>{{ clock((route.ms || 0) + (timer?.route && timer.route === route.uid ? elapsed : 0)) }}</span>
+                    <span v-if="route.finishedAt">{{ new Date(route.finishedAt).toLocaleString() }}</span>
                   </div>
                   <details class="mt-2 text-xs">
                     <summary>{{ t('spoiler') }} {{ route.note ? '●' : '' }}</summary>

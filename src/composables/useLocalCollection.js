@@ -64,9 +64,25 @@ function saveFolder(name, id = null) {
 function deleteFolder(id) {
   // Membership is resolved only against existing folders. Orphan IDs are discarded on next edit.
   const scope = captureAccountScope()
-  commitFolders(folders.value.filter(f => f.id !== id), scope)
+  const remaining = folders.value.filter(f => f.id !== id)
+  commitFolders(remaining.map(f => f.parent === id ? { ...f, parent: 0 } : f), scope)
 }
 
+let undo
+function undoLocal() {
+  if (!undo || undo.after !== favorites.value || undo.scope !== captureAccountScope()) return false
+  replaceFavorites(undo.before, undo.scope)
+  undo = null
+  return true
+}
+function moveFolder(id, patch, position) {
+  const rows = folders.value.slice()
+  const index = rows.findIndex(f=>f.id === id)
+  if (index === -1) return
+  const [folder] = rows.splice(index,1)
+  rows.splice(position ?? index, 0, { ...folder,...patch })
+  commitFolders(rows,captureAccountScope())
+}
 function changeLocalItems(items, action, expectedScope = captureAccountScope()) {
   captureAccountScope()
   const ids = new Set(items.map(item => item.id))
@@ -84,10 +100,12 @@ function changeLocalItems(items, action, expectedScope = captureAccountScope()) 
       next.push({ ...fav, extra: { ...fav.extra, collection } })
     }
   }
+  const before = favorites.value
   replaceFavorites(next, expectedScope)
+  undo = { before, after:favorites.value, scope:expectedScope }
 }
 
 export function useLocalCollection() {
   captureAccountScope()
-  return { storageError, folders, localItems, getLocalItem, saveFolder, deleteFolder, changeLocalItems }
+  return { storageError, folders, localItems, getLocalItem, saveFolder, deleteFolder, changeLocalItems, undoLocal, moveFolder }
 }

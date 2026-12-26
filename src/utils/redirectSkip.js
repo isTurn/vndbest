@@ -16,8 +16,7 @@
  * `maybeAutoRedirect()` 会兜底立刻跳走（最多闪一下，而不是等 5 秒）。
  */
 
-import { Capacitor } from '@capacitor/core'
-import { getBrowserUrl } from './inAppBrowserTools'
+import { siteWatcher } from './siteWatcher'
 
 /** TouchGal 站点（与用户脚本保持一致，含 www. 前缀） */
 const TG_HOSTS = /(^|\.)touchgal\.(?:pro|ink|top)$/i
@@ -295,66 +294,4 @@ export function buildRedirectSkipCode() {
 })();`
 }
 
-/** 已经注入过（避免同一次导航注入两遍；脚本自身也幂等） */
-const injectedAt = new Map()
-/** 300ms 内对同一个 WebView 只注入一次 */
-const INJECT_GAP = 300
-
-async function inject(webviewId) {
-  const now = Date.now()
-  const last = injectedAt.get(webviewId) || 0
-  if (now - last < INJECT_GAP) return
-  injectedAt.set(webviewId, now)
-  try {
-    const { InAppBrowser } = await import('@capgo/inappbrowser')
-    await InAppBrowser.executeScript({ code: buildRedirectSkipCode(), id: webviewId })
-  } catch (e) {
-    // 页面还在加载 / WebView 已关闭都会走到这里，不打扰用户
-    console.warn('[redirectSkip] inject failed:', e?.message || e)
-  }
-}
-
-let installed = false
-
-/**
- * 挂载「内置浏览器加载完 TouchGal 页面 → 注入跳过逻辑」的监听。
- * 在 main.js 调用一次即可，重复调用会被忽略。
- *
- * `browserPageLoaded` 的负载只有 id（不带 url），地址取自 inAppBrowserTools
- * 里 `urlChangeEvent` 记录的映射；touchgal.pro 与旧域名 ink/top 都会注入。
- */
-export function installRedirectSkipWatcher() {
-  if (installed) return
-  if (!Capacitor.isNativePlatform()) return
-  installed = true
-
-  import('@capgo/inappbrowser')
-    .then(({ InAppBrowser }) => {
-      InAppBrowser.addListener('browserPageLoaded', (event) => {
-        const id = event?.id
-        if (!id) return
-        const url = getBrowserUrl(id)
-        if (!url || !isTouchGalUrl(url)) return
-        inject(id)
-      })
-
-      // 已经落到过渡页时，urlChangeEvent 往往早于 browserPageLoaded，
-      // 抢在这个时机再注入一次，能把「闪一下等待页」压到最小。
-      InAppBrowser.addListener('urlChangeEvent', (event) => {
-        const id = event?.id
-        const url = event?.url
-        if (!id || !url) return
-        if (!isTouchGalUrl(url) || !looksLikeRedirectPage(url)) return
-        inject(id)
-      })
-
-      InAppBrowser.addListener('closeEvent', (event) => {
-        const id = event?.id
-        if (id) injectedAt.delete(id)
-      })
-    })
-    .catch((e) => {
-      console.warn('[redirectSkip] listener setup failed:', e?.message || e)
-      installed = false
-    })
-}
+export const installRedirectSkipWatcher = siteWatcher({ matches: isTouchGalUrl, early: looksLikeRedirectPage, code: buildRedirectSkipCode })

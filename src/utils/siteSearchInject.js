@@ -12,8 +12,7 @@
  * 打开就是结果页（v2.8.0 也是直接拼 URL，没有注入）。
  */
 
-import { Capacitor } from '@capacitor/core'
-import { getBrowserUrl } from './inAppBrowserTools'
+import { siteWatcher } from './siteWatcher'
 
 /** 需要自动提交搜索的站点（hostname 去 www. 后比较） */
 const SITE_HOSTS = ['searchgal.top']
@@ -133,61 +132,4 @@ export function buildSearchInjectCode() {
 })();`
 }
 
-/** 已经注入过（避免同一次导航注入两遍；脚本自身也幂等） */
-const injectedAt = new Map()
-/** 300ms 内对同一个 WebView 只注入一次 */
-const INJECT_GAP = 300
-
-async function inject(webviewId) {
-  const now = Date.now()
-  const last = injectedAt.get(webviewId) || 0
-  if (now - last < INJECT_GAP) return
-  injectedAt.set(webviewId, now)
-  try {
-    const { InAppBrowser } = await import('@capgo/inappbrowser')
-    await InAppBrowser.executeScript({ code: buildSearchInjectCode(), id: webviewId })
-  } catch (e) {
-    // 页面还在加载 / WebView 已关闭都会走到这里，不打扰用户
-    console.warn('[searchInject] inject failed:', e?.message || e)
-  }
-}
-
-let installed = false
-
-/**
- * 挂载「内置浏览器加载完 SearchGal 页面 → 注入自动搜索」的监听。
- * 在 main.js 调用一次即可，重复调用会被忽略。
- */
-export function installSiteSearchWatcher() {
-  if (installed) return
-  if (!Capacitor.isNativePlatform()) return
-  installed = true
-
-  import('@capgo/inappbrowser')
-    .then(({ InAppBrowser }) => {
-      InAppBrowser.addListener('browserPageLoaded', (event) => {
-        const id = event?.id
-        if (!id) return
-        const url = getBrowserUrl(id)
-        if (!url || !isSearchInjectHost(url)) return
-        inject(id)
-      })
-
-      InAppBrowser.addListener('urlChangeEvent', (event) => {
-        const id = event?.id
-        const url = event?.url
-        if (!id || !url) return
-        if (!isSearchInjectHost(url)) return
-        inject(id)
-      })
-
-      InAppBrowser.addListener('closeEvent', (event) => {
-        const id = event?.id
-        if (id) injectedAt.delete(id)
-      })
-    })
-    .catch((e) => {
-      console.warn('[searchInject] listener setup failed:', e?.message || e)
-      installed = false
-    })
-}
+export const installSiteSearchWatcher = siteWatcher({ matches: isSearchInjectHost, code: buildSearchInjectCode })

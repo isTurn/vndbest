@@ -373,3 +373,32 @@ ion-router-outlet > .app-page-leaving,
 .dark .copyable-title:active {
   background-color: rgb(255 255 255 / 0.06);
 }
+
+html body { font-weight: var(--text-weight,400); line-height: var(--text-space,1.5); }
+html.reduced *, html.reduced *::before, html.reduced *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+html.oled.dark :is(ion-content,.bg-white,.dark\:bg-neutral-900) { --background: black; background-color: black; }
+html.has-custom-bg .app-custom-bg::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--bg-shade)); }
+html.has-custom-bg .page-container .bg-white { background-color: rgb(255 255 255 / var(--panel-opacity)); }
+html.dark.has-custom-bg .page-container .bg-white { background-color: rgb(23 23 23 / var(--panel-opacity)); }
+ion-content[data-release]::before {
+  content: '↻';
+  position: absolute;
+  inset: .75rem 0 auto;
+  text-align: center;
+  color: var(--accent);
+  font-size: 1.5rem;
+}
+.tools { display: grid; gap: .75rem; min-width: 0; font-size: .875rem; color: var(--ion-text-color, #262626); }
+.dark .tools { color: #e5e5e5; }
+.tools :is(select,input:not([type=checkbox],[type=radio],[type=range]),textarea) { max-width: 100%; min-width: 0; border: 1px solid #8885; padding: .5rem; background: transparent; border-radius: .65rem; color: inherit; }
+.dark select { color-scheme: dark; }
+.tools :is(label,summary) { cursor: pointer; }
+.tools :is(button,a) { padding: .4rem .5rem; color: var(--accent); font-weight: 600; cursor: pointer; }
+.tools button:disabled { opacity: .5; }
+.action,.tools .action { display: inline-block; background: var(--accent); color: white; padding: .6rem .9rem; border-radius: .75rem; text-align: center; font-size: .875rem; }
+.tools details,.tool-panel { border-radius: .9rem; padding: .9rem; border: 1px solid #8884; min-width: 0; }
+.tools summary { font-weight: 600; padding-block: .25rem; }
+.tools input { accent-color: var(--accent); }
+.tools .line { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; justify-content:space-between; }
+.tools details[open] > summary { margin-bottom: .5rem; }
+@media (min-width: 900px) { .tools.columns-wide { grid-template-columns: repeat(2,minmax(0,1fr)); align-items:start; } }

@@ -52,6 +52,7 @@ function component() {
     getLabelName: (id, label) => label || String(id), getLabelIcon: () => '', getLabelColor: () => '',
     applyAction, diffEntry, filterAndSort, systemLabels, useCollectionPages,
     saveFile: async () => {}, translateError: error => error.message,
+    usePlayLog: () => ({ books: Vue.ref({}) }), getImageAction: () => 'show',
     useLocalCollection: () => ({
       localItems: Vue.ref([]), folders: Vue.ref([]),
       saveFolder: (...args) => { folderWrites.push(args); return true },

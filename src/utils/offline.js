@@ -39,12 +39,12 @@ async function coverBlob(url, signal) {
   return blob
 }
 
-async function pages(query, id, fields, stage, { progress, check }) {
+async function pages(query, id, fields, stage, { progress, check, signal }) {
   const rows = new Map()
   for (let page = 1; ; page++) {
     check()
     progress(stage, page)
-    const data = await query(['vn', '=', ['id', '=', id]], { fields, results: 100, page, sort: 'id' }, { cache: false })
+    const data = await query(['vn', '=', ['id', '=', id]], { fields, results: 100, page, sort: 'id' }, { cache: false, background: true, signal })
     check()
     if (!Array.isArray(data?.results) || typeof data.more !== 'boolean') throw new Error('Incomplete response')
     const size = rows.size
@@ -61,14 +61,16 @@ async function pages(query, id, fields, stage, { progress, check }) {
 // cache entry that could predate an environment switch. One commit per book.
 export async function downloadBook(id, job, { api, fetchCover = coverBlob, save = changeBooks } = {}) {
   const { check, progress, signal, environment } = job
+  let settings = {}
+  try { settings = JSON.parse(localStorage.getItem('vndbest_options_v1')) || {} } catch { /* defaults */ }
   const key = bookKey(id, environment)
   const { getVnList, getCharacterList, getReleaseList } = api || await import('../api/vndb.js')
   check()
   progress('detail')
   const data = await getVnList(['id', '=', id], {
-    fields: 'id,title,alttitle,titles{lang,title,latin},released,description,image{url,thumbnail,sexual},developers{name},rating',
+    fields: 'id,title,alttitle,aliases,titles{lang,title,latin},released,description,image{url,thumbnail,sexual},developers{name},rating,tags{id,name,spoiler},relations{id,title,relation},languages',
     results: 1
-  }, { cache: false })
+  }, { cache: false, background: true, signal })
   check()
   const vn = data?.results?.[0]
   if (vn?.id !== id || !vn.title) throw new Error('Missing VN')
@@ -78,20 +80,30 @@ export async function downloadBook(id, job, { api, fetchCover = coverBlob, save 
   const book = { id: key, title, alttitle, released, description, level, rating,
     titles: (titles || []).map(({ lang, title, latin }) => ({ lang, title, latin })),
     developers: developers?.map(d => d.name) || [] }
-  book.characters = await pages(getCharacterList, id, 'id,name,original,description,vns{id,spoiler}', 'characters', job)
-  book.releases = await pages(getReleaseList, id, 'id,title,alttitle,released,languages{lang},platforms,official,patch', 'releases', job)
+  book.aliases = vn.aliases || []
+  book.tags = (vn.tags || []).filter(tag => !tag.spoiler)
+  book.languages = vn.languages || []
+  book.relations = vn.relations || []
+  book.characters = settings.characters === false ? [] : await pages(getCharacterList, id, 'id,name,original,description,vns{id,spoiler}', 'characters', job)
+  book.releases = settings.releases === false ? [] : await pages(getReleaseList, id, 'id,title,alttitle,released,languages{lang},platforms,official,patch', 'releases', job)
   check()
   const url = image?.thumbnail || image?.url
   const allowed = () => getDetailAction('vn', level) === 'show'
-  if (url && allowed()) {
+  if (settings.covers !== false && url && allowed()) {
     progress('cover')
-    try { book.cover = await fetchCover(url, signal) }
-    catch {
-      check()
-      const old = await archive('books', 'get', key)
-      if (old?.cover && old.level === level) book.cover = old.cover
-      book.missingCover = true
+    const old = await archive('books', 'get', key).catch(() => null)
+    check()
+    const reusable = old?.cover && old.level === level && old.coverUrl === url
+    if (reusable) book.cover = old.cover
+    else {
+      try { book.cover = await fetchCover(url, signal) }
+      catch {
+        check()
+        if (old?.cover && old.level === level) book.cover = old.cover
+        book.missingCover = true
+      }
     }
+    if (book.cover && !book.missingCover) book.coverUrl = url
   }
   check()
   if (!allowed()) delete book.cover

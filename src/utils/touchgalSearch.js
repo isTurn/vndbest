@@ -11,9 +11,10 @@
  * → 失败重试 → tgApiFallback（调站内搜索 API 渲染浮层）。
  */
 
+import { buildExternalButtonOption, noteBrowserUrl } from './inAppBrowserTools.js'
 import { Capacitor } from '@capacitor/core'
 import { InAppBrowser, ToolBarType } from '@capgo/inappbrowser'
-import { openSearchBrowserSession } from './searchBrowserSession'
+import { openSearchBrowserSession } from './searchBrowserSession.js'
 
 /** TouchGal 搜索页（与用户脚本保持一致） */
 const TG_SEARCH_URL = 'https://www.touchgal.pro/search'
@@ -431,7 +432,6 @@ export async function openTouchGalSearch(keyword) {
   const state = { keyword: kw, webviewId: null }
   active = state
   try {
-    const { buildExternalButtonOption, noteBrowserUrl } = await import('./inAppBrowserTools')
     const session = await openSearchBrowserSession(InAppBrowser, {
       url: TG_SEARCH_URL,
       title: 'TouchGal',

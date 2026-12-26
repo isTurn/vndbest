@@ -8,6 +8,11 @@ import { cacheManager, CACHE_TTL } from '@/utils/cacheManager'
 import { similarWorks } from '@/utils/recommend'
 import { requireApiEnvironment } from '@/utils/persistedSettings'
 
+let dispatch = operation => operation()
+export function installScheduler(schedule) {
+  dispatch = schedule
+}
+
 const BASE_URL = 'https://api.vndb.org/kana'
 const SANDBOX_URL = 'https://beta.vndb.org/api/kana'
 
@@ -214,13 +219,13 @@ export async function request(path, options = {}) {
   const url = `${getEndpoint()}${path}`
   // 默认 20s 超时：避免弱网/丢包时请求永久挂起（调用方可显式覆盖）
   const DEFAULT_TIMEOUT = 20000
-  const { timeout = DEFAULT_TIMEOUT, cache: cacheOption, forceReload, ...fetchOptions } = options
+  const { timeout = DEFAULT_TIMEOUT, background = false, signal: callerSignal, cache: cacheOption, forceReload, ...fetchOptions } = options
 
   const method = fetchOptions.method || 'GET'
   const requestBody = typeof fetchOptions.body === 'string' ? fetchOptions.body : null
 
   // 缓存策略判定
-  const cachePolicy = getCachePolicy(path, method, requestBody, {
+  const cachePolicy = callerSignal ? null : getCachePolicy(path, method, requestBody, {
     ...(typeof cacheOption === 'object' ? cacheOption : {}),
     cache: cacheOption !== false,
     forceReload: forceReload || options.forceReload || (typeof cacheOption === 'object' && cacheOption?.forceReload),
@@ -260,6 +265,7 @@ export async function request(path, options = {}) {
     canWrite = () => writeOwner.valid && requestGeneration === cacheManager.generation
   }
 
+  const headers = { ...getHeaders(), ...fetchOptions.headers }
   const executeRequest = async () => {
     // Coalesce the cache lookup too, before any asynchronous work starts.
     if (cachePolicy && !cachePolicy.forceReload) {
@@ -274,18 +280,25 @@ export async function request(path, options = {}) {
     // Cache hits must not invalidate a previous response's pending persistent write.
     claimWriteOwner()
 
-    let signal
+    return dispatch(send, { background, signal: callerSignal, read: method === 'GET' || method === 'POST' })
+  }
+
+  async function send() {
+    if (getEndpoint() + path !== url || (!fetchOptions.headers?.Authorization && headers.Authorization !== getHeaders().Authorization)) {
+      throw new Error('Account changed')
+    }
+    let signal = callerSignal
     let timer
+    let cancel
     if (timeout) {
       const controller = new AbortController()
       signal = controller.signal
+      cancel = () => controller.abort()
+      callerSignal?.addEventListener('abort', cancel, { once: true })
       timer = setTimeout(() => controller.abort(), timeout)
     }
 
-    const headers = {
-      ...getHeaders(),
-      ...fetchOptions.headers,
-    }
+
     const isNative = Capacitor.isNativePlatform()
 
     try {
@@ -390,6 +403,7 @@ export async function request(path, options = {}) {
       throw err
     } finally {
       if (timer) clearTimeout(timer)
+      if (cancel) callerSignal?.removeEventListener('abort', cancel)
     }
   }
 
@@ -504,12 +518,12 @@ export async function getRandomVn(params = {}) {
 function vnDetailBody(id) {
   return JSON.stringify({
       filters: ['id', '=', id],
-      fields: 'id, title, alttitle, titles{lang,title,latin}, image{url,dims,sexual,violence,thumbnail,thumbnail_dims}, released, olang, description, relations{id,title,alttitle,titles{lang,title,latin},relation,relation_official,image{url,dims,thumbnail,sexual},rating,released,olang}, languages, platforms, developers{id,name}, rating, votecount, length, length_minutes, length_votes, tags{id,name,rating,spoiler,category,searchable}, staff{id,role,name,original}, va{note,staff{id,name,original},character{id,name,original,image{url,sexual}}}, screenshots{url,dims,thumbnail,thumbnail_dims,sexual}',
+      fields: 'id, title, alttitle, aliases, titles{lang,title,latin}, image{url,dims,sexual,violence,thumbnail,thumbnail_dims}, released, olang, description, relations{id,title,alttitle,titles{lang,title,latin},relation,relation_official,image{url,dims,thumbnail,sexual},rating,released,olang}, languages, platforms, developers{id,name}, rating, votecount, length, length_minutes, length_votes, tags{id,name,rating,spoiler,category,searchable}, staff{id,role,name,original}, va{note,staff{id,name,original},character{id,name,original,image{url,sexual}}}, screenshots{url,dims,thumbnail,thumbnail_dims,sexual}',
   })
 }
 
-export async function getVnDetail(id) {
-  return request('/vn', { method: 'POST', body: vnDetailBody(id) })
+export async function getVnDetail(id, options = {}) {
+  return request('/vn', { ...options, method: 'POST', body: vnDetailBody(id) })
 }
 
 // Same environment and TTL as the detail view. Never start a network request.
@@ -947,7 +961,7 @@ export async function getVnListItem(vnId) {
     method: 'POST',
     body: JSON.stringify({
       user: userId,
-      fields: 'id, vote, added, lastmod, started, finished, notes, labels{id,label}',
+      fields: 'id, vote, voted, added, lastmod, started, finished, notes, labels{id,label}',
       filters: ['id', '=', vnId],
       results: 1
     })
