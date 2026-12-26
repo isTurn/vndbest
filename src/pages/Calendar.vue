@@ -2,10 +2,10 @@
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
-import { IonContent, IonPage, onIonViewWillEnter } from '@ionic/vue'
+import { IonContent, IonPage, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import CalendarEventList from '@/components/CalendarEventList.vue'
-import { getCharacterList, getReleaseList } from '@/api/vndb.js'
+import { getCharacterList, getReleaseList, getVnList } from '@/api/vndb.js'
 import { useFavorites } from '@/composables/useFavorites'
 import { useToast } from '@/composables/useToast'
 import { translateError } from '@/utils/errorMessage'
@@ -44,12 +44,14 @@ const reminders = ref([])
 const syncing = ref(false)
 const syncError = ref(false)
 const changed = ref(0)
+const active = ref(false)
 let requestId = 0
 let syncId = 0
 const unsubscribeScope = onAccountScopeChange(() => {
   syncId++
   characters.value = new Map()
   syncing.value = false
+  if (active.value) sync()
 })
 onUnmounted(unsubscribeScope)
 
@@ -120,19 +122,23 @@ async function sync(forceReload = false) {
   changed.value = 0
   const ids = favorites.value.filter(f => f.type === 'character' && /^c\d+$/.test(f.id)).map(f => f.id)
   const releases = reminders.value.filter(e => e.kind === 'release').map(e => e.id)
+  const vnIds = favorites.value.filter(f => f.type === 'vn' && /^v\d+$/.test(f.id)).map(f => f.id)
   const updated = new Map()
+  const vnDates = new Map()
   const lookups = [
-    [ids, getCharacterList, 'id,name,original,birthday'],
-    [releases, getReleaseList, RELEASE_FIELDS]
+    [ids, getCharacterList, 'id,name,original,birthday', 'character'],
+    [releases, getReleaseList, RELEASE_FIELDS, 'release'],
+    [vnIds, getVnList, 'id,released', 'vn']
   ]
-  for (const [list, fetchRows, fields] of lookups) {
+  for (const [list, fetchRows, fields, kind] of lookups) {
     try {
       for (let i = 0; i < list.length; i += 40) {
         const res = await fetchRows(idFilter(list.slice(i, i + 40)), { fields, results: 40 }, { forceReload })
         if (!current()) return
         for (const row of res.results) {
-          if (fetchRows === getCharacterList) characters.value.set(row.id, row)
-          else updated.set(row.id, releaseEvent(row))
+          if (kind === 'character') characters.value.set(row.id, row)
+          else if (kind === 'release') updated.set(row.id, releaseEvent(row))
+          else vnDates.set(row.id, row.released)
         }
       }
     } catch {
@@ -141,12 +147,18 @@ async function sync(forceReload = false) {
     }
   }
   if (!current()) return
-  // Persist fetched birthdays in the favorite metadata, so they remain available
-  // after a restart without a network connection. Preserve concurrent edits.
+  // Persist fetched birthdays and refreshed release dates in the favorite metadata,
+  // so they remain available offline without overwriting newer manual/local data.
   const nextFavorites = favorites.value.map(favorite => {
     const row = favorite.type === 'character' ? characters.value.get(favorite.id) : null
-    return Array.isArray(row?.birthday)
-      ? { ...favorite, extra: { ...favorite.extra, birthday: row.birthday } } : favorite
+    const date = favorite.type === 'vn' ? vnDates.get(favorite.id) : null
+    const extra = { ...favorite.extra }
+    let changed = false
+    if (Array.isArray(row?.birthday)) { extra.birthday = row.birthday; changed = true }
+    if (typeof date === 'string' && date && (isDay(date) || (!isDay(extra.released) && !extra.released))) {
+      if (extra.released !== date) { extra.released = date; changed = true }
+    }
+    return changed ? { ...favorite, extra } : favorite
   })
   if (JSON.stringify(nextFavorites) !== JSON.stringify(favorites.value)) {
     try { replaceFavorites(nextFavorites, scope) } catch { syncError.value = true }
@@ -163,6 +175,7 @@ function refresh() {
   sync(true)
 }
 onIonViewWillEnter(() => {
+  active.value = true
   today.value = localDay()
   try {
     reminders.value = parseReminders(localStorage.getItem(REMINDERS_KEY))
@@ -170,6 +183,11 @@ onIonViewWillEnter(() => {
     showToast(t('storage'), 'error')
   }
   sync()
+})
+onIonViewWillLeave(() => {
+  active.value = false
+  syncId++
+  syncing.value = false
 })
 
 const specials = computed(() => favoriteEvents(favorites.value, characters.value))

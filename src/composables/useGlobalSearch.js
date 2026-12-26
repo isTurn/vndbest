@@ -70,8 +70,8 @@ export function useGlobalSearch(api, categories, normalize) {
     try {
       const data = await source.fetch()
       if (current !== generation) return
-      source.rows = data.results || []
-      source.more = !source.related && Boolean(data.more)
+      source.rows = Array.isArray(data?.results) ? data.results : []
+      source.more = !source.related && Boolean(data?.more)
       if (source.key === 'vn') addRelated(source.rows.filter(row => actionFor('vn', row) !== 'hide'))
     } catch {
       if (current === generation) source.failed = true

@@ -28,7 +28,12 @@ const loading = ref(false)
 const error = ref('')
 const loadedCount = ref(0)
 const includeCloud = ref(false)
-try { includeCloud.value = localStorage.getItem('vndbest_records_include_cloud') === '1' } catch { /* storage unavailable */ }
+const cloudSettingKey = scope => `vndbest_records_include_cloud:${scope.environment}:${scope.account}`
+function loadIncludeCloud(scope = captureAccountScope()) {
+  try { includeCloud.value = localStorage.getItem(cloudSettingKey(scope)) === '1' }
+  catch { includeCloud.value = false }
+}
+loadIncludeCloud()
 const year = ref(new Date().getFullYear())
 const priority = computed(() => readTitleLanguagePriority().value)
 const library = computed(() => collectTitles(rows.value, localItems.value, books.value, lengthVotes.value, priority.value))
@@ -130,8 +135,10 @@ async function load() {
 function toggleIncludeCloud(event) {
   const next = !!event.target.checked
   const previous = includeCloud.value
-  try { localStorage.setItem('vndbest_records_include_cloud', next ? '1' : '0') }
+  const scope = captureAccountScope()
+  try { localStorage.setItem(cloudSettingKey(scope), next ? '1' : '0') }
   catch { event.target.checked = previous; return }
+  if (!isCurrentAccountScope(scope)) return
   includeCloud.value = next
   if (!active) return
   if (next) load()
@@ -171,6 +178,7 @@ const unsubscribeScope = onAccountScopeChange(() => {
   invalidateExport()
   ++generation
   ++metadataGeneration
+  loadIncludeCloud()
   extraMetadata.value = readMetadataCache(captureAccountScope())
   metadataError.value = ''
   metadataProgress.value = 0

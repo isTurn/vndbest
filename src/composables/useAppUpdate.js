@@ -56,16 +56,16 @@ export function isNewer(a, b) {
 }
 
 export function useAppUpdate() {
-  const ignoredVersion = ref(localStorage.getItem(IGNORED_UPDATE_VERSION_KEY) || '')
+  let initialIgnored = ''
+  try { initialIgnored = localStorage.getItem(IGNORED_UPDATE_VERSION_KEY) || '' } catch { /* storage unavailable */ }
+  const ignoredVersion = ref(initialIgnored)
 
   function setIgnoredVersion(version) {
-    if (version) {
-      localStorage.setItem(IGNORED_UPDATE_VERSION_KEY, version)
-      ignoredVersion.value = version
-    } else {
-      localStorage.removeItem(IGNORED_UPDATE_VERSION_KEY)
-      ignoredVersion.value = ''
-    }
+    try {
+      if (version) localStorage.setItem(IGNORED_UPDATE_VERSION_KEY, version)
+      else localStorage.removeItem(IGNORED_UPDATE_VERSION_KEY)
+    } catch { /* keep memory state fallback */ }
+    ignoredVersion.value = version || ''
   }
 
   const isIgnored = computed(() => {

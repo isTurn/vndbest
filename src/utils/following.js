@@ -10,12 +10,17 @@ const numberOf = id => Number(id.slice(1))
 
 async function allPages(load) {
   const rows = []
-  for (let page = 1; ; page++) {
+  let previous = ''
+  for (let page = 1; page <= 1000; page++) {
     const result = await load(page)
     if (!Array.isArray(result?.results) || (result.more && !result.results.length)) throw new Error('Invalid page')
+    const signature = result.results.map(row => row?.id ?? JSON.stringify(row)).join(',')
+    if (result.more && signature === previous) throw new Error('Repeated page')
+    previous = signature
     rows.push(...result.results)
     if (!result.more) return rows
   }
+  throw new Error('Too many pages')
 }
 
 function rolesFor(row, target) {

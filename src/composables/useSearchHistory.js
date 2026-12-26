@@ -20,7 +20,17 @@ function loadFromStorage() {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY))
     if (Array.isArray(data)) {
-      return data.filter((it) => typeof it === 'string' && it.trim()).slice(0, MAX_ITEMS)
+      const seen = new Set()
+      return data
+        .filter(it => typeof it === 'string' && it.trim())
+        .map(it => it.trim().slice(0, MAX_LENGTH))
+        .filter(it => {
+          const key = it.toLowerCase()
+          if (!it || seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        .slice(0, MAX_ITEMS)
     }
   } catch {
     // 存储损坏时按空历史处理，不阻塞页面

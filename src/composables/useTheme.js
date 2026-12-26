@@ -56,7 +56,7 @@ export function useTheme() {
   })
 
   watch(themeMode, (newMode) => {
-    localStorage.setItem(THEME_KEY, newMode)
+    try { localStorage.setItem(THEME_KEY, newMode) } catch { /* storage unavailable */ }
     applyTheme()
   })
 
