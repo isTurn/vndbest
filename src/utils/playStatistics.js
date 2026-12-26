@@ -8,11 +8,10 @@ const duration = value => Number.isFinite(value) && value > 0 ? value : 0
 // title's length vote, including in years with no logged time for that title.
 export function summarizeLibrary(rows) {
   const all = { count: rows.length, completed: 0, ms: 0, rated: 0, scores: Array(10).fill(0) }
-  let scoreTotal = 0, undatedRated = 0
   const years = new Map()
   function period(day) {
     const year = Number(day.slice(0, 4))
-    if (!years.has(year)) years.set(year, { year, completed: 0, ms: 0, rated: 0, sum: 0 })
+    if (!years.has(year)) years.set(year, { year, completed: 0, ms: 0, rated: 0 })
     return years.get(year)
   }
   const sample = []
@@ -29,6 +28,8 @@ export function summarizeLibrary(rows) {
     if (rated) {
       all.rated++
       all.scores[Math.floor(row.score) - 1]++
+      if (validDay(row.voted)) period(row.voted).rated++
+      else if (dated) period(row.finished).rated++
     }
 
     let logged = 0

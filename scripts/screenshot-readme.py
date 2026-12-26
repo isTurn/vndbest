@@ -9,7 +9,7 @@
 并装好 Playwright 与 chromium：
 
     npm run dev -- --host 127.0.0.1 --port 5188 --strictPort
-    pip install playwright && playwright install chromium
+    pip install playwright Pillow && playwright install chromium
 
 脚本会向 localStorage 播种一批固定的收藏 / 游玩记录 / 关注 / 提醒数据（来自
 scripts/screenshot-seed.json），保证每次截图内容一致。产物：
@@ -59,19 +59,24 @@ SHOTS = [
     ('character-detail', '/#/character/c19634', '.page-container', 1200, None, None),
     ('release-detail', '/#/release/r47516', '.page-container', 1200, None, None),
     ('release-list', '/#/browse/releases', '.page-container', 1500, None, None),
-    # 搜索历史要「没搜过 + 有历史」才显示，必须先于 search 截
+    ('list', '/#/list', '.source-tabs', 800, None, None),
+    ('translations', '/#/translations', 'article.release', 800, 'official', None),
+    ('compare', '/#/compare', 'main.compare', 1000, None, None),
+    ('merge', '/#/merge', 'main', 500, 'preview-merge', None),
+    ('preferences', '/#/preferences', '.tool-panel', 500, None, None),
     ('search-history', '/#/library', '.page-container', 800, None, None),
     ('search', '/#/library', '.page-container', 600, 'fill-search', None),
     ('settings', '/#/settings', '.page-container', 800, None, None),
     ('cross-search', '/#/vn/v10957', '.page-container', 1500, 'expand-cross',
-     ('view', '跨站搜索')),
+     ('button', '跨站搜索')),
     ('records', '/#/records', '.heat', 1200, None, None),
-    ('records-heat', '/#/records', '.heat', 1200, None, ('.heat', '热力图')),
+    ('records-heat', '/#/records', '.heat', 1200, None, ('.report-card:has(.heat)', '热力图')),
+    ('period', '/#/records', '.heat', 600, 'period', None),
     ('discover', '/#/discover', '.page-container', 1800, None, None),
     ('calendar', '/#/calendar', '.page-container', 1500, None, None),
     ('following', '/#/following', '.page-container', 1200, None, None),
     ('backup', '/#/backup', 'main', 800, None, None),
-    ('offline', '/#/offline', 'main', 800, None, None),
+    ('offline', '/#/offline', 'main', 800, 'offline-edit', None),
 ]
 
 NAMES = [s[0] for s in SHOTS]
@@ -99,8 +104,9 @@ def build_seed(vns):
                 },
                 'rating': vn['rating'], 'released': vn['released'],
                 'collection': {
-                    'vote': 70 + (idx % 25), 'notes': '', 'started': None,
-                    'finished': None, 'lastmod': int(time.time()), 'labelIds': [2],
+                    'vote': 92 - idx if idx < 22 else None, 'notes': '', 'started': None,
+                    'finished': None, 'lastmod': int(time.time()) - idx,
+                    'labelIds': [2 if idx < 22 else [1, 3, 5][idx % 3]],
                 },
             },
             'createdAt': f'2026-0{1 + idx % 9}-1{idx % 9}T10:00:00.000Z',
@@ -173,7 +179,10 @@ def build_seed(vns):
     return {
         'vndb_lang': 'zh',
         'vndb_theme': 'light',
-        'vndb_local_favorites': favorites,
+        'vndb_local_favorites:scope:production:device': favorites,
+        'vndbest_picks:scope:production:device': {
+            'compare': ['v2002', 'v4'], 'skip': [], 'like': [], 'avoid': [],
+        },
         'vndb_play_log': {'books': books, 'timer': None},
         'vndbest_calendar_reminders': reminders,
         'vndb_saved_searches': saved,
@@ -228,28 +237,25 @@ SETTLE_JS = """() => {
 }"""
 
 
-async def wait_covers(page, timeout=20000):
-    """等所有封面加载完（ion-img 加载完会去掉 opacity-0）。"""
+async def wait_covers(page, timeout=25000):
+    """只等待视口内的图片，避免未触发的懒加载阻塞截图。"""
     try:
         await page.wait_for_function(
-            "() => document.querySelectorAll('ion-img').length > 0 && "
-            "document.querySelectorAll('ion-img.opacity-0').length === 0",
+            """() => [...document.querySelectorAll('ion-img.opacity-0, img')].every(img => {
+                const box = img.getBoundingClientRect();
+                return !box.width || box.bottom <= 0 || box.top >= innerHeight || img.complete;
+            })""",
             timeout=timeout,
         )
     except Exception:
-        pass  # 没有封面的页面（备份 / 离线空态）本来就没有 ion-img
+        print('    ! cover timeout')
 
 
 async def wait_loaded(page, timeout=25000):
     """等骨架屏消失。详情页在 loading 为真时渲染 .animate-pulse 占位块，
     截太早会拿到一整屏灰块。"""
-    try:
-        await page.wait_for_function(
-            "() => document.querySelectorAll('.animate-pulse').length === 0",
-            timeout=timeout,
-        )
-    except Exception:
-        print('    ! page still shows a skeleton placeholder')
+    await page.wait_for_selector('.animate-pulse, .sk, main p[role=status]:not(:empty)',
+                                 state='hidden', timeout=timeout)
 
 
 async def settle(page, ms=350):
@@ -259,17 +265,51 @@ async def settle(page, ms=350):
     await page.evaluate(SETTLE_JS)
 
 
+async def prepare_merge(page, seed):
+    """只在隔离的截图上下文提供示例差异，所有账号请求在本地响应。"""
+    favorites = seed['vndb_local_favorites:scope:production:device'][1:6]
+    seed.update(vndb_user_id='u123', vndb_api_token='screenshot')
+    seed['vndb_local_favorites:scope:production:u123'] = favorites
+    rows = [{'id': item['id'], 'vn': item['extra']['vn'], 'labels': [{'id': 2}],
+             'vote': 85 - i, 'notes': '完成全部路线' if not i else '',
+             'finished': '2026-05-12' if not i else None}
+            for i, item in enumerate(favorites)]
+
+    async def respond(route):
+        path = route.request.url.split('?')[0].split('/')[-1]
+        if path == 'authinfo':
+            await route.fulfill(json={'id': 'u123', 'permissions': ['listread']})
+        else:
+            await route.fulfill(json={'results': rows if path == 'ulist' else [], 'more': False})
+
+    await page.route('**/api/vndb/**', respond)
+
+
 async def do_action(page, action):
     """截图前的交互。返回是否成功。"""
+    if action == 'preview-merge':
+        await page.get_by_text('检查差异', exact=True).click()
+        await page.locator('fieldset summary').first.click()
+        await page.locator('fieldset input[type=radio]').first.check()
+        return True
+    if action == 'period':
+        await page.get_by_text('月报、季报与自定义统计', exact=True).click()
+        await page.get_by_text('本季度', exact=True).click()
+        return True
+    if action == 'offline-edit':
+        await page.locator('main summary').filter(has_text='STEINS;GATE').first.click()
+        return True
+    if action == 'official':
+        await page.get_by_role('button', name='筛选', exact=True).click()
+        await page.get_by_label('来源', exact=True).select_option('official')
+        await page.locator('article.release').first.wait_for()
+        return True
     if action == 'fill-search':
         # 输入后 useGlobalSearch 会按类型并发拉取；等结果分组真正渲染出来
         # （.space-y-5 > section 是分组容器，"搜索中..." 那个 loading 块不是）
         await page.fill('input[type="text"]', SEARCH_KEYWORD)
-        try:
-            await page.wait_for_selector('.page-container .space-y-5 > section', timeout=30000)
-        except Exception:
-            print('    ! search results did not appear')
-        await page.wait_for_timeout(1200)
+        await page.wait_for_selector('.page-container .space-y-5 > section', timeout=30000)
+        await page.wait_for_selector('h3 svg[aria-label]', state='hidden', timeout=30000)
         return True
     if action == 'expand-cross':
         await page.get_by_role('button').filter(has_text='跨站搜索').first.click()
@@ -282,12 +322,6 @@ async def do_action(page, action):
 async def do_scroll(page, scroll):
     """滚动到目标位置。scroll = ('card', 文字) 或 ('view', 文字)。"""
     mode, needle = scroll
-    if mode == 'view':
-        try:
-            await page.get_by_role('button').filter(has_text=needle).first.scroll_into_view_if_needed()
-        except Exception as exc:
-            print(f'    ! scroll target {needle} not found ({exc.__class__.__name__})')
-        return
     # 滚动踩过的坑（全部实测）：
     # 1) 直接给 ion-content 赋 scrollTop，会被 Ionic 的路由滚动管理复位（600ms 归 0）；
     # 2) scrollIntoView 会被 ion-router-outlet 里保留的隐藏页干扰；
@@ -297,7 +331,9 @@ async def do_scroll(page, scroll):
     # 再用 Ionic 官方 scrollToPoint 精确滚到该元素顶部。
     moved = await page.evaluate(
         """async ([anchor, label]) => {
-          let target = document.querySelector(anchor);
+          let target = anchor === 'button'
+            ? [...document.querySelectorAll('button')].find(b => b.textContent.includes(label))
+            : document.querySelector(anchor);
           if (!target) {
             target = [...document.querySelectorAll('h3, span, div')]
               .find(n => n.children.length === 0 && n.textContent.trim() === label);
@@ -329,23 +365,32 @@ async def grab(browser, seed, shot):
                                     color_scheme='light')
     page = await ctx.new_page()
     try:
-        # 先落一次 localStorage（同源即可），再冷启动进目标路由
-        await page.goto(BASE, wait_until='domcontentloaded')
+        # 空白同源页面可在应用初始化之前写入示例数据，避免首页重复请求。
+        await page.route('**/seed.html', lambda route: route.fulfill(content_type='text/html', body='<html></html>'))
+        await page.goto(BASE + '/seed.html')
+        seed = dict(seed)
+        if name == 'merge':
+            await prepare_merge(page, seed)
         await page.evaluate(SEED_JS, seed)
+        if name == 'offline':
+            await page.evaluate("""async () => {
+              const { downloadBook } = await import('/src/utils/offline.js');
+              localStorage.vndbest_options_v1 = JSON.stringify({characters:false, releases:false, covers:false});
+              await downloadBook('v2002', {environment:'production', check(){}, progress(){},
+                signal:new AbortController().signal});
+            }""")
         await page.goto(BASE + route, wait_until='domcontentloaded')
-        try:
-            await page.wait_for_selector(sel, timeout=15000)
-        except Exception as exc:
-            print(f'  ! {name}: selector {sel} not found ({exc.__class__.__name__})')
-        await wait_loaded(page)
+        await page.wait_for_selector(sel, timeout=25000)
         await page.wait_for_timeout(delay)
-        await wait_covers(page)
+        await wait_loaded(page)
         if action:
             await do_action(page, action)
-            await wait_covers(page, timeout=8000)
         if scroll:
             await do_scroll(page, scroll)
+        await wait_covers(page)
         await settle(page)
+        if 'NaN' in await page.locator('body').inner_text():
+            raise ValueError(f'{name}: invalid number in screenshot')
         path = os.path.join(TMP, f'{name}.png')
         await page.screenshot(path=path, full_page=False)
         print(f'  {name}.png  {os.path.getsize(path) // 1024} KB')
@@ -366,7 +411,8 @@ async def run(only, seed, png_only):
     os.makedirs(TMP, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch()
+        proxy = os.environ.get('SHOT_PROXY')
+        browser = await pw.chromium.launch(proxy={'server': proxy, 'bypass': '127.0.0.1,localhost'} if proxy else None)
         sem = asyncio.Semaphore(CONCURRENCY)
 
         async def guarded(shot):

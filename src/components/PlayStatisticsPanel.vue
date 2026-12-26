@@ -14,7 +14,7 @@ const props = defineProps({
 defineEmits(['fetch-metadata', 'clear-metadata'])
 const w = useWords()
 const completion = computed(() => props.summary.started
-  ? `${Math.round(props.summary.completed / props.summary.started * 100)}%`
+  ? `${Math.round(props.summary.all.completed / props.summary.started * 100)}%`
   : '—')
 const labels = {
   developers: ['开发会社', 'Developers', '開発会社'],
@@ -30,9 +30,9 @@ const labels = {
     <h3>{{ w('跨年累计与偏好', 'Lifetime totals and preferences', '全期間の累計と好み') }}</h3>
     <div class="stats-grid">
       <div><b>{{ summary.all.count }}</b><small>{{ w('作品', 'Titles', '作品') }}</small></div>
-      <div><b>{{ summary.completed }}</b><small>{{ w('已通关', 'Completed', 'クリア') }}</small></div>
+      <div><b>{{ summary.all.completed }}</b><small>{{ w('已通关', 'Completed', 'クリア') }}</small></div>
       <div><b>{{ summary.started }}</b><small>{{ w('已开始', 'Started', '開始') }}</small></div>
-      <div><b>{{ completion }}</b><small>{{ w('完成率（开始中）', 'Completion rate', '完了率') }}</small></div>
+      <div><b>{{ completion }}</b><small>{{ w('完成率', 'Completion rate', '完了率') }}</small></div>
     </div>
     <p class="basis">{{ w(
       '完成率只按有计时、明确游玩状态、开始/通关日期或时长的作品计算；仅收藏或评分不算开始。搁置和弃坑仅依据明确的状态标签。',

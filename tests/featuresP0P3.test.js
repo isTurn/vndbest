@@ -224,6 +224,13 @@ test('play statistics summarize cross-year completion, explicit statuses and on-
   assert.equal(summary.dropped, 1)
   assert.equal(summary.trends.find(row => row.year === 2024).completed, 1)
   assert.equal(summary.trends.find(row => row.year === 2025).completed, 1)
+  assert.deepEqual(summary.trends.map(row => row.rated), [1, 1])
+  const ratings = stats.summarizeLibrary([
+    { score: 8, voted: '2026-01-01', finished: '2025-12-31' },
+    { score: 9 }
+  ])
+  assert.equal(ratings.all.rated, 2)
+  assert.deepEqual(ratings.trends.map(row => [row.year, row.rated]), [[2026, 1], [2025, 0]])
   const prefs = stats.preferenceRanks(summary.sample, {})
   assert.ok(prefs.missing.includes('v1'))
   const dev = prefs.groups.find(group => group.key === 'developers')
