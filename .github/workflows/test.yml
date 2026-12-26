@@ -34,6 +34,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
+          cache-dependency-path: android/**/*.gradle*
       # ubuntu-latest 自带 Android SDK；不再使用会尝试安装已移除的 "tools"
       # 包的 setup-android 动作，直接用 sdkmanager 补装需要的平台和构建工具。
       - name: Install Android SDK 36

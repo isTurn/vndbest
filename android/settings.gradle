@@ -2,4 +2,16 @@ include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 
+// Capacitor 插件各自声明 buildscript 仓库；在它们求值前注入官方镜像，避免仅主工程能走镜像。
+gradle.beforeProject { project ->
+    if (project.parent != null) {
+        project.buildscript.repositories {
+            maven {
+                name = 'MavenCentralGoogleMirror'
+                url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            }
+        }
+    }
+}
+
 apply from: 'capacitor.settings.gradle'

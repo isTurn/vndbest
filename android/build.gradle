@@ -4,6 +4,11 @@ buildscript {
     
     repositories {
         google()
+        // Maven Central 官方镜像：CI 中 repo.maven.apache.org 偶发 429 限流，优先走镜像，mavenCentral 兜底。
+        maven {
+            name = 'MavenCentralGoogleMirror'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
         mavenCentral()
     }
     dependencies {
@@ -20,6 +25,10 @@ apply from: "variables.gradle"
 allprojects {
     repositories {
         google()
+        maven {
+            name = 'MavenCentralGoogleMirror'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
         mavenCentral()
     }
 }
