@@ -213,16 +213,21 @@ class IdbStorage {
 
   async clear() {
     const db = await this._getDb()
-    if (!db) return false
+    if (!db) return true
 
     return new Promise((resolve) => {
       try {
         const tx = db.transaction(this.storeName, 'readwrite')
         const store = tx.objectStore(this.storeName)
+        let settled = false
+        const realTx = 'oncomplete' in tx
+        const finish = ok => { if (!settled) { settled = true; resolve(ok) } }
+        tx.oncomplete = () => finish(true)
+        tx.onabort = tx.onerror = () => finish(false)
         const request = store.clear()
-
-        request.onsuccess = () => resolve(true)
-        request.onerror = () => resolve(false)
+        request.onerror = () => finish(false)
+        // Real IndexedDB transactions expose oncomplete; wait for commit.
+        request.onsuccess = () => { if (!realTx) finish(true) }
       } catch (err) {
         resolve(false)
       }
@@ -231,7 +236,7 @@ class IdbStorage {
 
   async count() {
     const db = await this._getDb()
-    if (!db) return 0
+    if (!db) return null
 
     return new Promise((resolve) => {
       try {
@@ -240,9 +245,9 @@ class IdbStorage {
         const request = store.count()
 
         request.onsuccess = () => resolve(request.result || 0)
-        request.onerror = () => resolve(0)
+        tx.onabort = request.onerror = () => resolve(null)
       } catch (err) {
-        resolve(0)
+        resolve(null)
       }
     })
   }
@@ -391,16 +396,16 @@ class CacheManager {
     this.cacheWriteOwners.clear()
     this.memory.clear()
     this.inFlightRequests.clear()
-    await this.idb.clear()
+    if (await this.idb.clear() === false) throw new Error('Could not clear persistent cache')
   }
 
   /**
    * 获取缓存状态及预估存储大小
    */
   async getStorageInfo() {
-    let usageBytes = 0
-    let totalBytes = 0
-    let idbCount = 0
+    let usageBytes = null
+    let totalBytes = null
+    let idbCount = null
 
     try {
       idbCount = await this.idb.count()
@@ -409,8 +414,8 @@ class CacheManager {
     if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.estimate) {
       try {
         const estimate = await navigator.storage.estimate()
-        usageBytes = estimate.usage || 0
-        totalBytes = estimate.quota || 0
+        if (Number.isFinite(estimate.usage)) usageBytes = estimate.usage
+        if (Number.isFinite(estimate.quota)) totalBytes = estimate.quota
       } catch (e) {
         console.warn('[CacheManager] storage.estimate error:', e)
       }
@@ -421,7 +426,7 @@ class CacheManager {
       idbCount,
       usageBytes,
       totalBytes,
-      formattedUsage: formatBytes(usageBytes),
+      formattedUsage: usageBytes == null ? null : formatBytes(usageBytes),
     }
   }
 }

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { getUserList } from '@/api/vndb'
+import { getUserList, getVnList } from '@/api/vndb'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { usePlayLog } from '@/composables/usePlayLog'
 import { getLengthVote, lengthVoteRevision } from '@/utils/lengthVote'
@@ -15,6 +15,9 @@ import { useWords } from '@/composables/useWords'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
+import { readTitleLanguagePriority } from '@/utils/persistedSettings'
+import PlayStatisticsPanel from '@/components/PlayStatisticsPanel.vue'
+import { summarizeLibrary, preferenceRanks, fetchMetadataBatch } from '@/utils/playStatistics'
 
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const w = useWords()
@@ -25,12 +28,33 @@ const loading = ref(false)
 const error = ref('')
 const loadedCount = ref(0)
 const year = ref(new Date().getFullYear())
-const priority = computed(() => {
-  try { return JSON.parse(localStorage.getItem('vndb_title_lang_priority') || '["zh-Hans","zh-Hant","ja","en"]') } catch { return ['zh-Hans', 'zh-Hant', 'ja', 'en'] }
-})
+const priority = computed(() => readTitleLanguagePriority().value)
 const library = computed(() => collectTitles(rows.value, localItems.value, books.value, lengthVotes.value, priority.value))
 const years = computed(() => reportYears(library.value, new Date().getFullYear()))
 const report = computed(() => buildReport(library.value, year.value))
+const summary = computed(() => summarizeLibrary(library.value))
+const extraMetadata = ref({})
+const metadataLoading = ref(false)
+const metadataError = ref('')
+const preferences = computed(() => preferenceRanks(summary.value.sample, extraMetadata.value))
+let metadataGeneration = 0
+async function loadPreferences() {
+  if (metadataLoading.value || !active) return
+  const scope = captureAccountScope()
+  const run = ++metadataGeneration
+  const current = () => active && run === metadataGeneration && isCurrentAccountScope(scope)
+  const ids = preferences.value.missing
+  if (!ids.length) return
+  metadataLoading.value = true
+  metadataError.value = ''
+  try {
+    const result = await fetchMetadataBatch(ids, getVnList)
+    if (!current()) return
+    extraMetadata.value = { ...extraMetadata.value, ...result }
+  } catch {
+    if (current()) metadataError.value = w('资料补全失败，已保留现有统计。', 'Metadata request failed; existing statistics are preserved.', '情報の取得に失敗しました。既存の集計は保持されています。')
+  } finally { if (run === metadataGeneration) metadataLoading.value = false }
+}
 const lengthVotes = computed(() => {
   void lengthVoteRevision.value
   const ids = new Set([...Object.keys(books.value), ...rows.value.map(item => item.vn?.id || item.id), ...localItems.value.map(item => item.vn?.id || item.id)])
@@ -65,7 +89,7 @@ async function load() {
         ...params,
         results: 100,
         sort: 'id',
-        fields: 'id, vote, voted, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
+        fields: 'id, vote, voted, started, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
       }), current, n => { if (current()) loadedCount.value = n })
       if (current()) rows.value = result
     }
@@ -106,13 +130,17 @@ async function exportPoster() {
 const unsubscribeScope = onAccountScopeChange(() => {
   invalidateExport()
   ++generation
+  ++metadataGeneration
+  extraMetadata.value = {}
+  metadataError.value = ''
+  metadataLoading.value = false
   rows.value = []
   isLoggedIn.value = /^u\d+$/.test(captureAccountScope().account)
   if (active) load()
 })
 onIonViewWillEnter(() => { active = true; load() })
-onIonViewWillLeave(() => { active = false; ++generation; invalidateExport(); loading.value = false })
-onBeforeUnmount(() => { active = false; ++generation; invalidateExport(); stopPrivacyWatch(); unsubscribeScope() })
+onIonViewWillLeave(() => { active = false; ++generation; ++metadataGeneration; invalidateExport(); loading.value = false; metadataLoading.value = false })
+onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; invalidateExport(); stopPrivacyWatch(); unsubscribeScope() })
 </script>
 
 <template>
@@ -134,6 +162,7 @@ onBeforeUnmount(() => { active = false; ++generation; invalidateExport(); stopPr
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
+        <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-error="metadataError" @fetch-metadata="loadPreferences" />
         <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p class="muted note">{{ t('noRecords') }}</p>
       </div>

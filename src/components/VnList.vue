@@ -8,7 +8,7 @@ import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { useImageLoader } from '@/composables/useImageLoader'
-import { prefetchFromItems } from '@/utils/imagePrefetch'
+import { useListWindow } from '@/composables/useListWindow'
 import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
 import SkeletonCard from './SkeletonCard.vue'
 import ErrorState from './ErrorState.vue'
@@ -323,22 +323,20 @@ function getAltTitle(item) {
 function getImage(item) { return item.vn?.image || item.image || null }
 function getReleased(item) { return item.vn?.released || item.released || '' }
 
-// 数据一到就预热当前这批封面，抵消 ion-img 的 IntersectionObserver 延迟
-watch(
-  () => props.items.filter(item => getItemAction(item) === 'show'),
-  (list) => {
-    prefetchFromItems(
-      list,
-      (it) => {
-        const img = getImage(it)
-        return img ? (img.thumbnail || img.url) : null
-      },
-      24,
-      { priority: true }
-    )
+const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow({
+  items: displayItems,
+  layout: computed(() => {
+    if (layoutMode.value === 'compact') return 'text'
+    return layoutMode.value === 'list' && props.compact ? 'list_compact' : layoutMode.value
+  }),
+  pickCover(item) {
+    if (getItemAction(item) !== 'show') return null
+    const image = getImage(item)
+    return image?.thumbnail || image?.url
   },
-  { immediate: true }
-)
+  props, loadMore: () => emit('loadMore')
+})
+
 function getOlang(item) { return item.vn?.olang || item.olang || '' }
 function getRating(item) { return item.vn?.rating || item.rating || null }
 // 自己的评分：收藏列表条目自带 vote；其它列表从收藏状态缓存里取（登录后自动批量拉取）
@@ -462,37 +460,11 @@ watch(
   { immediate: true }
 )
 
-// A page containing only hidden cards must not strand pagination.
-watch([filteredItems, () => props.hasMore, () => props.isLoading], () => {
-  if (props.items.length && !filteredItems.value.length && props.hasMore && !props.isLoading && !props.errorMsg) emit('loadMore')
-}, { immediate: true, flush: 'post' })
-
-// 触底加载逻辑
-const sentinel = ref(null)
-let observer = null
-
 onMounted(() => {
   updateWaterfallColumns()
   window.addEventListener('resize', updateWaterfallColumns)
-  observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && props.hasMore && !props.isLoading) {
-      emit('loadMore')
-    }
-  }, {
-    rootMargin: '400px' // 增加缓冲区
-  })
-
-  if (sentinel.value) {
-    observer.observe(sentinel.value)
-  }
 })
-
-onUnmounted(() => {
-  window.removeEventListener('resize', updateWaterfallColumns)
-  if (observer) {
-    observer.disconnect()
-  }
-})
+onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
 
 // 自定义排序下拉菜单逻辑
 const defaultSortOptions = [
@@ -572,12 +544,13 @@ function toggleReverse() {
     </div>
 
     <!-- 列表容器 -->
-    <div class="px-0.5">
+    <div ref="listRoot" class="px-0.5" :style="windowStyle">
       <!-- 1. 列表布局 -->
       <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid grid-cols-1 gap-3.5">
         <div
-          v-for="item in displayItems"
+          v-for="(item, index) in renderedItems"
           :key="item.id"
+          :data-index="start + index"
           class="relative flex items-stretch gap-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer overflow-hidden p-2"
           v-bind="itemBindings(item)"
           @click="handleItemClick(item)"
@@ -845,8 +818,9 @@ function toggleReverse() {
       <!-- 3. 纯标题文本布局 -->
       <div v-else-if="displayItems.length > 0 && layoutMode === 'compact'" class="divide-y divide-neutral-100 dark:divide-neutral-800 bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-xs">
         <div
-          v-for="item in displayItems"
+          v-for="(item, index) in renderedItems"
           :key="item.id"
+          :data-index="start + index"
           class="relative px-4 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-4"
           v-bind="itemBindings(item)"
           @click="handleItemClick(item)"

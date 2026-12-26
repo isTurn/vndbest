@@ -79,7 +79,15 @@ for (const name of ['VnList', 'ReleaseList']) {
     const props = reactive({ items: [{ id: 'v1', labels: [], image: { url: 'safe', sexual: 0 } }, { id: 'v2', labels: [], image: { url: 'secret', sexual: 2 } }], hasMore: true, isLoading: false, errorMsg: '', storageKey: 'layout', defaultLayout: 'list' })
     const prefetched = [], events = []
     const noop = () => {}
-    const env = { ref, computed, watch, usePrivacy, defineProps: () => props, defineEmits: () => event => events.push(event), defineExpose: noop, useRouter: () => ({}), useI18n: () => ({ t: x => x }), useImageLoader: () => ({}), useUlistStatus: () => ({ preloadStatuses: noop }), prefetchFromItems: (items, getUrl) => prefetched.push(...items.map(getUrl)), onMounted: noop, onUnmounted: noop, getReleaseImage: item => item.image, localStorage }
+    const env = { ref, computed, watch, usePrivacy, defineProps: () => props, defineEmits: () => event => events.push(event), defineExpose: noop, useRouter: () => ({}), useI18n: () => ({ t: x => x }), useImageLoader: () => ({}), useUlistStatus: () => ({ preloadStatuses: noop }), prefetchFromItems: (items, getUrl) => prefetched.push(...items.map(getUrl)), onMounted: noop, onUnmounted: noop, getReleaseImage: item => item.image, localStorage,
+      useListWindow({ items, pickCover, props, loadMore }) {
+        const run = () => {
+          prefetched.push(...items.value.map(pickCover).filter(Boolean))
+          if (props.items.length && !items.value.length && props.hasMore && !props.isLoading && !props.errorMsg) loadMore()
+        }
+        watch(items, run, { immediate: true })
+        return { listRoot: ref(null), sentinel: ref(null), start: computed(() => 0), renderedItems: computed(() => items.value), windowStyle: computed(() => ({})) }
+      } }
     new Function(...Object.keys(env), script(`components/${name}`))(...Object.values(env))
     assert.deepEqual(prefetched, ['safe'])
     setPrivacySettings('cardList', { nsfw_cover_vn: 3, nsfw_cover_release: 3 })

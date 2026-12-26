@@ -10,7 +10,7 @@ import { IonImg, IonSpinner } from '@ionic/vue'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { useImageLoader } from '@/composables/useImageLoader'
-import { prefetchFromItems } from '@/utils/imagePrefetch'
+import { useListWindow } from '@/composables/useListWindow'
 import { getReleaseImage } from '@/utils/releaseImage'
 import SkeletonCard from './SkeletonCard.vue'
 import ErrorState from './ErrorState.vue'
@@ -143,23 +143,6 @@ function getImage(item) {
   return getReleaseImage(item)
 }
 
-// 数据一到就预热封面，抵消 ion-img 的 IntersectionObserver 延迟
-watch(
-  () => props.items.filter(item => getItemAction(item) === 'show'),
-  (list) => {
-    prefetchFromItems(
-      list,
-      (it) => {
-        const img = getImage(it)
-        return img ? (img.thumbnail || img.url) : null
-      },
-      20,
-      { priority: true }
-    )
-  },
-  { immediate: true }
-)
-
 function hasCover(item) {
   const img = getImage(item)
   return !!(img && (img.thumbnail || img.url))
@@ -243,31 +226,22 @@ function toggleReverse() {
   emit('reverseChange', !props.reverse)
 }
 
-// A page containing only hidden cards must not strand pagination.
-watch([filteredItems, () => props.hasMore, () => props.isLoading], () => {
-  if (props.items.length && !filteredItems.value.length && props.hasMore && !props.isLoading && !props.errorMsg) emit('loadMore')
-}, { immediate: true, flush: 'post' })
-
-// ── 触底加载 ──
-const sentinel = ref(null)
-let observer = null
+const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow({
+  items: filteredItems,
+  layout: computed(() => isList.value && isCompact.value ? 'list_compact' : layoutMode.value),
+  pickCover(item) {
+    if (getItemAction(item) !== 'show') return null
+    const image = getImage(item)
+    return image?.thumbnail || image?.url
+  },
+  props, loadMore: () => emit('loadMore')
+})
 
 onMounted(() => {
   updateWaterfallColumns()
   window.addEventListener('resize', updateWaterfallColumns)
-  observer = new IntersectionObserver((entries) => {
-    if (entries[0].isIntersecting && props.hasMore && !props.isLoading) {
-      emit('loadMore')
-    }
-  }, { rootMargin: '400px' })
-
-  if (sentinel.value) observer.observe(sentinel.value)
 })
-
-onUnmounted(() => {
-  window.removeEventListener('resize', updateWaterfallColumns)
-  if (observer) observer.disconnect()
-})
+onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
 </script>
 
 <template>
@@ -327,13 +301,14 @@ onUnmounted(() => {
     </div>
 
     <!-- 列表容器 -->
-    <div class="px-0.5">
+    <div ref="listRoot" class="px-0.5" :style="windowStyle">
 
       <!-- ═══════════ 1. 卡片布局 (list) ═══════════ -->
       <div v-if="filteredItems.length > 0 && isList" class="grid grid-cols-1 gap-3">
         <div
-          v-for="item in filteredItems"
+          v-for="(item, index) in renderedItems"
           :key="item.id"
+          :data-index="start + index"
           class="relative rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer overflow-hidden p-2"
           @click="handleItemClick(item)"
         >
@@ -588,8 +563,9 @@ onUnmounted(() => {
       <!-- ═══════════ 3. 文本布局 (text) ═══════════ -->
       <div v-else-if="filteredItems.length > 0 && isText" class="divide-y divide-neutral-100 dark:divide-neutral-800 bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-xs">
         <div
-          v-for="item in filteredItems"
+          v-for="(item, index) in renderedItems"
           :key="item.id"
+          :data-index="start + index"
           class="relative px-3.5 py-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-3"
           @click="handleItemClick(item)"
         >

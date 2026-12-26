@@ -8,6 +8,11 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import VnList from '@/components/VnList.vue'
 import ListEditor from '@/components/ListEditor.vue'
+import SmartFolders from '@/components/SmartFolders.vue'
+import { matchesSmartFolder } from '@/utils/smartFolders'
+import { enqueueOffline } from '@/composables/useOfflineQueue'
+import { clearListTask, queueListFailures } from '@/utils/syncTasks'
+import { useWords } from '@/composables/useWords'
 import { getUserList, getUserListLabels, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
 import { applyAction, diffEntry, filterAndSort, systemLabels } from '@/utils/collection'
@@ -24,6 +29,9 @@ const router = useRouter()
 const { t } = useI18n({ useScope: 'global' })
 const { t: c } = useI18n({ useScope: 'local', messages })
 const { showToast } = useToast()
+const w = useWords()
+const smartRule = ref(null)
+const panelKey = ref(0)
 const { setStatusLabels, clearStatusCache } = useUlistStatus()
 const { localItems, folders, saveFolder, deleteFolder, changeLocalItems } = useLocalCollection()
 const labelText = l => getLabelName(l.id, l.label, t)
@@ -55,14 +63,22 @@ function session() {
   return `${scope.environment}:${scope.account}:${scope.generation}`
 }
 const query = () => ({
-  fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang},vn.titles{lang,title,latin}',
+  fields: 'id,vote,added,lastmod,started,finished,notes,labels{id,label},vn{id,title,alttitle,released,image{url,thumbnail,sexual},rating,votecount,olang,languages,length_minutes},vn.titles{lang,title,latin}',
   sort: sortBy.value, reverse: reverse.value,
   ...(activeLabel.value == null ? {} : { filters: ['label', '=', activeLabel.value] })
 })
 const { items: remote, loading, more, error, clear, fetchPage } = useCollectionPages(
   getUserList, query, session, e => translateError(e, t, 'list.error_fetching')
 )
-const items = computed(() => cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value))
+const items = computed(() => {
+  const rows = cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value)
+  return smartRule.value ? rows.filter(row => matchesSmartFolder(row, smartRule.value)) : rows
+})
+function applyRule(rule) {
+  if (busy.value || syncAccount()) return
+  smartRule.value = rule
+  if (activeLabel.value !== null) changeQuery(null)
+}
 const labels = computed(() => {
   if (cloud.value) return remoteLabels.value.length ? remoteLabels.value : systemLabels
   const counts = new Map()
@@ -112,6 +128,8 @@ function refresh() {
   fetchPage(true)
 }
 function switchSource(useCloud) {
+  panelKey.value++
+  smartRule.value = null
   cloud.value = useCloud
   labelRequest++
   clear()
@@ -224,6 +242,15 @@ function removeFolder(id) {
   } catch { folderError.value = c('storageError') }
 }
 
+async function downloadSelected() {
+  if (busy.value || !selected.value.size || syncAccount()) return
+  try {
+    const count = await enqueueOffline([...selected.value])
+    showToast(count ? w(`已加入离线队列：${count} 部`, `Queued offline: ${count}`, `オフラインに追加：${count}`) : w('所选作品已在队列中', 'Selected titles are already queued', '選択した作品は追加済みです'), 'success')
+  } catch {
+    showToast(w('无法加入离线队列，请检查账号和存储空间', 'Could not queue offline downloads. Check account and storage.', 'オフラインに追加できません。アカウントと空き容量を確認してください。'), 'error')
+  }
+}
 async function exportSelected() {
   if (busy.value || !selectedItems.value.length || syncAccount()) return
   busy.value = true
@@ -243,7 +270,7 @@ async function updateRemote(row, action) {
   const removing = action.type === 'remove'
   const next = removing ? null : applyAction(row, action, labels.value)
   const patch = removing ? null : diffEntry(row, next)
-  if (patch && !Object.keys(patch).length) return
+  if (patch && !Object.keys(patch).length) return true
   const result = removing ? await deleteVnListItem(row.id) : await patchVnListItem(row.id, patch)
   if (result?._status !== 204) throw new Error()
   if (!isCurrentAccountScope(scope) || account !== session()) return
@@ -256,19 +283,26 @@ async function updateRemote(row, action) {
 }
 async function perform(action) {
   if (busy.value || syncAccount()) return
-  const rows = editor.value ? [editor.value] : selectedItems.value
+  const wasEditor = !!editor.value
+  const rows = wasEditor ? [editor.value] : selectedItems.value
   if (!rows.length) return
   const source = c(cloud.value ? 'cloud' : 'local')
   if (action.type === 'remove' && !window.confirm(c('confirmRemove', { source, n: rows.length }))) return
+  const scope = captureAccountScope()
+  const batch = !wasEditor && ['status', 'add', 'unset', 'remove'].includes(action.type)
+  let index = 0
   busy.value = true
   const ticket = ++operationId
   editorError.value = ''
   try {
     if (cloud.value) {
       // Stop on first error or account change. Previously committed rows are deselected.
-      for (const row of rows) {
+      for (index = 0; index < rows.length; index++) {
+        const row = rows[index]
         if (account !== session() || ticket !== operationId || !active.value) return
+        const startedAt = Date.now()
         await updateRemote(row, action)
+        if (isCurrentAccountScope(scope)) clearListTask(scope, row.id, startedAt)
         if (account !== session() || ticket !== operationId) return
         selected.value = new Set([...selected.value].filter(id => id !== row.id))
       }
@@ -277,10 +311,11 @@ async function perform(action) {
     endSelection()
     showToast(t('vn.status.save_success'))
   } catch (e) {
+    if (cloud.value && batch) queueListFailures(scope, rows.slice(index), action, e)
     if (ticket !== operationId || account !== session()) return
     const message = cloud.value ? translateError(e, t, 'vn.status.save_error') : c('storageError')
-    if (editor.value) editorError.value = message
-    else showToast(`${c('failed', { n: selected.value.size })} ${message}`, 'error', 4500)
+    if (wasEditor && editor.value) editorError.value = message
+    else showToast(`${c('failed', { n: rows.length - index })} ${message}`, 'error', 4500)
   } finally {
     if (ticket === operationId) {
       busy.value = false
@@ -301,6 +336,9 @@ async function perform(action) {
     </AppHeader>
     <ion-content>
       <div class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
+        <SmartFolders :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy" :labels="labels"
+          :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
+          @apply="applyRule" />
         <div class="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-800">
           <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="rounded-lg py-2 font-medium"
             :disabled="busy" :class="cloud === remoteSource && 'bg-white shadow-xs dark:bg-neutral-700'" :aria-pressed="cloud === remoteSource"
@@ -346,6 +384,7 @@ async function perform(action) {
             <button class="control" @click="selected = new Set(list.displayItems.map(row => row.id))">{{ c('selectAll') }}</button>
             <button class="control" @click="selected = new Set()">{{ c('clear') }} ({{ selected.size }})</button>
             <button class="control" :disabled="!selected.size" @click="exportSelected">{{ c('export') }}</button>
+            <button class="control" :disabled="!selected.size" @click="downloadSelected">{{ w('离线下载', 'Download offline', 'オフライン保存') }}</button>
             <button class="control text-red-500" :disabled="!selected.size" @click="perform({ type: 'remove' })">{{ c('remove') }}</button>
             <div class="flex w-full flex-wrap gap-2">
               <select v-model="operation" class="control" :aria-label="t('vn.status.manage_labels')" @change="target = null">

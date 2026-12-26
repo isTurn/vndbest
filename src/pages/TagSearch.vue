@@ -21,11 +21,12 @@ const { translateTagName, reverseLookupTagName, searchTagsByZh } = useTranslatio
 const route = useRoute()
 const { getById } = useSavedSearches()
 
-const query = ref('')
-
-// 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
-const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
-if (routeQuery.value) query.value = routeQuery.value
+function initialQuery() {
+  const saved = getById(route.query.savedId)
+  if (saved?.type === 'tags' && typeof saved.filters?.query === 'string') return saved.filters.query
+  return typeof route.query.q === 'string' ? route.query.q : ''
+}
+const query = ref(initialQuery())
 const resultsPerPage = 25
 const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
   (request, page) => request.text
@@ -139,25 +140,21 @@ function setupObserver() {
   }
 }
 
-function applyFilters(filters) {
-  if (!filters) return
-  if (filters.query !== undefined) query.value = filters.query
-}
-
 function handleRefresh() {
   fetchTags(query.value, true)
 }
 
+// Ionic may reuse the same page for a different saved search. Preserve drafts on Back.
+const searchKey = () => JSON.stringify([route.query.savedId, route.query.edit, route.query.q])
+let appliedKey = searchKey()
+watch([() => route.name, searchKey], ([name, key]) => {
+  if (name !== 'TagSearch' || key === appliedKey) return
+  appliedKey = key
+  handleSearch(initialQuery())
+})
+
 onMounted(() => {
-  // 加载已保存的搜索参数
-  const savedId = route.query.savedId
-  if (savedId) {
-    const saved = getById(savedId)
-    if (saved && saved.filters) {
-      applyFilters(saved.filters)
-    }
-  }
-  fetchTags(query.value, true)
+  handleRefresh()
   setupObserver()
 })
 
@@ -201,7 +198,7 @@ const getCategoryClass = (category) => {
       :title="t('library.tags')"
       icon="lucide:tags"
       :loading="isLoading"
-      :filters="{ query }"
+      :filters="{ query: query.trim() }"
       @search="handleSearch"
       @clear="handleClear"
       @refresh="handleRefresh"

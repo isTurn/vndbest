@@ -169,7 +169,16 @@ defineExpose({
 
     <!-- Filters Slot -->
     <div class="relative z-20">
-      <slot name="filters"></slot>
+      <slot name="filters">
+        <button
+          v-if="localQuery.trim()"
+          type="button"
+          class="flex items-center gap-1.5 rounded-md bg-blue-50 px-3 py-2 text-xs font-medium text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
+          @click="handleSaveClick"
+        >
+          <Icon icon="lucide:bookmark" class="size-3.5" />{{ t('search.save') }}
+        </button>
+      </slot>
     </div>
 
     <!-- Results Slot -->

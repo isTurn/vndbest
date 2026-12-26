@@ -89,6 +89,9 @@ async function mount(t, initiallyOpen = true) {
     useI18n: () => ({ t: key => key }), dashboardMessages: {},
     useRouter: () => ({ push: route => calls.push(['push', route]) }),
     Icon: { render: () => null }, IonModal,
+    useWords: () => (...words) => words[0],
+    captureAccountScope: () => ({ environment: 'production', account: 'u1', generation: 1 }),
+    readAlerts: () => ({}), enableAlert() {}, disableAlert() {}, clearUnread() {},
     IonContent: { setup: (_, { slots }) => () => Vue.h('content', slots.default?.()) }
   }
   const code = script.content.replace(/^import .* from .*\r?\n/gm, '').replace('export default', 'return')

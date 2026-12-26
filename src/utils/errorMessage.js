@@ -20,6 +20,9 @@ export function translateError(err, t, fallbackKey = 'common.error') {
 
   // 2. 限流
   if (err.name === 'VndbRateLimitError' || err.status === 429) {
+    if (Number.isSafeInteger(err.retryAfter) && err.retryAfter > 0) {
+      return t('error.rate_limit_wait', { seconds: err.retryAfter })
+    }
     return t('error.rate_limit')
   }
 

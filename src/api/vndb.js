@@ -501,14 +501,22 @@ export async function getRandomVn(params = {}) {
  * 3. 获取特定 Visual Novel 的详细信息
  * POST /vn
  */
-export async function getVnDetail(id) {
-  return request('/vn', {
-    method: 'POST',
-    body: JSON.stringify({
+function vnDetailBody(id) {
+  return JSON.stringify({
       filters: ['id', '=', id],
       fields: 'id, title, alttitle, titles{lang,title,latin}, image{url,dims,sexual,violence,thumbnail,thumbnail_dims}, released, olang, description, relations{id,title,alttitle,titles{lang,title,latin},relation,relation_official,image{url,dims,thumbnail,sexual},rating,released,olang}, languages, platforms, developers{id,name}, rating, votecount, length, length_minutes, length_votes, tags{id,name,rating,spoiler,category,searchable}, staff{id,role,name,original}, va{note,staff{id,name,original},character{id,name,original,image{url,sexual}}}, screenshots{url,dims,thumbnail,thumbnail_dims,sexual}',
-    })
   })
+}
+
+export async function getVnDetail(id) {
+  return request('/vn', { method: 'POST', body: vnDetailBody(id) })
+}
+
+// Same environment and TTL as the detail view. Never start a network request.
+export async function getCachedVnDetail(id) {
+  const key = generateCacheKey('/vn', 'POST', vnDetailBody(id))
+  const cached = await cacheManager.get(key, { persistent: true })
+  return cached?.results?.find(vn => vn?.id === id)
 }
 
 /**

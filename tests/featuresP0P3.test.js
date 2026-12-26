@@ -1,0 +1,256 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const store = new Map()
+let quotaKey = null
+const storage = {
+  get length() { return store.size },
+  key(index) { return [...store.keys()][index] ?? null },
+  getItem(key) { return store.get(key) ?? null },
+  setItem(key, value) {
+    if (quotaKey === key) throw new Error('quota')
+    store.set(key, String(value))
+  },
+  removeItem(key) { store.delete(key) },
+  clear() { store.clear() }
+}
+Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
+const scope = await import('../src/utils/accountScope.js')
+const backup = await import('../src/utils/backup.js')
+const scoped = await import('../src/utils/scopedBackup.js')
+const smart = await import('../src/utils/smartFolders.js')
+const sync = await import('../src/utils/syncTasks.js')
+const links = await import('../src/utils/linkedEntries.js')
+const alerts = await import('../src/utils/savedSearchAlerts.js')
+const stats = await import('../src/utils/playStatistics.js')
+const win = await import('../src/utils/listWindow.js')
+
+const u1 = { environment: 'production', account: 'u1', generation: 1 }
+function signIn(environment = 'production', account = 'u1', token = 'synthetic-token') {
+  storage.setItem('vndb_use_sandbox', environment === 'sandbox' ? 'true' : 'false')
+  storage.setItem('vndb_api_token', token)
+  storage.setItem('vndb_user_id', account === 'device' ? '' : account)
+  return scope.refreshAccountScope()
+}
+function reset() {
+  store.clear(); quotaKey = null
+  signIn()
+}
+test.beforeEach(reset)
+
+test('scoped export excludes other accounts, legacy data and shared device keys; scoped restore touches only its scope', async () => {
+  const current = scope.captureAccountScope()
+  const k = (base, s = current) => scope.accountStorageKey(base, s)
+  const other = { environment: 'production', account: 'u2' }
+  storage.setItem(k('vndb_local_favorites'), JSON.stringify([{ id: 'v1', type: 'vn', title: 'Mine' }]))
+  storage.setItem(k('vndb_local_folders'), JSON.stringify([{ id: 9, label: 'Mine' }]))
+  storage.setItem(k('vndb_local_favorites', other), JSON.stringify([{ id: 'v2', type: 'vn', title: 'Other' }]))
+  storage.setItem('vndb_local_favorites', JSON.stringify([{ id: 'v3', type: 'vn', title: 'Legacy' }]))
+  storage.setItem('vndb_play_log', JSON.stringify({ books: { v1: { title: 'Shared' } }, timer: null }))
+  storage.setItem(k('vndbest_smart_folders'), JSON.stringify([{ id: 1, name: 'R', source: 'local', status: null, folder: null, minRating: 8, minVote: null, language: null, maxMinutes: null }]))
+  storage.setItem(k('vndbest_linked_entries'), JSON.stringify([{ vnId: 'v1', site: 'bangumi', url: 'https://bangumi.tv/subject/123' }]))
+  storage.setItem(k('vndb_saved_search_alerts'), JSON.stringify({ s1: { signature: 'x', baseline: ['v1'], unread: ['v1'], limit: 10 } }))
+  const raw = scoped.exportScopedBackup(current, storage)
+  assert.doesNotMatch(raw, /synthetic-token|Legacy|Other|Shared/)
+  const parsed = scoped.inspectScopedBackup(raw, current)
+  assert.equal(parsed.rows.length, 5)
+  assert.ok(parsed.rows.some(row => row.key.endsWith('vndbest_smart_folders:scope:production:u1')))
+  assert.throws(() => scoped.inspectScopedBackup(raw, { environment: 'sandbox', account: 'u1' }), /another account/)
+
+  const snapshot = []
+  const result = await scoped.restoreScoped(raw, 'replace', current, storage, async (data, reason) => snapshot.push({ data, reason }))
+  assert.equal(result.keys, 0)
+  assert.equal(snapshot.length, 0)
+  // A replace with only one key removes only this scope, not other scope or shared keys.
+  const oneKey = JSON.stringify({ format: 'vndbest-scoped-backup', version: 1, environment: 'production', account: 'u1', createdAt: new Date().toISOString(), values: { [k('vndb_local_favorites')]: [] } })
+  await scoped.restoreScoped(oneKey, 'replace', current, storage, async () => {})
+  assert.equal(storage.getItem(k('vndb_local_favorites')), '[]')
+  assert.ok(storage.getItem(k('vndb_local_favorites', other)))
+  assert.ok(storage.getItem('vndb_local_favorites'))
+  assert.ok(storage.getItem('vndb_play_log'))
+  assert.equal(storage.getItem(k('vndbest_smart_folders')), null)
+  assert.equal(storage.getItem('vndb_api_token'), 'synthetic-token')
+  assert.throws(() => scoped.inspectScopedBackup(JSON.stringify({ format: 'vndbest-scoped-backup', version: 1, environment: 'production', account: 'u1', createdAt: '', values: { 'vndb_local_favorites': [] } })), /outside this scope/)
+})
+
+test('scoped merge preserves current rows and rolls back a quota failure', async () => {
+  const current = scope.captureAccountScope()
+  const fav = scope.accountStorageKey('vndb_local_favorites', current)
+  const folders = scope.accountStorageKey('vndb_local_folders', current)
+  storage.setItem(fav, JSON.stringify([{ id: 'v1', type: 'vn', title: 'Existing' }]))
+  storage.setItem(folders, JSON.stringify([{ id: 8, label: 'Local' }]))
+  const incoming = JSON.stringify({ format: 'vndbest-scoped-backup', version: 1, environment: 'production', account: 'u1', createdAt: new Date().toISOString(), values: {
+    [fav]: [{ id: 'v2', type: 'vn', title: 'Imported', extra: { collection: { labelIds: [8] } } }],
+    [folders]: [{ id: 8, label: 'Imported' }]
+  } })
+  await scoped.restoreScoped(incoming, 'merge', current, storage, async () => {})
+  const rows = JSON.parse(storage.getItem(fav))
+  assert.equal(rows.length, 2)
+  const nextFolders = JSON.parse(storage.getItem(folders))
+  assert.equal(nextFolders.length, 2)
+  assert.notEqual(nextFolders[1].id, 8)
+  assert.deepEqual(rows.find(row => row.id === 'v2').extra.collection.labelIds, [nextFolders[1].id])
+  const before = storage.getItem(fav)
+  quotaKey = fav
+  await assert.rejects(scoped.restoreScoped(incoming, 'replace', current, storage, async () => {}), /quota/)
+  assert.equal(storage.getItem(fav), before)
+  quotaKey = null
+})
+
+test('smart folders validate strict schema, match known metadata and pick visible unique rows', async () => {
+  const rule = { id: 1, name: 'A', source: 'local', status: 5, folder: null, minRating: 8, minVote: 7.5, language: 'zh', maxMinutes: 1200 }
+  assert.equal(smart.isValidSmartFolders([rule]), true)
+  assert.equal(smart.isValidSmartFolders([{ ...rule, extra: true }]), false)
+  assert.equal(smart.isValidSmartFolders([{ ...rule, minRating: 11 }]), false)
+  assert.equal(smart.isValidSmartFolders([{ ...rule, status: null, folder: null, minRating: null, minVote: null, language: null, maxMinutes: null }]), false)
+  assert.equal(smart.isValidSmartFolders([rule, { ...rule, id: 2 }]), false)
+  const row = { id: 'v1', vote: 80, labels: [{ id: 5 }], vn: { rating: 85, languages: ['zh-Hans'], length_minutes: 900, image: { sexual: 0 } } }
+  assert.equal(smart.matchesSmartFolder(row, rule), true)
+  assert.equal(smart.matchesSmartFolder({ ...row, vn: { ...row.vn, languages: ['en'] } }, rule), false)
+  assert.equal(smart.matchesSmartFolder({ ...row, vote: null }, rule), false)
+  const rows = [row, { ...row, id: 'v2', vn: { ...row.vn, image: { sexual: 2 } } }, { ...row, id: 'v3' }]
+  const saved = storage
+  const current = scope.captureAccountScope()
+  assert.equal(smart.saveSmartFolders(current, [rule]), true)
+  assert.deepEqual(smart.readSmartFolders(current), [rule])
+  storage.setItem(scope.accountStorageKey(smart.SMART_FOLDERS_KEY, { environment: 'sandbox', account: 'u1' }), '[]')
+  assert.deepEqual(smart.readSmartFolders(current), [rule])
+  const original = (await import('../src/composables/usePrivacy.js')).getImageAction
+  const picked = smart.pickRandomId(rows, 5, (image) => image?.sexual === 2 ? 'hide' : 'show', () => 0)
+  assert.ok(picked === 'v1' || picked === 'v3')
+  const pages = []
+  const all = await smart.fetchDrawRows(async query => { pages.push(query.page); return query.page === 1 ? { results: [{ id: 'v1' }], more: true } : { results: [{ id: 'v2' }], more: false } }, {}, () => true)
+  assert.deepEqual(all.map(x => x.id), ['v1', 'v2'])
+  assert.deepEqual(pages, [1, 2])
+  await assert.rejects(smart.fetchDrawRows(async () => ({ results: [], more: true }), {}, () => true), /Incomplete/)
+})
+
+test('list failure queue keeps only first error and supports safe reconciliation and confirmation', async () => {
+  const current = scope.captureAccountScope()
+  const rows = [
+    { id: 'v1', lastmod: 100, labels: [{ id: 5 }, { id: 9 }] },
+    { id: 'v2', lastmod: 200, labels: [] }
+  ]
+  assert.equal(sync.queueListFailures(current, rows, { type: 'status', id: 2 }, { status: 429 }), true)
+  const tasks = sync.readListTasks(current)
+  assert.equal(tasks.length, 2)
+  assert.equal(tasks[0].error, 'rate')
+  assert.equal(tasks[1].error, 'pending')
+  assert.doesNotMatch(JSON.stringify(tasks), /title|notes|synthetic-token/)
+  assert.equal(sync.clearListTask(current, 'v1', Date.now() + 1000), true)
+  assert.equal(sync.readListTasks(current).length, 1)
+  assert.equal(sync.clearListTask(current, 'v2', Infinity), true)
+  assert.equal(sync.readListTasks(current).length, 0)
+  sync.queueListFailures(current, [rows[0]], { type: 'add', id: 9 }, null)
+  const task = sync.readListTasks(current)[0]
+  let prompts = []
+  const api = {
+    getAuthInfo: async () => ({ id: 'u1', permissions: ['listread', 'listwrite'] }),
+    getVnListItem: async () => ({ results: [{ ...rows[0], labels: [{ id: 5 }, { id: 9 }] }], more: false }),
+    patchVnListItem: async () => { throw new Error('must not patch already applied') },
+    deleteVnListItem: async () => { throw new Error('not used') }
+  }
+  const done = await sync.retryListTask(current, task, api, question => { prompts.push(question); return true }, () => true)
+  assert.equal(done.status, 'done')
+  assert.equal(prompts.length, 0)
+  assert.equal(sync.readListTasks(current).length, 0)
+  sync.queueListFailures(current, [rows[0]], { type: 'remove' }, null)
+  const removeTask = sync.readListTasks(current)[0]
+  let deletes = 0
+  const removing = await sync.retryListTask(current, removeTask, {
+    ...api, deleteVnListItem: async () => { deletes++; return { _status: 204 } }
+  }, question => { prompts.push(question); return false }, () => true)
+  assert.equal(removing.status, 'cancelled')
+  assert.equal(deletes, 0)
+  assert.equal(prompts.length, 1)
+  assert.equal(sync.queueListFailures({ environment: 'production', account: 'unverified' }, [rows[0]], { type: 'remove' }, null), false)
+})
+
+test('linked work entries validate exact HTTPS work pages and support add, edit and unlink', () => {
+  assert.equal(links.normalizeWorkUrl('bangumi', 'https://bgm.tv/subject/123'), 'https://bangumi.tv/subject/123')
+  assert.equal(links.normalizeWorkUrl('steam', 'https://store.steampowered.com/app/42/'), 'https://store.steampowered.com/app/42/')
+  assert.equal(links.normalizeWorkUrl('dlsite', 'https://www.dlsite.com/maniax/work/=/product_id/RJ123.html'), 'https://www.dlsite.com/maniax/work/=/product_id/RJ123.html')
+  for (const bad of ['http://bangumi.tv/subject/1', 'https://bangumi.tv/user/1', 'https://user:pass@bangumi.tv/subject/1', 'javascript:alert(1)', 'https://bangumi.tv/subject/1?x=1']) {
+    assert.equal(links.normalizeWorkUrl('bangumi', bad), null)
+  }
+  const current = scope.captureAccountScope()
+  const row = { vnId: 'v1', site: 'bangumi', url: 'https://bangumi.tv/subject/123' }
+  links.updateLink(current, 'v1', 'bangumi', row.url, undefined)
+  assert.deepEqual(links.readLinks(current), [row])
+  links.updateLink(current, 'v1', 'steam', 'https://store.steampowered.com/app/42/', undefined)
+  assert.equal(links.readLinks(current).length, 2)
+  links.updateLink(current, 'v1', 'bangumi', 'https://bangumi.tv/subject/124', row.url)
+  assert.equal(links.readLinks(current).find(item => item.site === 'bangumi').url, 'https://bangumi.tv/subject/124')
+  assert.throws(() => links.updateLink(current, 'v1', 'bangumi', 'https://evil.invalid/', 'https://bangumi.tv/subject/124'), /Invalid/)
+  links.updateLink(current, 'v1', 'bangumi', null, 'https://bangumi.tv/subject/124')
+  assert.equal(links.readLinks(current).length, 1)
+})
+
+test('saved-search alerts establish a baseline, keep only successful diffs and reset on filter changes', () => {
+  const current = scope.captureAccountScope()
+  const search = { id: 's1', type: 'vn', filters: { sortBy: 'rating' } }
+  alerts.enableAlert(current, search)
+  assert.equal(alerts.readAlerts(current).s1.baseline, null)
+  alerts.recordAlertCheck(current, search, ['v1', 'v2'], 2)
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, [])
+  alerts.recordAlertCheck(current, search, ['v2', 'v3'], 2)
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, ['v3'])
+  alerts.recordAlertCheck(current, { ...search, name: 'Renamed' }, ['v3', 'v4'], 2)
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, ['v3', 'v4'])
+  alerts.recordAlertCheck(current, { ...search, filters: { sortBy: 'title' } }, ['v4', 'v9'], 2)
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, ['v3', 'v4', 'v9'])
+  alerts.recordAlertCheck(current, { ...search, filters: { sortBy: 'title', minVotes: 5 } }, ['v9'], 1)
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, [])
+  assert.deepEqual(alerts.readAlerts(current).s1.baseline, ['v9'])
+  alerts.clearUnread(current, 's1')
+  assert.deepEqual(alerts.readAlerts(current).s1.unread, [])
+  alerts.pruneAlerts(current, [])
+  assert.deepEqual(alerts.readAlerts(current), {})
+})
+
+test('play statistics summarize cross-year completion, explicit statuses and on-demand preference coverage', async () => {
+  const rows = [
+    { id: 'v1', title: 'A', finished: '2024-02-01', score: 8.5, statuses: [2], started: '2024-01-01', days: { '2024-01-02': { ms: 3600000 } }, metadata: { developers: [{ id: 'p1', name: 'Dev' }] } },
+    { id: 'v2', title: 'B', finished: '2025-03-01', score: 9, statuses: [2], metadata: { developers: [{ id: 'p1', name: 'Dev' }], staff: [{ id: 's1', name: 'Writer', role: 'scenario' }], va: [], tags: [] } },
+    { id: 'v3', title: 'C', statuses: [3], metadata: {} },
+    { id: 'v4', title: 'D', statuses: [4], metadata: {} },
+    { id: 'v5', title: 'E', done: true, metadata: {} }
+  ]
+  const summary = stats.summarizeLibrary(rows)
+  assert.equal(summary.all.completed, 3)
+  assert.equal(summary.started, 5)
+  assert.equal(summary.stalled, 1)
+  assert.equal(summary.dropped, 1)
+  assert.equal(summary.trends.find(row => row.year === 2024).completed, 1)
+  assert.equal(summary.trends.find(row => row.year === 2025).completed, 1)
+  const prefs = stats.preferenceRanks(summary.sample, {})
+  assert.ok(prefs.missing.includes('v1'))
+  const dev = prefs.groups.find(group => group.key === 'developers')
+  assert.equal(dev.top[0].name, 'Dev')
+  let query
+  const batch = await stats.fetchMetadataBatch(['v1', 'v2', 'v1', 'bad'], async (filters, params, options) => {
+    query = { filters, params, options }
+    return { results: [{ id: 'v1', developers: [{ id: 'p1', name: 'Dev' }] }] }
+  })
+  assert.deepEqual(Object.keys(batch), ['v1'])
+  assert.equal(query.options.cache, false)
+  assert.equal(query.params.results, 2)
+  assert.deepEqual(query.filters[0], 'or')
+})
+
+test('list window keeps small lists complete, bounds large windows and prioritizes nearby/appended items', () => {
+  const items = Array.from({ length: 100 }, (_, i) => ({ id: `v${i}` }))
+  const heights = new WeakMap(items.map(item => [item, 100]))
+  const offsets = win.rowOffsets(items, heights, 64, 10)
+  assert.equal(offsets.length, 101)
+  assert.equal(offsets[1], 110)
+  assert.deepEqual(win.listWindow(offsets, 0, 400, true), { first: 0, start: 0, end: 12, before: 0, after: offsets[100] - offsets[12] })
+  const middle = win.listWindow(offsets, 5500, 400, true)
+  assert.equal(middle.start, middle.first - 8)
+  assert.ok(middle.end - middle.start < 40)
+  assert.deepEqual(win.listWindow(offsets.slice(0, 51), 0, 400, true), { first: 0, start: 0, end: 50, before: 0, after: 0 })
+  const near = win.nearbyItems(items, [0], 80)
+  assert.equal(near.length, new Set(near.map(row => row.id)).size)
+  assert.ok(near.some(row => row.id === 'v80'))
+  assert.ok(near.some(row => row.id === 'v1'))
+})

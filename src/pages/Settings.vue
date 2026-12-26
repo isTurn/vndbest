@@ -5,6 +5,7 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import StorageOverview from '@/components/StorageOverview.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -228,48 +229,6 @@ const availableTitleLangOptions = computed(() => {
   }))
 })
 
-// ====== 存储与缓存管理 ======
-const storageInfo = ref({
-  memoryCount: 0,
-  idbCount: 0,
-  usageBytes: 0,
-  formattedUsage: '0 B'
-})
-const isClearingCache = ref(false)
-const isLoadingStorage = ref(false)
-
-async function loadStorageInfo() {
-  isLoadingStorage.value = true
-  try {
-    const info = await cacheManager.getStorageInfo()
-    storageInfo.value = info
-  } catch (e) {
-    console.warn('获取存储信息失败:', e)
-  } finally {
-    isLoadingStorage.value = false
-  }
-}
-
-async function handleClearCache() {
-  if (isClearingCache.value) return
-  isClearingCache.value = true
-  try {
-    await cacheManager.clear()
-    storageInfo.value = {
-      memoryCount: 0,
-      idbCount: 0,
-      usageBytes: 0,
-      formattedUsage: '0 B'
-    }
-    showToast(t('settings.storage.clear_success'), 'success')
-  } catch (err) {
-    console.error('清空缓存失败:', err)
-    showToast(t('settings.storage.clear_failed'), 'error')
-  } finally {
-    isClearingCache.value = false
-  }
-}
-
 // ====== 游玩时长缓存（列表卡片上显示的「自己的游玩时长」） ======
 // 时长记录存在本地缓存里，平时后台每 6 小时自动从 VNDB 同步一次；
 // 这里给一个手动刷新入口，方便刚在网站上改完就立刻看到。
@@ -292,17 +251,8 @@ async function handleRefreshPlaytime() {
   }
 }
 
-watch(activeSection, (newSection) => {
-  if (newSection === 'storage') {
-    loadStorageInfo()
-  }
-}, { immediate: true })
-
 onMounted(() => {
   username.value = readUsername()
-  if (activeSection.value === 'storage') {
-    loadStorageInfo()
-  }
   // 已经选过自选浏览器时也要拉一次列表，才能把包名显示成应用名
   if (customBrowserPkg.value) loadInstalledBrowsers()
 })
@@ -581,6 +531,11 @@ const themeOptions = [
         </div>
 
         <template v-if="activeSection === 'root'">
+          <button @click="router.push('/sync')" class="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm font-semibold dark:border-neutral-700">
+            <Icon icon="lucide:refresh-cw" class="size-5 text-teal-500" />
+            {{ locale === 'zh' ? '同步中心' : locale === 'ja' ? '同期センター' : 'Sync center' }}
+            <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
+          </button>
           <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-3">
             <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.account_sync') }}</h2>
 
@@ -1210,34 +1165,7 @@ const themeOptions = [
               <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.storage.description') }}</p>
             </div>
 
-            <!-- 缓存统计概览卡片 -->
-            <div class="space-y-3 pt-2">
-              <div class="space-y-0.5">
-                <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.storage.cache_stats') }}</h3>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.storage.cache_stats_desc') }}</p>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div class="rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-3 flex flex-col justify-between">
-                  <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('settings.storage.estimated_size') }}</span>
-                  <span class="text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-1 tabular-nums">
-                    {{ isLoadingStorage ? '...' : storageInfo.formattedUsage }}
-                  </span>
-                </div>
-                <div class="rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-3 flex flex-col justify-between">
-                  <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('settings.storage.persistent_records') }}</span>
-                  <span class="text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-1 tabular-nums">
-                    {{ isLoadingStorage ? '...' : storageInfo.idbCount }}
-                  </span>
-                </div>
-                <div class="rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-3 flex flex-col justify-between">
-                  <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('settings.storage.memory_records') }}</span>
-                  <span class="text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-1 tabular-nums">
-                    {{ isLoadingStorage ? '...' : storageInfo.memoryCount }}
-                  </span>
-                </div>
-              </div>
-            </div>
+            <StorageOverview />
 
             <!-- 游玩时长缓存：列表卡片上显示的「自己的游玩时长」 -->
             <div class="pt-4 border-t border-neutral-100 dark:border-neutral-700/50 space-y-3">
@@ -1263,29 +1191,6 @@ const themeOptions = [
               </button>
             </div>
 
-            <!-- 清除缓存操作区 -->
-            <div class="pt-4 border-t border-neutral-100 dark:border-neutral-700/50 space-y-3">
-              <div class="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed bg-neutral-50/70 dark:bg-neutral-800/70 p-3 rounded-lg border border-neutral-100 dark:border-neutral-800">
-                <div class="flex items-start gap-2">
-                  <Icon icon="lucide:info" class="h-4 w-4 text-neutral-400 dark:text-neutral-500 shrink-0 mt-0.5" />
-                  <span>{{ t('settings.storage.clear_cache_desc') }}</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                @click="handleClearCache"
-                :disabled="isClearingCache"
-                class="w-full flex items-center justify-center gap-2 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 py-2.5 px-4 text-xs font-semibold text-red-600 dark:text-red-400 transition hover:bg-red-100 dark:hover:bg-red-900/40 active:bg-red-200 dark:active:bg-red-900/60 disabled:opacity-50"
-              >
-                <Icon
-                  :icon="isClearingCache ? 'lucide:loader' : 'lucide:trash-2'"
-                  class="h-4 w-4"
-                  :class="{ 'animate-spin': isClearingCache }"
-                />
-                <span>{{ isClearingCache ? t('settings.storage.clearing') : t('settings.storage.clear_cache') }}</span>
-              </button>
-            </div>
           </div>
         </template>
 

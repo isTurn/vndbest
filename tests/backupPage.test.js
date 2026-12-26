@@ -37,9 +37,12 @@ async function mount(t, rows = [row(1), row(2)], language = 0) {
   let enter
   const passthrough = { setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) }
   const env = {
-    ref: Vue.ref, computed: Vue.computed,
+    ref: Vue.ref, computed: Vue.computed, onBeforeUnmount: Vue.onBeforeUnmount,
     IonPage: passthrough, IonContent: passthrough,
-    Icon: { render: () => null }, AppHeader: { render: () => null },
+    Icon: { render: () => null }, AppHeader: { render: () => null }, WebDavPanel: { render: () => null },
+    captureAccountScope: () => ({ environment: 'production', account: 'u1' }),
+    onAccountScopeChange: () => () => {}, isCurrentAccountScope: () => true,
+    exportScopedBackup: unexpected, inspectScopedBackup: unexpected, restoreScoped: unexpected,
     onIonViewWillEnter: fn => { enter = fn },
     useWords: () => (...words) => words[language],
     useToast: () => ({ showToast: (...args) => toasts.push(args) }),

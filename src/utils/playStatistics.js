@@ -1,0 +1,123 @@
+import { validDay } from '../composables/usePlayLog.js'
+
+export const validScore = score => Number.isFinite(score) && score >= 1 && score <= 10
+const duration = value => Number.isFinite(value) && value > 0 ? value : 0
+
+// Input is one merged row per VN. A positive log anywhere suppresses the whole
+// title's length vote, including in years with no logged time for that title.
+export function summarizeLibrary(rows) {
+  const all = { count: rows.length, completed: 0, ms: 0, rated: 0, scores: Array(10).fill(0) }
+  let scoreTotal = 0, undatedRated = 0
+  const years = new Map()
+  function period(day) {
+    const year = Number(day.slice(0, 4))
+    if (!years.has(year)) years.set(year, { year, completed: 0, ms: 0, rated: 0, sum: 0 })
+    return years.get(year)
+  }
+  const sample = []
+  let started = 0, stalled = 0, dropped = 0, statuses = 0, timed = 0, undatedMs = 0, undatedDone = 0
+  for (const row of rows) {
+    const dated = validDay(row.finished)
+    const done = dated || row.done
+    if (done) {
+      all.completed++
+      if (dated) period(row.finished).completed++
+      else undatedDone++
+    }
+    const rated = validScore(row.score)
+    if (rated) {
+      all.rated++
+      all.scores[Math.floor(row.score) - 1]++
+    }
+
+    let logged = 0
+    for (const [day, entry] of Object.entries(row.days || {})) {
+      const ms = duration(entry?.ms)
+      if (!ms || !validDay(day)) continue
+      period(day).ms += ms
+      logged += ms
+    }
+    const measured = logged || duration(row.ms)
+    const ms = measured || duration(row.lengthMs)
+    if (ms) {
+      timed++
+      all.ms += ms
+      if (!logged) {
+        if (!measured && dated) period(row.finished).ms += ms
+        else undatedMs += ms
+      }
+    }
+
+    // A wishlist, a rating or a modification timestamp alone is not a start.
+    const played = done || ms > 0 || validDay(row.started) || row.statuses?.some(id => id >= 1 && id <= 4)
+    if (played) {
+      started++
+      if (row.statuses?.length) statuses++
+      if (!done && row.statuses?.includes(3)) stalled++
+      if (!done && row.statuses?.includes(4)) dropped++
+    }
+    if (played || rated) sample.push(row)
+  }
+  return { all, started, stalled, dropped, statuses, timed, undatedMs, undatedDone, sample,
+    trends: [...years.values()].sort((a, b) => b.year - a.year) }
+}
+
+export const metadataLimit = 10
+const fields = ['developers', 'staff', 'va', 'tags']
+export function titleMetadata(vn) {
+  return Object.fromEntries(fields.filter(key => Array.isArray(vn?.[key])).map(key => [key, vn[key]]))
+}
+
+// Empty arrays are known responses, not invitations to keep fetching a VN.
+const dimensions = {
+  developers: vn => vn.developers,
+  art: vn => vn.staff?.filter(person => person?.role === 'art'),
+  scenario: vn => vn.staff?.filter(person => person?.role === 'scenario'),
+  voice: vn => vn.va?.map(entry => entry?.staff),
+  tags: vn => vn.tags?.filter(tag => tag?.category === 'cont' && tag.spoiler === 0 && tag.searchable !== false && tag.rating > 0)
+}
+
+export function preferenceRanks(sample, extra = {}) {
+  const missing = []
+  const groups = Object.keys(dimensions).map(key => ({ key, covered: 0, entries: new Map() }))
+  for (const row of sample) {
+    const vn = { ...row.metadata, ...extra[row.id] }
+    if (fields.some(key => !Array.isArray(vn[key]))) missing.push(row.id)
+    for (const group of groups) {
+      const seen = new Set()
+      for (const credit of dimensions[group.key](vn) || []) {
+        const id = credit?.id
+        const name = [credit?.name, credit?.original].find(value => typeof value === 'string' && value.trim())
+        if (!name || !/^[psg]\d+$/.test(id) || seen.has(id)) continue
+        seen.add(id)
+        const entry = group.entries.get(id) || { id, name: name.trim(), count: 0, rated: 0, sum: 0 }
+        entry.count++
+        if (validScore(row.score)) { entry.rated++; entry.sum += row.score }
+        group.entries.set(id, entry)
+      }
+      if (seen.size) group.covered++
+    }
+  }
+  return { count: sample.length, missing, groups: groups.map(({ key, covered, entries }) => ({
+    key, covered, top: [...entries.values()].sort((a, b) => b.count - a.count || b.rated - a.rated || a.id.localeCompare(b.id))
+      .slice(0, 10).map(({ sum, ...entry }) => ({ ...entry, mean: entry.rated ? (sum / entry.rated).toFixed(2) : '—' }))
+  })) }
+}
+
+// A single explicit click makes at most one bounded request. Do not persist a
+// personalized set of IDs in the public API cache or accept unrelated results.
+export async function fetchMetadataBatch(ids, query) {
+  const batch = [...new Set(ids.filter(id => /^v\d+$/.test(id)))].slice(0, metadataLimit)
+  if (!batch.length) return {}
+  const filters = batch.map(id => ['id', '=', id])
+  const response = await query(filters.length === 1 ? filters[0] : ['or', ...filters], {
+    fields: 'id,developers{id,name},staff{id,name,original,role},va{staff{id,name,original}},tags{id,name,category,spoiler,searchable,rating}',
+    results: batch.length
+  }, { cache: false })
+  if (!Array.isArray(response?.results)) throw new Error('Invalid VN metadata')
+  const result = {}
+  for (const vn of response.results) {
+    if (batch.includes(vn?.id)) result[vn.id] = titleMetadata(vn)
+  }
+  return result
+}

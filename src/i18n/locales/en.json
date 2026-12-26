@@ -1021,6 +1021,7 @@
     "environment_invalid": "The saved API environment is unreadable. Requests are blocked. Open Settings to explicitly repair the environment.",
     "timeout": "Request timed out. Check your network and retry.",
     "rate_limit": "Too many requests. Please try again later.",
+    "rate_limit_wait": "Too many requests. Try again in {seconds} seconds.",
     "network": "Network unavailable. Check your connection."
   },
   "save_search": {

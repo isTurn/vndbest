@@ -19,19 +19,43 @@ import { usePrivacy, getImageNsfwLevel } from '@/composables/usePrivacy'
 import { useTranslation } from '@/composables/useTranslation'
 import { useImageLoader } from '@/composables/useImageLoader'
 import { useToast } from '@/composables/useToast'
+import { useWords } from '@/composables/useWords'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { getReleaseImage, getReleaseImageUrl } from '@/utils/releaseImage'
 import { prefetchFromItems } from '@/utils/imagePrefetch'
 import { buildSavedSearchQuery } from '@/utils/homeSearch'
 import { readHomeLayout, visibleSearches, homeModules } from '@/utils/homeLayout'
 import { dashboardMessages } from '@/i18n/homeDashboard'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
+import { readAlerts, recordAlertCheck, clearUnread, pruneAlerts } from '@/utils/savedSearchAlerts'
 
 const router = useRouter()
 const { t, locale } = useI18n()
 const { t: label } = useI18n({ useScope: 'local', messages: dashboardMessages })
 const { showToast } = useToast()
+const w = useWords()
 const { getCardAction, getImageAction } = usePrivacy()
 const { list: searches } = useSavedSearches()
+const alerts = ref({})
+function refreshAlerts() {
+  try {
+    const scope = captureAccountScope()
+    if (scope.account === 'unverified') { alerts.value = {}; return }
+    pruneAlerts(scope, searches.value.map(item => item.id))
+    alerts.value = readAlerts(scope)
+  } catch { alerts.value = {} }
+}
+function clearAlert(id) {
+  try {
+    const scope = captureAccountScope()
+    clearUnread(scope, id)
+    refreshAlerts()
+  } catch { showToast(label('failed'), 'error') }
+}
+const unread = id => alerts.value[id]?.unread?.length || 0
+const stopAlertScope = onAccountScopeChange(refreshAlerts)
+onUnmounted(stopAlertScope)
+refreshAlerts()
 const { list: recent, isEmpty: recentEmpty, clear, toPath } = useRecentViews()
 const { reverseLookupTagName, reverseLookupTraitName, translateTagName, translateTraitName } = useTranslation()
 const images = useImageLoader()
@@ -62,6 +86,7 @@ const birthdays = computed(() => [0, 1].map(offset => {
 function syncContext() {
   today.value = new Date()
   login.value = Boolean(localStorage.getItem('vndb_api_token')?.trim())
+  refreshAlerts()
 }
 syncContext()
 onIonViewWillEnter(syncContext)
@@ -109,12 +134,14 @@ watch(jobs, tasks => {
   pump()
 }, { immediate: true, deep: true })
 onUnmounted(() => { disposed = true; queue.length = 0 })
+watch(() => manager.value, open => { if (!open) refreshAlerts() })
 function retry(key) {
   const job = jobs.value.find(task => task.key === key)
   if (job && !sections.value[key]?.loading) { enqueue(job, true); pump() }
 }
 async function load(job, state) {
   const { id, key, count, date, type, filters, personal, loggedIn } = job
+  const scope = captureAccountScope()
   const options = personal ? { cache: false } : { ...cache, forceReload: state.force }
   try {
     if (personal && !loggedIn) { state.error = 'login'; return }
@@ -136,9 +163,15 @@ async function load(job, state) {
       else if (type === 'traits' && term) res = await searchTraits(reverseLookupTraitName(term), { results: count })
       else res = await loaders[type](query.filters, { results: count, sort: query.sort, reverse: query.reverse }, options)
     }
-    if (disposed || sections.value[key] !== state) return
+    if (disposed || sections.value[key] !== state || !isCurrentAccountScope(scope)) return
     if (!Array.isArray(res?.results)) { state.error = 'failed'; return }
     let items = res.results.slice(0, count)
+    if (id === 'saved') {
+      try {
+        recordAlertCheck(scope, { id: key, type, filters }, items.map(item => item.id), items.length)
+        if (isCurrentAccountScope(scope)) alerts.value = readAlerts(scope)
+      } catch { /* Alerts are optional; a full storage area must not break results. */ }
+    }
     if (id === 'birthday') items = [...new Map(items.map(item => [item.original || item.name || item.id, item])).values()]
     state.items = items
     if (id !== 'saved') prefetchFromItems(items, item => {
@@ -293,8 +326,9 @@ function closeUpdate(options) {
             <div class="space-y-4">
               <article v-for="group in groups(id)" :key="group.key" class="panel">
                 <header>
-                  <h2 class="flex min-w-0 items-center gap-2"><Icon :icon="SEARCH_TYPE_MAP[group.type].icon" class="size-4 shrink-0 text-amber-500" /><span class="truncate">{{ group.title }}</span><Icon v-if="group.pinned" icon="lucide:star" class="size-4" /></h2>
+                  <h2 class="flex min-w-0 items-center gap-2"><Icon :icon="SEARCH_TYPE_MAP[group.type].icon" class="size-4 shrink-0 text-amber-500" /><span class="truncate">{{ group.title }}</span><Icon v-if="group.pinned" icon="lucide:star" class="size-4" /><span v-if="unread(group.key)" class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{{ unread(group.key) }} {{ w('新增', 'new', '新着') }}</span></h2>
                   <button class="ml-auto p-1" :disabled="sections[group.key]?.loading" :aria-label="label('refresh')" @click="retry(group.key)"><Icon icon="lucide:refresh-cw" class="size-4" /></button>
+                  <button v-if="unread(group.key)" class="shrink-0 text-amber-600" @click="clearAlert(group.key)">{{ w('清除提醒', 'Clear alerts', '通知をクリア') }}</button>
                   <button class="shrink-0" @click="router.push(group.path)">{{ t('home.view_all') }}</button>
                 </header>
                 <div v-if="sections[group.key]?.loading" class="animate-pulse h-16 rounded-lg bg-neutral-100 dark:bg-neutral-800"></div>

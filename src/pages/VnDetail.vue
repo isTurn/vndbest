@@ -29,6 +29,8 @@ import { usePrivacy, privacySettings } from '@/composables/usePrivacy'
 import { useTranslation } from '@/composables/useTranslation'
 import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
+import LinkedWorks from '@/components/LinkedWorks.vue'
+import { readTitleLanguagePriority } from '@/utils/persistedSettings'
 import { buildCrossSearchLinks, buildCrossSearchTitles, pickDefaultTitle, openCrossSearchSite } from '@/utils/crossSearch'
 import { openExternalUrl, getReleaseLinkBrowserMode, getCrossSearchBrowserMode } from '@/utils/linkOpener'
 import { useClipboard } from '@/composables/useClipboard'
@@ -101,6 +103,7 @@ function handleToggleVnFavorite() {
       released: vn.value.released,
       vn: {
         id: vn.value.id, titles: vn.value.titles, image: vn.value.image, released: vn.value.released,
+        languages: vn.value.languages, length_minutes: vn.value.length_minutes,
         olang: vn.value.olang, rating: vn.value.rating, votecount: vn.value.votecount,
         title: vn.value.title, alttitle: vn.value.alttitle
       }
@@ -1812,7 +1815,7 @@ function getPlatformIcon(platform) {
 function getTitle(v) {
   if (!v) return ''
   if (v.titles && v.titles.length > 0) {
-    const priority = JSON.parse(localStorage.getItem('vndb_title_lang_priority') || '["zh-Hans", "zh-Hant", "ja", "en"]')
+    const priority = readTitleLanguagePriority().value
     for (const lang of priority) {
       const match = v.titles.find(t => t.lang === lang)
       if (match) return match.title
@@ -2062,6 +2065,7 @@ onUnmounted(stopAccountScope)
           </div>
 
           <!-- 跨站搜索（显眼入口：内联在信息卡里，点击展开全部站点） -->
+          <LinkedWorks v-if="vn?.id" :vn-id="vn.id" />
           <div v-if="crossSearchGroups.length">
             <button
               type="button"

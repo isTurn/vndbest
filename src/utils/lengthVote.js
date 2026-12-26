@@ -90,6 +90,15 @@ export function getLengthVote(vnId) {
   return { ...entry, vnId: id }
 }
 
+// The sync center only needs the pending summary, not notes or remote records.
+export function listLengthDrafts(scope = captureAccountScope()) {
+  if (!isCurrentAccountScope(scope)) return []
+  return Object.entries(readAll(scope))
+    .filter(([id, entry]) => /^v[1-9]\d*$/.test(id) && isLengthVoteDirty(entry))
+    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+    .map(([id, entry]) => ({ id, minutes: entry.minutes, conflict: !!entry.conflict, revision: entry.revision, error: entry.syncError }))
+}
+
 /** 是否已经录过时长 */
 export function hasLengthVote(vnId) {
   return !!getLengthVote(vnId)
@@ -130,7 +139,7 @@ export function markLengthVoteSynced(vnId, expectedRevision, expectedScope = cap
   const id = normalizeId(vnId)
   const all = readAll(expectedScope)
   if (!all[id] || all[id].revision !== expectedRevision) return false
-  const { remote, ...entry } = all[id]
+  const { remote, syncError, ...entry } = all[id]
   all[id] = { ...entry, dirty: false, conflict: false, syncedAt: Math.max(Date.now(), entry.updatedAt) }
   writeAll(all, expectedScope)
   return true
@@ -293,6 +302,22 @@ export async function runHiddenPage(url, code, { timeout = 20000, fallbackDelay 
  *               NO_WIDGET / NO_RELEASES / NO_LANG / 其它文本
  */
 export async function syncLengthVote(vnId, entry, expectedScope = captureAccountScope()) {
+  const result = await submitLengthVote(vnId, entry, expectedScope)
+  if (!result.ok && entry?.revision && isCurrentAccountScope(expectedScope)) {
+    const id = normalizeId(vnId)
+    const all = readAll(expectedScope)
+    if (all[id]?.revision === entry.revision && isLengthVoteDirty(all[id])) {
+      // Never persist arbitrary text returned by the web view.
+      const known = ['NOT_NATIVE', 'TIMEOUT', 'FORBIDDEN', 'NOT_LOGGED_IN', 'ACCOUNT_MISMATCH',
+        'ACCOUNT_UNVERIFIED', 'ENVIRONMENT_UNSUPPORTED', 'NO_WIDGET', 'NO_RELEASES', 'NO_LANG']
+      all[id].syncError = known.includes(result.error) ? result.error : 'FAILED'
+      writeAll(all, expectedScope)
+    }
+  }
+  return result
+}
+
+async function submitLengthVote(vnId, entry, expectedScope) {
   if (!isCurrentAccountScope(expectedScope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
   if (expectedScope.environment !== 'production') return { ok: false, error: 'ENVIRONMENT_UNSUPPORTED' }
   if (!/^u\d+$/.test(expectedScope.account)) return { ok: false, error: 'NOT_LOGGED_IN' }

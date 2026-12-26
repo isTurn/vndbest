@@ -40,7 +40,7 @@ export const isLegacyFavoritesImportKey = key => /^vndb_legacy_favorites_import:
 // Backup allowlists should match ONLY these known bases and this exact suffix.
 export const ACCOUNT_STORAGE_BASES = Object.freeze([
   'vndb_local_favorites', 'vndb_local_folders', 'vndb_ulist_status_cache',
-  'vndb_length_votes', 'vndb_length_votes_fetched_at'
+  'vndb_length_votes', 'vndb_length_votes_fetched_at', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts'
 ])
 export function isAccountStorageKey(key, base) {
   const bases = base ? ACCOUNT_STORAGE_BASES.filter(value => value === base) : ACCOUNT_STORAGE_BASES

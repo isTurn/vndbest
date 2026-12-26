@@ -21,6 +21,32 @@ export async function archive(store, method, ...args) {
     tx.onerror = () => reject(tx.error || request.error || new Error('Storage failed'))
   })
 }
+// Only books need cancellable writes. Opening the database can itself outlive
+// the originating job; check ownership again inside the transaction as well.
+export async function changeBooks({ put, remove }, { signal, check }) {
+  const db = await database()
+  check()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('books', 'readwrite')
+    const store = tx.objectStore('books')
+    const abort = () => {
+      try { tx.abort() } catch { /* already committed or aborted */ }
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    const cleanup = () => signal.removeEventListener('abort', abort)
+    tx.oncomplete = () => { cleanup(); resolve() }
+    tx.onabort = () => { cleanup(); reject(tx.error || new Error('Book change aborted')) }
+    try {
+      const last = put ? store.put(put) : remove.map(key => store.delete(key)).at(-1)
+      last.onsuccess = () => {
+        try { check() } catch { abort() }
+      }
+    } catch (error) {
+      abort()
+      reject(error)
+    }
+  })
+}
 export async function snapshot(data, reason) {
   const { backupBytes } = await import('./backup.js')
   backupBytes(data)

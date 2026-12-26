@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { computed, effectScope, ref, watch } from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { buildReport, chartHeight, collectTitles, hours, loadLibrary, reportYears } from '../src/utils/playReport.js'
+import { summarizeLibrary, preferenceRanks, fetchMetadataBatch } from '../src/utils/playStatistics.js'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange, refreshAccountScope } from '../src/utils/accountScope.js'
 import { refreshPrivacySettings, setPrivacySettings, usePrivacy } from '../src/composables/usePrivacy.js'
 import { messages } from '../src/i18n/playLog.js'
@@ -36,7 +37,10 @@ function component(t, { deferSave = false } = {}) {
     useI18n: () => ({ t: key => key, locale: ref('en') }), useWords: () => () => '',
     useLocalCollection: () => ({ localItems }), usePlayLog: () => ({ books: ref({}) }),
     getLengthVote: () => null, lengthVoteRevision: ref(0),
+    readTitleLanguagePriority: () => ({ value: ['zh-Hans', 'zh-Hant', 'ja', 'en'] }),
     loadLibrary, collectTitles, reportYears, buildReport, hours, chartHeight,
+    summarizeLibrary, preferenceRanks, fetchMetadataBatch, PlayStatisticsPanel: { render: () => null },
+    getVnList: async () => ({ results: [] }),
     captureAccountScope, isCurrentAccountScope, onAccountScopeChange, usePrivacy, messages,
     getUserList: async () => ({ results: [], more: false }),
     renderPoster: (report, translate, current) => {

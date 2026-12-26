@@ -1020,6 +1020,7 @@
     "environment_invalid": "无法读取已保存的 API 环境，请求已被阻止。请前往设置，明确选择环境进行修复。",
     "timeout": "请求超时，请检查网络后重试",
     "rate_limit": "请求过于频繁，请稍后重试",
+    "rate_limit_wait": "请求过于频繁，请等待 {seconds} 秒后重试。",
     "network": "网络连接失败，请检查网络设置"
   },
   "save_search": {

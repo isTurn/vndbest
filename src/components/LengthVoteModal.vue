@@ -376,7 +376,8 @@ const props = defineProps({
   show: { type: Boolean, default: false },
   vnId: { type: String, default: '' },
   releases: { type: Array, default: () => [] },
-  communityText: { type: String, default: '' }
+  communityText: { type: String, default: '' },
+  beforeSync: { type: Function, default: null }
 })
 
 const emit = defineEmits(['update:show', 'saved'])
@@ -828,6 +829,7 @@ function translateSyncError(code) {
 
 async function sync() {
   if (syncing.value || saving.value || !validate()) return
+  if (props.beforeSync && !props.beforeSync({ id: props.vnId, scope: editorScope, conflict: conflict.value, checked: mineLoaded.value && !mineLoading.value && !mineError.value })) return
   syncing.value = true
   syncErrorCode.value = ''
   feedback.value = ''

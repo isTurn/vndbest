@@ -1,11 +1,12 @@
 import { localDay, totalTime, validDay } from '../composables/usePlayLog.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { getImageAction } from '../composables/usePrivacy.js'
+import { summarizeLibrary, titleMetadata, validScore } from './playStatistics.js'
 
 export async function loadLibrary(fetchPage, isCurrent, progress) {
   const all = new Map()
   for (let page = 1; isCurrent(); page++) {
-    const response = await fetchPage({ fields: 'id, vote, voted, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}', sort: 'id', results: 100, page })
+    const response = await fetchPage({ fields: 'id, vote, voted, started, finished, labels{id}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}', sort: 'id', results: 100, page })
     if (!isCurrent()) return []
     if (!Array.isArray(response?.results)) throw new Error('Invalid user list')
     const before = all.size
@@ -47,18 +48,30 @@ export function collectTitles(remote, local, books, votes, priority) {
     row.title = names.find(n => n.lang === lang)?.title || item.vn?.title || item.title || row.title
     const image = item.vn?.image || item.image
     if (image) row.image = typeof image === 'string' ? { url:image } : { ...image }
+    const metadata = titleMetadata(item.vn || item)
+    if (Object.keys(metadata).length) row.metadata = { ...row.metadata, ...metadata }
+    if (validDay(item.started)) row.started = item.started
     if (validDay(item.finished)) row.finished = item.finished
-    if (item.labels?.some(l => Number(l.id) === 2)) row.done = true
+    // Prefer a remote play status over a conflicting local one; a dated
+    // completion is still evidence of a finish, including on a replay.
+    const statuses = (item.labels || []).map(label => Number(label?.id)).filter(id => [1, 2, 3, 4].includes(id))
+    if (statuses.length) {
+      row.statuses = [...new Set(statuses)]
+      row.done = row.statuses.includes(2)
+    }
     if (item.vote >= 10 && item.vote <= 100) {
       row.score = Number(item.vote) / 10
       row.voted = voteDay(item.voted)
     }
   }
   for (const [id, book] of Object.entries(books)) {
+    if (!/^v\d+$/.test(id)) continue
     const row = ensure(id)
-    if (row.title === id) row.title = book.title
-    row.finished ||= book.finished
-    row.days = book.days
+    if (row.title === id) row.title = book.title || id
+    if (!row.finished && validDay(book.finished)) row.finished = book.finished
+    row.routePlayed = book.routes?.some(route => route.done) || false
+    // Private route and journal notes do not belong in statistics or posters.
+    row.days = Object.fromEntries(Object.entries(book.days).map(([day, { ms }]) => [day, { ms }]))
     row.ms = totalTime(book)
   }
   for (const [id, vote] of Object.entries(votes || {})) {
@@ -83,37 +96,30 @@ export function buildReport(rows, year) {
   const scores = Array(10).fill(0)
   const activity = {}
   const rated = []
-  let completed = 0, ms = 0, sum = 0, ratingFallback = 0, ratingUndated = 0
-  const all = { count: rows.length, completed: 0, ms: 0, rated: 0, scores: Array(10).fill(0) }
+  let sum = 0, ratingFallback = 0, ratingUndated = 0
+  const { all, trends } = summarizeLibrary(rows)
+  const { completed, ms } = trends.find(entry => entry.year === year) || { completed: 0, ms: 0 }
   for (const row of rows) {
     const dates = new Set()
-    const finished = yearOf(row.finished) === year
-    if (row.finished || row.done) all.completed++
-    if (finished) {
-      completed++
+    if (validDay(row.finished) && yearOf(row.finished) === year) {
       months[Number(row.finished.slice(5, 7)) - 1]++
       dates.add(row.finished)
     }
-    if (Number.isFinite(row.score) && row.score >= 1 && row.score <= 10) {
-      all.rated++
-      const bucket = Math.min(9, Math.floor(row.score) - 1)
-      all.scores[bucket]++
+    if (validScore(row.score)) {
+      const bucket = Math.floor(row.score) - 1
       const ratingDate = validDay(row.voted) ? row.voted : validDay(row.finished) ? row.finished : ''
       const ratingDateSource = validDay(row.voted) ? 'voted' : ratingDate ? 'finished-fallback' : 'unknown'
       if (!ratingDate) ratingUndated++
       if (yearOf(ratingDate) === year) {
-        rated.push({ ...row, ratingDate, ratingDateSource })
+        const { id, title, score, image } = row
+        rated.push({ id, title, score, image, ratingDate, ratingDateSource })
         if (ratingDateSource === 'finished-fallback') ratingFallback++
         sum += row.score
         scores[bucket]++
       }
     }
-    all.ms += row.ms || row.lengthMs || 0
-    if (finished && !row.ms) ms += row.lengthMs || 0
     for (const [date, day] of Object.entries(row.days || {})) {
-      if (yearOf(date) !== year) continue
-      if (day.ms > 0) dates.add(date)
-      ms += day.ms
+      if (yearOf(date) === year && validDay(date) && Number.isFinite(day?.ms) && day.ms > 0) dates.add(date)
     }
     for (const date of dates) activity[date] = (activity[date] || 0) + 1
   }

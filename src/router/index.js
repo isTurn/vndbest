@@ -31,6 +31,7 @@ const routes = [
   { path: '/following', name: 'Following', component: () => import('@/pages/Following.vue'), meta: { showTabBar: false } },
   { path: '/records', name: 'Records', component: () => import('@/pages/Records.vue'), meta: { showTabBar: false } },
   { path: '/offline', name: 'Offline', component: () => import('@/pages/Offline.vue'), meta: { showTabBar: false } },
+  { path: '/sync', name: 'SyncCenter', component: () => import('@/pages/SyncCenter.vue'), meta: { showTabBar: false } },
   { path: '/backup', name: 'Backup', component: () => import('@/pages/Backup.vue'), meta: { showTabBar: false } },
   {
     path: '/',

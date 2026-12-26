@@ -1,6 +1,9 @@
 import { snapshot } from './localArchive.js'
 import { checkData, validDay } from '../composables/usePlayLog.js'
-import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey } from './accountScope.js'
+import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey, captureAccountScope, accountStorageKey, isCurrentAccountScope } from './accountScope.js'
+import { isValidSmartFolders } from './smartFolders.js'
+import { validLinks } from './linkedEntries.js'
+import { isValidAlerts } from './savedSearchAlerts.js'
 
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
 export function backupBytes(data) {
@@ -23,11 +26,13 @@ const jsonScalars = new Set(['vndb_use_sandbox'])
 const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_views','vndb_search_history',
   'vndb_saved_searches','vndb_title_lang_priority','vndb_home_layout','vndbest_calendar_reminders'])
 export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg',
-  'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',...jsonScalars]
+  'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',
+  'vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
-const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes']
+const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
+const scopedOnly = ['vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
 export const backupBase = key => isLegacyFavoritesImportKey(key) ? LEGACY_FAVORITES_IMPORT_KEY : scopedBases.find(base => isAccountStorageKey(key, base)) || key
-export const isBackupKey = key => isLegacyFavoritesImportKey(key) || BACKUP_KEYS.includes(backupBase(key)) || series(key)
+export const isBackupKey = key => isLegacyFavoritesImportKey(key) || (BACKUP_KEYS.includes(backupBase(key)) && !(scopedOnly.includes(key))) || series(key)
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
 const forbidden = new Set(['__proto__', 'constructor', 'prototype'])
 const finite = value => typeof value === 'number' && Number.isFinite(value)
@@ -87,7 +92,7 @@ function following(value, invalid) {
   }
 }
 const keysOf = storage => {
-  const keys = new Set(BACKUP_KEYS)
+  const keys = new Set(BACKUP_KEYS.filter(key => !scopedOnly.includes(key)))
   for (let i = 0; i < storage.length; ++i) {
     const key = storage.key(i)
     if (isBackupKey(key)) keys.add(key)
@@ -110,6 +115,12 @@ function validate(storageKey, value) {
     if (['vndb_link_browser_cross','vndb_link_browser_release'].includes(key) && !['','system','inapp','custom','chooser'].includes(value)) invalid()
   } else if (jsonScalars.has(key)) {
     if (typeof value !== 'boolean') invalid()
+  } else if (key === 'vndbest_smart_folders') {
+    if (!isValidSmartFolders(value)) invalid()
+  } else if (key === 'vndbest_linked_entries') {
+    if (!validLinks(value)) invalid()
+  } else if (key === 'vndb_saved_search_alerts') {
+    if (!isValidAlerts(value)) invalid()
   } else if (lists.has(key) || series(key)) {
     if (!Array.isArray(value)) invalid()
     for (const row of value) {
@@ -365,4 +376,112 @@ export async function restore(raw, mode = 'merge', storage = globalThis.localSto
     throw error
   }
   return { mode, keys:next.size }
+}
+
+export function scopedScope(scope) {
+  if (!scope || !['production', 'sandbox'].includes(scope.environment) || !/^(device|u[0-9]+)$/.test(scope.account)) {
+    throw new Error('Invalid backup scope')
+  }
+  return scope
+}
+export function scopedKeys(scope) {
+  scopedScope(scope)
+  return scopedBases.map(base => accountStorageKey(base, scope))
+}
+export function exportScopedBackup(scope = captureAccountScope(), storage = globalThis.localStorage) {
+  scopedScope(scope)
+  const values = {}
+  for (const base of scopedBases) {
+    const key = accountStorageKey(base, scope)
+    const raw = storage.getItem(key)
+    if (raw == null) continue
+    const value = text.has(base) ? raw : JSON.parse(raw)
+    validate(key, value)
+    values[key] = value
+  }
+  const data = { format: 'vndbest-scoped-backup', version: 1, environment: scope.environment, account: scope.account,
+    createdAt: new Date().toISOString(), values }
+  backupBytes(data)
+  return JSON.stringify(data)
+}
+export function inspectScopedBackup(raw, expectedScope = null) {
+  const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
+  const bytes = backupBytes(source)
+  const data = JSON.parse(source)
+  if (data?.format !== 'vndbest-scoped-backup' || data.version !== 1 || !object(data.values) ||
+      !['production', 'sandbox'].includes(data.environment) || !/^(device|u[0-9]+)$/.test(data.account)) {
+    throw new Error('Invalid scoped backup file')
+  }
+  const scope = { environment: data.environment, account: data.account }
+  if (expectedScope && (scope.environment !== expectedScope.environment || scope.account !== expectedScope.account)) {
+    throw new Error('Backup belongs to another account or environment')
+  }
+  const allowed = new Set(scopedKeys(scope))
+  for (const [key, value] of Object.entries(data.values)) {
+    if (!allowed.has(key)) throw new Error('Backup contains data outside this scope')
+    validate(key, value)
+  }
+  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
+  return { data, rows, bytes, createdAt: data.createdAt, scope }
+}
+export async function restoreScoped(raw, mode = 'merge', expectedScope = captureAccountScope(), storage = globalThis.localStorage, saveSnapshot = snapshot) {
+  if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid restore mode')
+  scopedScope(expectedScope)
+  if (!isCurrentAccountScope(expectedScope)) throw new Error('Account or environment changed')
+  const { data } = inspectScopedBackup(raw, expectedScope)
+  if (data.environment !== expectedScope.environment || data.account !== expectedScope.account) throw new Error('Scope changed')
+  const values = data.values
+  const keys = scopedKeys(expectedScope)
+  const baseline = new Map(keys.map(key => [key, storage.getItem(key)]))
+  for (const [key, value] of Object.entries(values)) baseline.set(key, baseline.has(key) ? baseline.get(key) : null)
+  const allBaseline = new Map([...keysOf(storage), ...baseline.keys()].map(key => [key, storage.getItem(key)]))
+  const rawBefore = captureRaw(storage)
+  const identityKeys = ['vndb_api_token', 'vndb_user_id']
+  const identity = identityKeys.map(key => storage.getItem(key))
+  const collections = mode === 'merge' ? mergeCollections(values, allBaseline) : new Map()
+  const previous = new Map(), next = new Map()
+  for (const key of keys) {
+    const before = baseline.get(key)
+    let value = collections.has(key) ? collections.get(key) : values[key]
+    if (value === undefined && mode === 'merge') continue
+    if (mode === 'merge' && before != null && !collections.has(key)) {
+      try {
+        const current = text.has(key) ? before : JSON.parse(before)
+        validate(key, current)
+        value = merge(key, current, value)
+      } catch { throw new Error('Damaged local data. Use replace to recover.') }
+    }
+    const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
+    if (before === after) continue
+    previous.set(key, before)
+    next.set(key, after)
+  }
+  if (next.size) {
+    const projected = { ...rawBefore.rawValues }
+    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
+    backupBytes({ ...rawBefore, rawValues: projected })
+    await saveSnapshot(rawBefore, 'before-restore')
+    const currentKeys = keysOf(storage)
+    if ([...currentKeys].some(key => !allBaseline.has(key)) ||
+        [...allBaseline].some(([key, old]) => storage.getItem(key) !== old) ||
+        identityKeys.some((key, i) => storage.getItem(key) !== identity[i]) || !isCurrentAccountScope(expectedScope)) {
+      throw new Error('Local data changed. Retry.')
+    }
+  }
+  const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key, value)
+  const written = []
+  try {
+    const growth = ([key, value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
+    for (const [key, value] of [...next].sort((a, b) => growth(a) - growth(b))) {
+      write(key, value); written.push(key)
+    }
+  } catch (error) {
+    const rollbackErrors = []
+    for (const key of written.reverse()) {
+      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
+    }
+    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
+    throw error
+  }
+  return { mode, keys: next.size, scope: { environment: expectedScope.environment, account: expectedScope.account } }
 }
