@@ -108,7 +108,16 @@ async function fetchLabels() {
     const data = await getUserListLabels()
     if (ticket !== labelRequest || account !== session()) return
     if (!Array.isArray(data?.labels)) throw new Error()
-    remoteLabels.value = data.labels.map(l => ({ ...l, id: Number(l.id) }))
+    const seen = new Set()
+    remoteLabels.value = data.labels
+      .map(l => ({ ...l, id: Number(l.id) }))
+      .filter(l => {
+        if (!Number.isSafeInteger(l.id) || l.id <= 0 || seen.has(l.id)) return false
+        // /ulist_labels 可能附带 id 0/预置的 All；顶部已经单独提供“全部”入口。
+        if (l.id < 10 && /^(all|全部|すべて)$/i.test(String(l.label || '').trim())) return false
+        seen.add(l.id)
+        return true
+      })
     if (activeLabel.value != null && !remoteLabels.value.some(l => l.id === activeLabel.value)) changeQuery(null)
   } catch {
     if (ticket === labelRequest && account === session()) labelError.value = true

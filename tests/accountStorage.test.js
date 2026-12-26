@@ -335,6 +335,50 @@ test('private storage and length safety regressions', async t => {
     assert.deepEqual(status.getStatusLabels('v9'), [])
   })
 
+  await t.test('batch refresh cleans stale public summaries, updates full records and respects partial pages', async () => {
+    account('u1')
+    globalThis.__hiddenPage = async () => ({ ok: true, data: { votes: [{ vid: 'v50', minutes: 30, speed: 1, rels: ['r1'], langs: ['en'], notes: '' }], complete: true } })
+    assert.equal((await length.fetchAllMyLengthVotes()).ok, true)
+    assert.equal(length.getLengthVote('v50').minutes, 30)
+    length.cacheRemoteLengthVote('v51', { length: 30, notes: 'private keep', private: true, rid: ['r51'], lang: ['ja'], speed: 0 })
+    globalThis.__hiddenPage = async () => ({ ok: true, data: { votes: [{ vid: 'v51', minutes: 90, speed: 2, rels: ['r99'], langs: ['en'], notes: 'public' }], complete: true } })
+    const updated = await length.fetchAllMyLengthVotes()
+    assert.equal(updated.ok, true)
+    assert.equal(length.getLengthVote('v50'), null)
+    const full = length.getLengthVote('v51')
+    assert.equal(full.minutes, 90)
+    assert.equal(full.speed, 2)
+    assert.equal(full.notes, 'private keep')
+    assert.equal(full.private, true)
+    assert.deepEqual(full.rid, ['r51'])
+    globalThis.__hiddenPage = async () => ({ ok: true, data: { votes: [{ vid: 'v52', minutes: 40 }], complete: true } })
+    await length.fetchAllMyLengthVotes()
+    assert.ok(length.getLengthVote('v52'))
+    globalThis.__hiddenPage = async () => ({ ok: true, data: { votes: [{ vid: 'v53', minutes: 45 }], complete: false } })
+    const partial = await length.fetchAllMyLengthVotes()
+    assert.equal(partial.partial, true)
+    assert.ok(length.getLengthVote('v52'))
+    assert.ok(length.getLengthVote('v53'))
+  })
+
+  await t.test('forced batch refresh waits for an in-flight sync then requests fresh data', async () => {
+    account('u1')
+    const resolvers = []
+    globalThis.__hiddenPage = () => new Promise(resolve => { resolvers.push(resolve) })
+    const automatic = length.ensureAllMyLengthVotes()
+    const forced = length.ensureAllMyLengthVotes(true)
+    await turn()
+    assert.equal(resolvers.length, 1)
+    resolvers[0]({ ok: true, data: { votes: [{ vid: 'v54', minutes: 30 }], complete: true } })
+    await automatic
+    await turn()
+    assert.equal(resolvers.length, 2)
+    resolvers[1]({ ok: true, data: { votes: [{ vid: 'v54', minutes: 60 }], complete: true } })
+    const result = await forced
+    assert.equal(result.ok, true)
+    assert.equal(length.getLengthVote('v54').minutes, 60)
+  })
+
   await t.test('modal late refresh preserves typing and resetForm cannot erase progress', async () => {
     account('u1')
     let complete

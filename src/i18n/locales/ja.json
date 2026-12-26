@@ -181,6 +181,7 @@
       "refresh_playtime": "自分のプレイ時間を更新",
       "refresh_playtime_desc": "全作品のプレイ時間を VNDB から再取得し、リストのカードに表示します。通常は 6 時間ごとに自動同期します。",
       "refresh_playtime_done": "{count} 件のプレイ時間を更新しました",
+      "refresh_playtime_partial": "{count} 件のプレイ時間を更新しました。ページが不完全な可能性があるため、古いローカル記録は保持されています",
       "refresh_playtime_failed": "更新に失敗しました：{error}",
       "refreshing_playtime": "更新中…"
     },

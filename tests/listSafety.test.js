@@ -292,6 +292,26 @@ test('folder mutations are disabled for cloud source and while busy', async () =
   } finally { c.stop() }
 })
 
+test('VNDB label list filters synthetic All entries and duplicate ids while keeping custom labels', async () => {
+  const c = component()
+  try {
+    c.mount()
+    c.labelRequests.at(-1).resolve({ labels: [
+      { id: 0, label: 'All' },
+      { id: 1, label: 'Playing' },
+      { id: 2, label: 'Finished' },
+      { id: 10, label: '全部' },
+      { id: 1, label: 'Playing duplicate' },
+      { id: 9, label: 'All' }
+    ] })
+    await flush()
+    c.requests.at(-1).resolve(response(1, false))
+    await flush()
+    assert.deepEqual(c.state.remoteLabels.value.map(row => row.id), [1, 2, 10])
+    assert.deepEqual(c.state.labels.value.map(row => row.id), [1, 2, 10])
+  } finally { c.stop() }
+})
+
 test('source switching discards stale rename drafts and the folder form submits a fresh create', async () => {
   const c = component()
   try {

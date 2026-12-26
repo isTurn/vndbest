@@ -558,22 +558,25 @@ export async function fetchAllMyLengthVotes() {
 
   const res = await runHiddenPage(`https://vndb.org/${uid}/lengthvotes`, buildMyListScript(uid), {
     timeout: 25000,
-    fallbackDelay: 5000
+    fallbackDelay: 5000,
+    isCurrent: () => isCurrentAccountScope(scope)
   })
   if (!res.ok) return { ok: false, error: res.error }
 
   if (!isCurrentAccountScope(scope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
-  const rows = res.data?.votes || []
+  const rows = Array.isArray(res.data?.votes) ? res.data.votes : []
   let count = 0
   // 批量写入：几十条记录逐条写会触发几十次 localStorage 序列化 + 重渲染，这里合并成一次
-  const all = readAll()
+  const all = readAll(scope)
   const now = Date.now()
+  const seen = new Set()
   for (const row of rows) {
     if (!row.vid || !row.minutes) continue
     const id = normalizeId(row.vid)
     if (!id) continue
     const minutes = Math.max(0, Math.round(Number(row.minutes) || 0))
     if (!minutes) continue
+    seen.add(id)
     const remote = {
       minutes,
       hours: Math.floor(minutes / 60),
@@ -589,13 +592,36 @@ export async function fetchAllMyLengthVotes() {
       dirty: false,
       revision: revisionId()
     }
-    // The public summary omits private/release details. Never downgrade a full record.
-    if (isLengthVoteDirty(all[id])) all[id] = mergeRemoteLengthVote(all[id], remote)
-    else if (!all[id] || all[id].source === 'summary') all[id] = { ...remote, source: 'summary' }
+    const existing = all[id]
+    if (isLengthVoteDirty(existing)) all[id] = mergeRemoteLengthVote(existing, remote)
+    else if (!existing || existing.source === 'summary') all[id] = { ...remote, source: 'summary' }
+    else {
+      // 公开汇总不含私密/版本等完整资料，但时长本身仍应更新，不能永远停留在旧缓存。
+      all[id] = {
+        ...existing,
+        minutes,
+        hours: remote.hours,
+        mins: remote.mins,
+        speed: remote.speed ?? existing.speed,
+        updatedAt: now,
+        syncedAt: now,
+        dirty: false
+      }
+    }
     count++
   }
-  if (count) writeAll(all, scope)
-  return { ok: true, count }
+  let removed = 0
+  const complete = res.data?.complete !== false
+  if (complete) {
+    for (const [id, entry] of Object.entries(all)) {
+      if (entry?.source === 'summary' && !seen.has(id) && !isLengthVoteDirty(entry)) {
+        delete all[id]
+        removed++
+      }
+    }
+  }
+  if (count || removed) writeAll(all, scope)
+  return { ok: true, count, removed, partial: !complete }
 }
 
 /** 正在进行的批量拉取，避免多个列表同时触发重复请求 */
@@ -609,7 +635,12 @@ const allFetching = new Map()
 export async function ensureAllMyLengthVotes(force = false) {
   if (!Capacitor.isNativePlatform()) return { ok: false, error: 'NOT_NATIVE' }
   const scope = captureAccountScope()
-  if (allFetching.has(scope)) return allFetching.get(scope)
+  while (allFetching.has(scope)) {
+    const pending = allFetching.get(scope)
+    if (!force) return pending
+    try { await pending } catch { /* force starts a fresh request below */ }
+    if (!isCurrentAccountScope(scope)) return { ok: false, error: 'ACCOUNT_CHANGED' }
+  }
 
   const last = Number(readAccountStorage(ALL_FETCHED_KEY, { scope }) || 0)
   if (!force && last && Date.now() - last < ALL_FETCH_TTL) {
@@ -619,7 +650,7 @@ export async function ensureAllMyLengthVotes(force = false) {
   const work = (async () => {
     try {
       const res = await fetchAllMyLengthVotes()
-      if (res.ok && isCurrentAccountScope(scope)) writeAccountStorage(ALL_FETCHED_KEY, String(Date.now()), scope)
+      if (res.ok && !res.partial && isCurrentAccountScope(scope)) writeAccountStorage(ALL_FETCHED_KEY, String(Date.now()), scope)
       return res
     } finally { allFetching.delete(scope) }
   })()
@@ -698,7 +729,17 @@ function buildMyListScript(uid) {
         notes: (tds[5] ? tds[5].textContent : '').trim()
       });
     }
-    send({ok:true, votes: votes});
+    var complete = true;
+    var links = document.querySelectorAll('a[href]');
+    for (var l = 0; l < links.length; l++) {
+      var href = links[l].getAttribute('href') || '';
+      if (!/[?&](?:p|page)=[2-9]\\d*/i.test(href)) continue;
+      try {
+        var pageUrl = new URL(href, location.href);
+        if (pageUrl.origin === location.origin && pageUrl.pathname === location.pathname) { complete = false; break; }
+      } catch (e) {}
+    }
+    send({ok:true, votes: votes, complete: complete});
   } catch (e) { send({ok:false, error:String(e)}); }
 })();`
 }

@@ -240,7 +240,7 @@ async function handleRefreshPlaytime() {
   try {
     const res = await refreshAllMyLengthVotes()
     if (res.ok) {
-      showToast(t('settings.storage.refresh_playtime_done', { count: res.count ?? 0 }), 'success')
+      showToast(t(res.partial ? 'settings.storage.refresh_playtime_partial' : 'settings.storage.refresh_playtime_done', { count: res.count ?? 0 }), res.partial ? 'info' : 'success')
     } else {
       showToast(t('settings.storage.refresh_playtime_failed', { error: res.error || '' }), 'error')
     }

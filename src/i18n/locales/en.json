@@ -181,6 +181,7 @@
       "refresh_playtime": "Refresh my play times",
       "refresh_playtime_desc": "Re-fetch your play times for all titles from VNDB so list cards can show them. It syncs automatically every 6 hours.",
       "refresh_playtime_done": "Updated {count} play time records",
+      "refresh_playtime_partial": "Updated {count} play time records; this page may be incomplete, so old local records were kept",
       "refresh_playtime_failed": "Refresh failed: {error}",
       "refreshing_playtime": "Refreshing…"
     },
