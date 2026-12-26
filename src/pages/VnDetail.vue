@@ -44,7 +44,7 @@ import { useTranslation } from '@/composables/useTranslation'
 import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import LinkedWorks from '@/components/LinkedWorks.vue'
-import { readTitleLanguagePriority } from '@/utils/persistedSettings'
+import { preferredTitle as getTitle } from '@/utils/persistedSettings'
 import { customize } from '@/utils/sites'
 import { buildCrossSearchLinks, buildCrossSearchTitles, pickDefaultTitle, openCrossSearchSite } from '@/utils/crossSearch'
 import { openExternalUrl, getReleaseLinkBrowserMode, getCrossSearchBrowserMode } from '@/utils/linkOpener'
@@ -1683,19 +1683,6 @@ const copyTitleText = async (text) => {
 // 平台图标（与 ReleaseList 保持一致：simple-icons 品牌 logo，缺失时回退显示器图标）
 function getPlatformIcon(platform) {
   return PLATFORM_ICON_NAMES[platform] || APP_ICON_NAMES.common.monitor
-}
-
-// 统一标题处理逻辑 (与 VnList.vue 保持一致)
-function getTitle(v) {
-  if (!v) return ''
-  if (v.titles && v.titles.length > 0) {
-    const priority = readTitleLanguagePriority().value
-    for (const lang of priority) {
-      const match = v.titles.find(t => t.lang === lang)
-      if (match) return match.title
-    }
-  }
-  return v.title || v.alttitle || ''
 }
 
 function getAltTitle(v) {

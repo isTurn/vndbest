@@ -48,6 +48,16 @@ export function readTitleLanguagePriority(storage) {
   }, storage)
 }
 
+export function preferredTitle(vn) {
+  if (Array.isArray(vn?.titles) && vn.titles.length) {
+    for (const lang of readTitleLanguagePriority().value) {
+      const match = vn.titles.find(entry => entry?.lang === lang && entry.title)
+      if (match) return match.title
+    }
+  }
+  return vn?.title || vn?.alttitle || ''
+}
+
 function preserveInvalidSetting(key, setting, storage) {
   if (setting.error === 'unavailable') throw new Error('Settings storage unavailable')
   if (setting.error !== 'invalid') return

@@ -8,11 +8,11 @@ import { getImageAction } from '@/composables/usePrivacy'
 import { getUserList } from '@/api/vndb'
 import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
 import { getLabelName } from '@/utils/ulistLabels'
-import { systemLabels } from '@/utils/collection'
+import { matchesCollectionText, systemLabels } from '@/utils/collection'
 import { fetchDrawRows, matchesSmartFolder, pickRandomId, readSmartFolders, saveSmartFolders, smartLanguages } from '@/utils/smartFolders'
 
 const props = defineProps({
-  cloud: Boolean, partial: Boolean, disabled: Boolean, labels: Array,
+  cloud: Boolean, partial: Boolean, disabled: Boolean, labels: Array, searchText: String,
   rows: Array, filtered: Array, activeLabel: { type: Number, default: null }, rule: { type: Object, default: null }
 })
 const emit = defineEmits(['apply'])
@@ -79,7 +79,7 @@ function cancelDraw() {
   drawing.value = false
 }
 onBeforeUnmount(cancelDraw)
-watch([() => props.disabled, () => props.activeLabel, () => props.rule, drawLabel, drawOpen], cancelDraw)
+watch([() => props.disabled, () => props.activeLabel, () => props.rule, () => props.searchText, drawLabel, drawOpen], cancelDraw)
 watch(folders, labels => {
   if (drawLabel.value > 7 && !labels.some(label => label.id === drawLabel.value)) drawLabel.value = null
 })
@@ -94,12 +94,16 @@ async function draw(all) {
     if (all && needsPages.value) {
       const filter = label ?? props.activeLabel
       const query = {
-        fields: 'id,vote,labels{id},vn{id,image{sexual},rating,length_minutes,languages,olang}', sort: 'id',
+        fields: 'id,vote,labels{id},vn{id,image{sexual},rating,length_minutes,languages,olang}' +
+          (label === null && props.searchText ? ',notes,vn.title,vn.alttitle' : ''),
+        sort: 'id',
         ...(filter === null ? {} : { filters: ['label', '=', filter] })
       }
       rows = await fetchDrawRows(getUserList, query, valid)
       if (!valid() || !rows) return
-      if (label === null && props.rule) rows = rows.filter(row => matchesSmartFolder(row, props.rule))
+      if (label === null) {
+        rows = rows.filter(row => matchesSmartFolder(row, props.rule) && matchesCollectionText(row, props.searchText))
+      }
     }
     const chosen = pickRandomId(rows, label, getImageAction)
     if (!chosen) showToast(w('此范围没有可抽取的可见作品。', 'No visible titles in this pool.', 'この範囲に表示可能な作品はありません。'), 'info')
@@ -113,7 +117,7 @@ async function draw(all) {
 </script>
 
 <template>
-  <fieldset :disabled="disabled" class="min-w-0 space-y-2 text-xs">
+  <fieldset :disabled="disabled" class="panel min-w-0 space-y-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
       <select class="control min-w-0 flex-1 basis-24" :aria-label="w('智能收藏夹', 'Smart folders', 'スマートフォルダー')" :value="rule?.id ?? ''" :disabled="failed"
         @change="draft = null; emit('apply', rules.find(r => r.id === Number($event.target.value)) || null)">
@@ -157,7 +161,7 @@ async function draw(all) {
         </label>
       </div>
       <p v-if="invalid" role="alert" class="text-red-500">{{ w('请填写未使用的名称和至少一项有效条件。', 'Enter a unique name and at least one valid condition.', '未使用の名前と有効な条件を1つ以上入力してください。') }}</p>
-      <div class="flex justify-end gap-2">
+      <div class="flex flex-wrap justify-end gap-2">
         <button v-if="draft.id" type="button" class="control mr-auto text-red-500" @click="commit(true)">{{ t('common.remove') }}</button>
         <button type="button" class="control" @click="draft = null">{{ t('common.cancel') }}</button>
         <button type="submit" class="control primary">{{ t('common.save') }}</button>
@@ -180,6 +184,7 @@ async function draw(all) {
 
 <style scoped>
 .control { padding: .5rem .65rem; line-height: 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
-.primary { background: #0369a1; border-color: transparent; color: white; }
+.panel { padding: .75rem; }
+.primary { background: var(--accent-ink); border-color: transparent; color: var(--surface); }
 .control:disabled { opacity: .5; }
 </style>

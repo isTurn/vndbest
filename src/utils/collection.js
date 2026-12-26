@@ -91,6 +91,18 @@ export function diffEntry(item, next) {
   return patch
 }
 
+export function matchesCollectionText(row, text, includeNotes = true) {
+  if (!text) return true
+  const { vn, id, notes } = row
+  const fields = [id, vn?.title, vn?.alttitle]
+  if (includeNotes) fields.push(notes)
+  if (Array.isArray(vn?.aliases)) fields.push(...vn.aliases)
+  if (Array.isArray(vn?.titles)) {
+    for (const title of vn.titles) fields.push(title?.title, title?.latin)
+  }
+  return fields.some(value => typeof value === 'string' && value.normalize('NFKC').toLowerCase().includes(text))
+}
+
 export function filterAndSort(items, label, sort, reverse) {
   const rows = items.filter(item => label == null || item.labels.some(l => l.id === label))
   const field = item => sort === 'title' ? item.vn.title : item[sort]

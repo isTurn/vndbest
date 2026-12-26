@@ -2,6 +2,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests } from '@/utils/detailRequests'
+import { preferredTitle as getTitle } from '@/utils/persistedSettings'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateError } from '@/utils/errorMessage'
@@ -107,19 +108,6 @@ const goToProducer = (producerId) => {
 const formatDate = (dateStr) => {
   if (!dateStr) return 'TBA'
   return dateStr
-}
-
-// 统一标题处理逻辑 (参考 VnDetail.vue)
-function getTitle(v) {
-  if (!v) return ''
-  if (v.titles && v.titles.length > 0) {
-    const priority = JSON.parse(localStorage.getItem('vndb_title_lang_priority') || '["zh-Hans", "zh-Hant", "ja", "en"]')
-    for (const lang of priority) {
-      const match = v.titles.find(t => t.lang === lang)
-      if (match) return match.title
-    }
-  }
-  return v.title || v.alttitle || ''
 }
 
 function getAltTitle(v) {

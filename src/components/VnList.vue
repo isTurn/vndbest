@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import NovelActions from './NovelActions.vue'
 import { options } from '@/utils/options'
-import { readTitleLanguagePriority } from '@/utils/persistedSettings'
+import { preferredTitle } from '@/utils/persistedSettings'
 import BaseSelect from './BaseSelect.vue'
 import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
@@ -288,19 +288,7 @@ function getTitle(item) {
     if (ja?.title) return ja.title
   }
 
-  // 1. 如果有 titles 数组，根据优先级查找
-  if (vn.titles && vn.titles.length > 0) {
-    const priority = readTitleLanguagePriority().value
-    for (const lang of priority) {
-      const match = vn.titles.find(t => t.lang === lang)
-      if (match) {
-        return match.title
-      }
-    }
-  }
-
-  // 2. 兜底逻辑
-  return vn.title || vn.alttitle || ''
+  return preferredTitle(vn)
 }
 
 function getAltTitle(item) {

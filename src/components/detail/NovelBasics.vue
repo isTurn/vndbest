@@ -16,7 +16,7 @@ defineProps([
     <span class="font-mono text-neutral-800 dark:text-neutral-200">{{ vn.id }}</span>
 
     <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.developer') }}</span>
-    <span class="truncate flex flex-wrap gap-1">
+    <span class="flex flex-wrap gap-1">
       <template v-if="vn.developers?.length">
         <span
           v-for="(d, i) in vn.developers"
@@ -95,9 +95,12 @@ defineProps([
 
     <template v-if="vn.rating">
       <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.rating') }}</span>
-      <span class="text-neutral-800 dark:text-neutral-200 font-semibold flex items-center gap-1">
-        <Icon icon="lucide:star" class="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />
-        {{ vn.rating }} ({{ t('vn.votes', { count: vn.votecount }) }})
+      <span class="flex flex-wrap items-center gap-x-1.5 gap-y-1 tabular-nums">
+        <strong class="inline-flex items-center gap-1 text-neutral-800 dark:text-neutral-200">
+          <Icon icon="lucide:star" class="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
+          {{ (vn.rating / 10).toFixed(2) }}
+        </strong>
+        <span v-if="vn.votecount != null" class="text-[var(--muted)]">{{ t('vn.votes', { count: vn.votecount }) }}</span>
       </span>
     </template>
 </template>

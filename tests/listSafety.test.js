@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useCollectionPages } from '../src/composables/useCollectionPages.js'
-import { applyAction, diffEntry, filterAndSort, systemLabels } from '../src/utils/collection.js'
+import { applyAction, diffEntry, filterAndSort, matchesCollectionText, systemLabels } from '../src/utils/collection.js'
 
 const source = readFileSync(new URL('../src/pages/List.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source, { filename: 'List.vue' })
@@ -45,14 +45,14 @@ function component() {
     onIonViewWillEnter: fn => enters.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useRouter: () => ({ push() {} }), useI18n: () => ({ t: key => key }),
     IonPage: passthrough, IonContent: passthrough, Icon: { render: () => null },
-    AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, SmartFolders: { render: () => null },
+    AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, SmartFolders: { render: () => Vue.h('fieldset') },
     useWords: () => (...words) => words[0], matchesSmartFolder: () => true, enqueueOffline: async ids => downloads.push(ids), clearListTask: () => false, queueListFailures: () => false,
     getUserListTotal: () => { const pending = deferred(); totals.push(pending); return pending.promise },
     getUserList: params => { const pending = deferred(); requests.push({ params, ...pending }); return pending.promise },
     getUserListLabels: (_, options) => { const pending = deferred(); labelRequests.push({ ...pending, options }); return pending.promise },
     patchVnListItem: async () => ({ _status: 204 }), deleteVnListItem: async () => ({ _status: 204 }),
     getLabelName: (id, label) => label || String(id), getLabelIcon: () => '', getLabelColor: () => '',
-    applyAction, diffEntry, filterAndSort, systemLabels, useCollectionPages,
+    applyAction, diffEntry, filterAndSort, matchesCollectionText, systemLabels, useCollectionPages,
     saveFile: async () => {}, translateError: error => error.message,
     usePlayLog: () => ({ books: Vue.ref({}) }), getImageAction: () => 'show',
     useLocalCollection: () => ({
@@ -75,7 +75,7 @@ function component() {
   const originalSetup = compiled.setup
   compiled.setup = (props, context) => { state = originalSetup(props, context); return state }
   compiled.render = render
-  const element = type => ({ type, children: [], parent: null })
+  const element = type => ({ type, children: [], parent: null, style: {} })
   const renderer = Vue.createRenderer({
     createElement: element, createText: text => ({ text }), createComment: text => ({ text }),
     setText: (node, text) => { node.text = text }, setElementText: (node, text) => { node.text = text; node.children = [] },
