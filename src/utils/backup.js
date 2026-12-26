@@ -15,7 +15,7 @@ export function backupBytes(data) {
 // Preserve raw Web Storage strings, including 0/1 preferences, without adding JSON quotes.
 export const TEXT_KEYS = new Set([
   'vndb_theme','vndb_lang','vndb_recent_views_enabled','vndb_latest_chinese_enabled',
-  'vndb_list_sort','vndb_list_reverse','vndbest_auto_backup','vndb_image_search_source',
+  'vndb_list_sort','vndb_list_reverse','vndbest_auto_backup','vndbest_records_include_cloud','vndb_image_search_source',
   'vndb_translator_enabled','vndb_link_browser_cross','vndb_link_browser_release','vndb_touchgal_inapp',
   'vndb_custom_browser_pkg','vndb_list_layout','vndb_discover_layout','vndb_search_vn_layout','vndb_vn_relations_layout_v2',
   'vndb_release_list_layout','vndb_char_vn_layout','vndb_producer_layout','vndb_staff_works_layout',
@@ -122,7 +122,7 @@ function validate(storageKey, value) {
     if (typeof value !== 'string' || value.length > 256) invalid()
     if (key === 'vndb_lang' && !['zh','en','ja'].includes(value)) invalid()
     if (key === 'vndb_theme' && !['light','dark','system'].includes(value)) invalid()
-    if (['vndb_recent_views_enabled','vndb_latest_chinese_enabled','vndbest_auto_backup','vndb_translator_enabled','vndb_touchgal_inapp'].includes(key) && !['0','1'].includes(value)) invalid()
+    if (['vndb_recent_views_enabled','vndb_latest_chinese_enabled','vndbest_auto_backup','vndbest_records_include_cloud','vndb_translator_enabled','vndb_touchgal_inapp'].includes(key) && !['0','1'].includes(value)) invalid()
     if (key === 'vndb_list_reverse' && !['true','false'].includes(value)) invalid()
     if (['vndb_link_browser_cross','vndb_link_browser_release'].includes(key) && !['','system','inapp','custom','chooser'].includes(value)) invalid()
   } else if (jsonScalars.has(key)) {
@@ -456,6 +456,12 @@ export async function restoreScoped(raw, mode = 'merge', expectedScope = capture
     const before = baseline.get(key)
     let value = collections.has(key) ? collections.get(key) : values[key]
     if (value === undefined && mode === 'merge') continue
+    // For the device scope, an explicitly absent favorites/folders key must
+    // become an empty scoped collection instead of falling back to unowned legacy data.
+    if (value === undefined && mode === 'replace' && expectedScope.account === 'device' &&
+        (key === accountStorageKey('vndb_local_favorites', expectedScope) || key === accountStorageKey('vndb_local_folders', expectedScope))) {
+      value = []
+    }
     if (mode === 'merge' && before != null && !collections.has(key)) {
       try {
         const current = text.has(key) ? before : JSON.parse(before)

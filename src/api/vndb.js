@@ -864,7 +864,7 @@ export async function getVnListByStaff(staffId, params = {}) {
  * 9. 搜索 Tags
  * POST /tag
  */
-export async function searchTags(query, params = {}) {
+export async function searchTags(query, params = {}, requestOptions = {}) {
   const payload = {
     filters: ['search', '=', query],
     fields: 'id, name, description, category, vn_count',
@@ -872,6 +872,7 @@ export async function searchTags(query, params = {}) {
     ...params
   }
   return request('/tag', {
+    ...requestOptions,
     method: 'POST',
     body: JSON.stringify(payload)
   })
@@ -881,7 +882,7 @@ export async function searchTags(query, params = {}) {
  * 9.1 通用 Tag 列表查询
  * POST /tag
  */
-export async function getTagList(filters = [], params = {}) {
+export async function getTagList(filters = [], params = {}, requestOptions = {}) {
   const payload = {
     fields: 'id, name, description, category, vn_count',
     results: 20,
@@ -891,6 +892,7 @@ export async function getTagList(filters = [], params = {}) {
     payload.filters = filters
   }
   return request('/tag', {
+    ...requestOptions,
     method: 'POST',
     body: JSON.stringify(payload)
   })
@@ -900,7 +902,7 @@ export async function getTagList(filters = [], params = {}) {
  * 10. 搜索 Traits
  * POST /trait
  */
-export async function searchTraits(query, params = {}) {
+export async function searchTraits(query, params = {}, requestOptions = {}) {
   const payload = {
     filters: ['search', '=', query],
     fields: 'id, name, description, group_id, group_name, char_count',
@@ -908,6 +910,7 @@ export async function searchTraits(query, params = {}) {
     ...params
   }
   return request('/trait', {
+    ...requestOptions,
     method: 'POST',
     body: JSON.stringify(payload)
   })
@@ -917,7 +920,7 @@ export async function searchTraits(query, params = {}) {
  * 10.1 通用 Trait 列表查询
  * POST /trait
  */
-export async function getTraitList(filters = [], params = {}) {
+export async function getTraitList(filters = [], params = {}, requestOptions = {}) {
   const payload = {
     fields: 'id, name, description, group_id, group_name, char_count',
     results: 20,
@@ -927,6 +930,7 @@ export async function getTraitList(filters = [], params = {}) {
     payload.filters = filters
   }
   return request('/trait', {
+    ...requestOptions,
     method: 'POST',
     body: JSON.stringify(payload)
   })

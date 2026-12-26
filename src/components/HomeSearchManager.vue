@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
@@ -9,7 +9,7 @@ import { dashboardMessages } from '@/i18n/homeDashboard'
 import { useWords } from '@/composables/useWords'
 import { useTranslation } from '@/composables/useTranslation'
 import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
-import { readAlerts, enableAlert, disableAlert, clearUnread, recordAlertCheck, recordAlertError } from '@/utils/savedSearchAlerts'
+import { readAlerts, enableAlert, disableAlert, clearUnread, recordAlertCheck, recordAlertError, searchSignature } from '@/utils/savedSearchAlerts'
 import { checkSavedSearch, savedSearchErrorCode } from '@/utils/savedSearchCheck'
 
 const props = defineProps({ open: Boolean })
@@ -38,33 +38,56 @@ function refreshAlerts() {
     alerts.value = scope.account === 'unverified' ? {} : readAlerts(scope)
   } catch { alerts.value = {} }
 }
-async function runAlertCheck(item, scope) {
+let checkSession = 0
+function resetChecks() {
+  checkSession++
+  checkingId.value = ''
+  checkingAll.value = false
+  checkProgress.value = { done: 0, total: 0 }
+}
+function snapshotSearch(item) {
+  return {
+    id: item.id,
+    type: item.type,
+    name: item.name,
+    nameKey: item.nameKey,
+    filters: JSON.parse(JSON.stringify(item.filters || {}))
+  }
+}
+async function runAlertCheck(item, scope, session) {
+  const frozen = snapshotSearch(item)
+  const signature = searchSignature(frozen)
   checkingId.value = item.id
   try {
-    const result = await checkSavedSearch(item, {
+    const result = await checkSavedSearch(frozen, {
       reverseTag: reverseLookupTagName,
       reverseTrait: reverseLookupTraitName
     })
-    if (!isCurrentAccountScope(scope)) return false
-    recordAlertCheck(scope, item, result.ids, result.checked)
+    if (!isCurrentAccountScope(scope) || session !== checkSession) return false
+    const current = list.value.find(search => search.id === item.id)
+    if (!current || searchSignature(current) !== signature) return false
+    recordAlertCheck(scope, current, result.ids, result.checked)
     refreshAlerts()
     return true
   } catch (error) {
-    if (!isCurrentAccountScope(scope)) return false
-    try { recordAlertError(scope, item.id, savedSearchErrorCode(error)) } catch { /* keep prior alert state */ }
+    if (!isCurrentAccountScope(scope) || session !== checkSession) return false
+    const current = list.value.find(search => search.id === item.id)
+    if (!current || searchSignature(current) !== signature) return false
+    try { recordAlertError(scope, current.id, savedSearchErrorCode(error)) } catch { /* keep prior alert state */ }
     refreshAlerts()
     return false
   } finally {
-    if (checkingId.value === item.id) checkingId.value = ''
+    if (session === checkSession && checkingId.value === item.id) checkingId.value = ''
   }
 }
 async function checkAlert(item) {
   if (checkingId.value || checkingAll.value || !alerts.value[item.id]) return
-  await runAlertCheck(item, captureAccountScope())
+  await runAlertCheck(item, captureAccountScope(), checkSession)
 }
 async function checkAllAlerts() {
   if (checkingId.value || checkingAll.value) return
   const scope = captureAccountScope()
+  const session = checkSession
   const targets = Object.keys(alerts.value)
     .map(id => list.value.find(item => item.id === id))
     .filter(Boolean)
@@ -73,14 +96,16 @@ async function checkAllAlerts() {
   checkProgress.value = { done: 0, total: targets.length }
   try {
     for (const item of targets) {
-      if (!isCurrentAccountScope(scope)) break
-      await runAlertCheck(item, scope)
+      if (session !== checkSession || !isCurrentAccountScope(scope)) break
+      await runAlertCheck(item, scope, session)
+      if (session !== checkSession) break
       checkProgress.value = { ...checkProgress.value, done: checkProgress.value.done + 1 }
     }
   } finally {
-    checkingAll.value = false
+    if (session === checkSession) checkingAll.value = false
   }
 }
+onBeforeUnmount(resetChecks)
 function toggleAlert(item) {
   try {
     const scope = captureAccountScope()
@@ -117,6 +142,7 @@ watch(() => props.open, (open, wasOpen) => {
     refreshAlerts()
   } else if (wasOpen) {
     dismissing ??= opening
+    resetChecks()
   }
 }, { immediate: true })
 

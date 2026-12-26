@@ -304,6 +304,23 @@ test('device-shared backup excludes account-private and legacy data and restores
   await assert.rejects(backup.restoreDeviceShared(raw, 'replace', storage, async () => {}), /ACTIVE_TIMER/)
 })
 
+test('device-scope scoped replace prevents legacy collection fallback', async () => {
+  storage.setItem('vndb_api_token', '')
+  storage.setItem('vndb_user_id', '')
+  storage.setItem('vndb_use_sandbox', 'false')
+  const device = scope.refreshAccountScope()
+  assert.equal(device.account, 'device')
+  storage.setItem('vndb_local_favorites', JSON.stringify([{ id: 'v10', type: 'vn', title: 'Legacy' }]))
+  storage.setItem('vndb_local_folders', JSON.stringify([{ id: 10, label: 'Legacy' }]))
+  storage.setItem(scope.accountStorageKey('vndb_local_favorites', device), JSON.stringify([{ id: 'v11', type: 'vn', title: 'Scoped' }]))
+  const raw = JSON.stringify({ format: 'vndbest-scoped-backup', version: 1, environment: 'production', account: 'device', createdAt: '', values: {} })
+  await backup.restoreScoped(raw, 'replace', device, storage, async () => {})
+  assert.equal(storage.getItem(scope.accountStorageKey('vndb_local_favorites', device)), '[]')
+  assert.equal(storage.getItem(scope.accountStorageKey('vndb_local_folders', device)), '[]')
+  assert.equal(scope.readAccountStorage('vndb_local_favorites', { scope: device, legacyDevice: true }), '[]')
+  assert.ok(storage.getItem('vndb_local_favorites'))
+})
+
 test('single-edit failures are queued with bounded fields and can be reconciled safely', async () => {
   const current = scope.captureAccountScope()
   const row = { id: 'v1', lastmod: 100, labels: [{ id: 1 }, { id: 9 }] }
@@ -330,8 +347,16 @@ test('single-edit failures are queued with bounded fields and can be reconciled 
   assert.deepEqual(patch.labels_unset, [9])
   assert.equal(sync.readListTasks(current).length, 0)
   const many = Array.from({ length: 205 }, (_, i) => ({ id: `v${i + 1}`, lastmod: 100, labels: [] }))
-  assert.equal(sync.queueListFailures(current, many, { type: 'remove' }, null), true)
+  const overflow = sync.queueListFailuresReport(current, many, { type: 'remove' }, null)
+  assert.deepEqual(overflow, { saved: true, dropped: 5 })
   assert.equal(sync.readListTasks(current).length, 200)
+  const key = scope.accountStorageKey('vndb_sync_tasks', current)
+  const first = sync.readListTasks(current)[0]
+  storage.setItem(key, JSON.stringify([first, { id: 'broken' }]))
+  const report = sync.readListTasksReport(current)
+  assert.equal(report.tasks.length, 1)
+  assert.equal(report.skipped, 1)
+  assert.equal(report.corrupt, false)
 })
 
 test('saved-search check bounds results, maps errors and preserves check failure state', async () => {
@@ -353,10 +378,10 @@ test('saved-search check bounds results, maps errors and preserves check failure
   let tagCall
   await searchCheck.checkSavedSearch({ type: 'tags', filters: { query: '中文' } }, {
     results: 5, reverseTag: value => 'tag:' + value, api: {
-      searchTags: async (query, params) => { tagCall = { query, params }; return { results: [{ id: 'g1' }], more: false } }
+      searchTags: async (query, params, options) => { tagCall = { query, params, options }; return { results: [{ id: 'g1' }], more: false } }
     }
   })
-  assert.deepEqual(tagCall, { query: 'tag:中文', params: { results: 5 } })
+  assert.deepEqual(tagCall, { query: 'tag:中文', params: { results: 5 }, options: { cache: false } })
   await assert.rejects(searchCheck.checkSavedSearch({ type: 'bad', filters: {} }, { api }), error => error.code === 'invalid')
   assert.equal(searchCheck.savedSearchErrorCode({ status: 429 }), 'rate')
   assert.equal(searchCheck.savedSearchErrorCode({ code: 'invalid' }), 'invalid')
@@ -395,7 +420,12 @@ test('play metadata cache compacts fields, isolates accounts and tolerates corru
   assert.deepEqual(stats.readMetadataCache({ environment: 'production', account: 'u2' }), {})
   const many = Object.fromEntries(Array.from({ length: 260 }, (_, i) => [`v${i + 1}`, { developers: [] }]))
   assert.equal(stats.writeMetadataCache(current, many), true)
+  assert.equal(Object.keys(stats.readMetadataCache(current)).length, 260)
+  const tooMany = Object.fromEntries(Array.from({ length: stats.MAX_METADATA_ENTRIES + 5 }, (_, i) => [`v${i + 1}`, { developers: [] }]))
+  assert.equal(stats.writeMetadataCache(current, tooMany), true)
   assert.equal(Object.keys(stats.readMetadataCache(current)).length, stats.MAX_METADATA_ENTRIES)
+  assert.equal(stats.clearMetadataCache(current), true)
+  assert.deepEqual(stats.readMetadataCache(current), {})
   storage.setItem(scope.accountStorageKey(stats.METADATA_CACHE_KEY, current), '{broken')
   assert.deepEqual(stats.readMetadataCache(current), {})
 })

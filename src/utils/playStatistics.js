@@ -1,5 +1,5 @@
 import { validDay } from '../composables/usePlayLog.js'
-import { captureAccountScope, isCurrentAccountScope, readAccountStorage, writeAccountStorage } from './accountScope.js'
+import { captureAccountScope, isCurrentAccountScope, readAccountStorage, writeAccountStorage, accountStorageKey } from './accountScope.js'
 
 export const validScore = score => Number.isFinite(score) && score >= 1 && score <= 10
 const duration = value => Number.isFinite(value) && value > 0 ? value : 0
@@ -124,7 +124,7 @@ export async function fetchMetadataBatch(ids, query) {
 }
 
 export const METADATA_CACHE_KEY = 'vndbest_play_metadata'
-export const MAX_METADATA_ENTRIES = 250
+export const MAX_METADATA_ENTRIES = 1000
 const metadataFields = new Set(fields)
 const text = (value, max = 512) => typeof value === 'string' ? value.slice(0, max) : undefined
 const person = value => {
@@ -198,11 +198,25 @@ export function writeMetadataCache(scope, metadata) {
     const compact = compactMetadata(value)
     if (compact) entries.push([id, compact])
   }
-  const items = Object.fromEntries(entries.slice(-MAX_METADATA_ENTRIES))
+  let count = Math.min(entries.length, MAX_METADATA_ENTRIES)
+  while (true) {
+    const items = Object.fromEntries(entries.slice(-count))
+    try {
+      writeAccountStorage(METADATA_CACHE_KEY, JSON.stringify({
+        format: 'vndbest-play-metadata', version: 1, updatedAt: Date.now(), items
+      }), scope)
+      return true
+    } catch {
+      // Keep recent entries and shrink until localStorage accepts the cache.
+      if (!count) return false
+      count = count > 1 ? Math.floor(count * 0.75) : 0
+    }
+  }
+}
+export function clearMetadataCache(scope = captureAccountScope()) {
+  if (!isCurrentAccountScope(scope) || scope.account === 'unverified') return false
   try {
-    writeAccountStorage(METADATA_CACHE_KEY, JSON.stringify({
-      format: 'vndbest-play-metadata', version: 1, updatedAt: Date.now(), items
-    }), scope)
+    globalThis.localStorage?.removeItem(accountStorageKey(METADATA_CACHE_KEY, scope))
     return true
   } catch { return false }
 }

@@ -23,14 +23,15 @@ export async function checkSavedSearch(search, {
   let response
   if (type === 'tags' || type === 'traits') {
     const term = query.query?.trim()
+    const requestOptions = { cache: false }
     if (type === 'tags') {
       response = term
-        ? await source.searchTags(reverseTag(term), { results: limit })
-        : await source.getTagList(query.filters, { results: limit, sort: query.sort, reverse: query.reverse })
+        ? await source.searchTags(reverseTag(term), { results: limit }, requestOptions)
+        : await source.getTagList(query.filters, { results: limit, sort: query.sort, reverse: query.reverse }, requestOptions)
     } else {
       response = term
-        ? await source.searchTraits(reverseTrait(term), { results: limit })
-        : await source.getTraitList(query.filters, { results: limit, sort: query.sort, reverse: query.reverse })
+        ? await source.searchTraits(reverseTrait(term), { results: limit }, requestOptions)
+        : await source.getTraitList(query.filters, { results: limit, sort: query.sort, reverse: query.reverse }, requestOptions)
     }
   } else {
     const loaders = {

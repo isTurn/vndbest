@@ -319,11 +319,15 @@ async function perform(action) {
     endSelection()
     showToast(t('vn.status.save_success'))
   } catch (e) {
-    if (cloud.value) queueListFailures(scope, rows.slice(index), action, e)
+    let queued = true
+    if (cloud.value) queued = queueListFailures(scope, rows.slice(index), action, e)
     if (ticket !== operationId || account !== session()) return
+    const queueNote = cloud.value && !queued
+      ? w(' 同步任务队列已满或无法保存，部分操作未保留。', ' The sync task queue is full or could not be saved, so some operations were not kept.', ' 同期キューがいっぱいか保存できないため、一部の操作は保持されませんでした。')
+      : ''
     const message = cloud.value ? translateError(e, t, 'vn.status.save_error') : c('storageError')
-    if (wasEditor && editor.value) editorError.value = message
-    else showToast(`${c('failed', { n: rows.length - index })} ${message}`, 'error', 4500)
+    if (wasEditor && editor.value) editorError.value = `${message}${queueNote}`
+    else showToast(`${c('failed', { n: rows.length - index })} ${message}${queueNote}`, 'error', 4500)
   } finally {
     if (ticket === operationId) {
       busy.value = false

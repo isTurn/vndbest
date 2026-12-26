@@ -130,16 +130,40 @@ export function createOfflineQueue({ download = downloadBook, change = changeBoo
     if (!selected.size || deleting.value || !isCurrentAccountScope(owner)) return false
     const attempt = removal = new AbortController()
     deleting.value = true
+    const previous = jobs.value
     const check = () => {
       if (!isCurrentAccountScope(owner) || removal !== attempt || attempt.signal.aborted) throw new Error('Obsolete deletion')
     }
     try {
-      transition(j => selected.has(j.id), null)
+      check()
+      const remaining = previous.filter(j => !selected.has(j.id))
+      // Stop matching downloads and hide tasks while the deletion transaction is
+      // pending; only publish the queue removal after IndexedDB commits.
+      if (previous.some(j => selected.has(j.id) && j.status === 'running')) {
+        worker?.abort()
+        worker = null
+      }
+      jobs.value = remaining
+      pump()
       check()
       await change({ remove: [...selected].map(id => bookKey(id, owner.environment)) }, { signal: attempt.signal, check })
       check()
+      const latest = jobs.value.filter(j => !selected.has(j.id))
+      persist(latest)
+      jobs.value = latest
       revision.value++
       return true
+    } catch (error) {
+      // A failed deletion keeps the offline books; restore only unfinished
+      // matching jobs and pause interrupted work so it is not silently lost.
+      if (scope.value === owner && removal === attempt) {
+        const current = jobs.value.filter(j => !selected.has(j.id))
+        const restored = previous.filter(j => selected.has(j.id)).map(j =>
+          j.status === 'running' ? { id: j.id, status: 'paused' } : j)
+        jobs.value = [...restored, ...current]
+        pump()
+      }
+      throw error
     } finally {
       if (removal === attempt) { removal = null; deleting.value = false }
     }

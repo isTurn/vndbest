@@ -8,9 +8,10 @@ const props = defineProps({
   preferences: { type: Object, required: true },
   metadataLoading: Boolean,
   metadataProgress: { type: Number, default: 0 },
+  metadataCached: { type: Number, default: 0 },
   metadataError: String
 })
-defineEmits(['fetch-metadata'])
+defineEmits(['fetch-metadata', 'clear-metadata'])
 const w = useWords()
 const completion = computed(() => props.summary.started
   ? `${Math.round(props.summary.completed / props.summary.started * 100)}%`
@@ -61,7 +62,8 @@ const labels = {
         'Uses the loaded local and cloud library. Preferences only reflect fetched developer, creator and tag metadata; missing titles are excluded and nothing is fetched automatically at startup. Clicking load fetches in batches and caches per account across visits and restarts.',
         '読み込み済みのローカル・クラウド作品のみ対象です。取得済みの会社・スタッフ・タグ情報だけを集計し、不足作品は除外します。起動時の自動取得は行いません。クリックすると分割取得し、アカウント別にキャッシュします。'
       ) }}</p>
-      <p class="basis">{{ w('资料覆盖：', 'Metadata coverage: ', '情報の網羅率：') }}{{ preferences.count - preferences.missing.length }}/{{ preferences.count }} · {{ w('缺失：', 'Missing: ', '不足：') }}{{ preferences.missing.length }}</p>
+      <p class="basis">{{ w('资料覆盖：', 'Metadata coverage: ', '情報の網羅率：') }}{{ preferences.count - preferences.missing.length }}/{{ preferences.count }} · {{ w('缺失：', 'Missing: ', '不足：') }}{{ preferences.missing.length }} · {{ w('已缓存：', 'Cached: ', 'キャッシュ：') }}{{ metadataCached }}</p>
+      <button v-if="metadataCached" type="button" class="text-xs text-neutral-500 underline disabled:opacity-50" :disabled="metadataLoading" @click="$emit('clear-metadata')">{{ w('清除已缓存的偏好资料', 'Clear cached preference metadata', 'キャッシュ済みの好み情報をクリア') }}</button>
       <p v-if="metadataError" role="alert" class="text-xs text-red-600">{{ metadataError }}</p>
       <div v-for="group in preferences.groups" :key="group.key" class="text-xs">
         <h5 class="font-semibold">{{ w(...labels[group.key]) }} <span class="font-normal text-neutral-500">{{ group.covered }}/{{ preferences.count }}</span></h5>

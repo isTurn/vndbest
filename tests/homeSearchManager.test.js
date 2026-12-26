@@ -45,7 +45,7 @@ async function type(node, value) {
 
 // Mount the compiled script AND template. Only Ionic, icons, translation and
 // routing are boundaries; refs/watchers/v-model and useSavedSearches are real.
-async function mount(t, initiallyOpen = true) {
+async function mount(t, initiallyOpen = true, options = {}) {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
   const store = new Map([[storageKey, JSON.stringify([
@@ -83,16 +83,22 @@ async function mount(t, initiallyOpen = true) {
     }
   }
   const calls = []
+  const alertState = {}
   const open = Vue.ref(initiallyOpen)
   const env = {
-    ref: Vue.ref, watch: Vue.watch, ...savedModule,
+    ref: Vue.ref, watch: Vue.watch, onBeforeUnmount: Vue.onBeforeUnmount, ...savedModule,
     useI18n: () => ({ t: key => key }), dashboardMessages: {},
     useRouter: () => ({ push: route => calls.push(['push', route]) }),
     Icon: { render: () => null }, IonModal,
     useWords: () => (...words) => words[0], useTranslation: () => ({ reverseLookupTagName: value => value, reverseLookupTraitName: value => value }),
-    isCurrentAccountScope: () => true, recordAlertCheck() {}, recordAlertError() {}, checkSavedSearch: async () => ({ ids: [], checked: 0 }), savedSearchErrorCode: () => 'failed',
+    isCurrentAccountScope: () => true,
+    recordAlertCheck: (...args) => { calls.push(['recordAlert', ...args]) }, recordAlertError: (...args) => { calls.push(['recordAlertError', ...args]) },
+    searchSignature: item => JSON.stringify({ type: item?.type || '', filters: item?.filters || {} }),
+    checkSavedSearch: options.checkSavedSearch ?? (async () => ({ ids: [], checked: 0 })), savedSearchErrorCode: () => 'failed',
     captureAccountScope: () => ({ environment: 'production', account: 'u1', generation: 1 }),
-    readAlerts: () => ({}), enableAlert() {}, disableAlert() {}, clearUnread() {},
+    readAlerts: () => options.alerts ?? { ...alertState },
+    enableAlert: (scope, item) => { alertState[item.id] = { signature: '', baseline: null, unread: [], limit: 0, lastCheckedAt: null, lastError: '' } },
+    disableAlert: (scope, id) => { delete alertState[id] }, clearUnread: (scope, id) => { if (alertState[id]) alertState[id].unread = [] },
     IonContent: { setup: (_, { slots }) => () => Vue.h('content', slots.default?.()) }
   }
   const code = script.content.replace(/^import .* from .*\r?\n/gm, '').replace('export default', 'return')
@@ -302,6 +308,22 @@ test('rename validates empty/duplicate names, persists trimming/length and updat
   c.saved.remove(added.id)
   await Vue.nextTick()
   assert.equal(c.rows().length, 3)
+})
+
+test('in-flight alert check discards results if search filters changed', async t => {
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  const c = await mount(t, true, { checkSavedSearch: () => pending })
+  await click(button(c.row('alpha'), '开启提醒'))
+  await click(button(c.row('alpha'), '立即检查'))
+  c.saved.update('alpha', { filters: { minVotes: 99 } })
+  await Vue.nextTick()
+  finish({ ids: ['v1'], checked: 1, requested: 50, more: false })
+  await Vue.nextTick()
+  await Vue.nextTick()
+  assert.equal(c.state.alerts.value.alpha.baseline, null)
+  assert.deepEqual(c.state.alerts.value.alpha.unread, [])
+  assert.equal(c.calls.some(([kind]) => kind === 'recordAlert'), false)
 })
 
 test('pin/home toggles and confirmed deletes persist and update list/default-card state', async t => {

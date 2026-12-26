@@ -113,9 +113,15 @@ async function onFile(event) {
   } catch (error) { preview.value = null; file.value = null; showToast(error.message || w('备份文件无效','Invalid backup','無効なバックアップ'), 'error') }
   finally { busy.value = false }
 }
+function backupFormat(backup) {
+  try {
+    const data = typeof backup === 'string' ? JSON.parse(backup) : backup
+    return data?.format || ''
+  } catch { return '' }
+}
 async function apply(mode, backup = file.value) {
   if (!backup || busy.value) return
-  const format = preview.value?.data?.format
+  const format = backupFormat(backup)
   const scoped = format === 'vndbest-scoped-backup'
   const shared = format === 'vndbest-device-backup'
   const label = mode === 'merge' ? w('合并数据','Merge data','統合') : w('覆盖应用数据','Replace app data','アプリデータを置換')

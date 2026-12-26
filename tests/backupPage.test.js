@@ -29,9 +29,9 @@ const text = node => [node.text || '', ...(node.children || []).map(text)].join(
 
 // Mount the real compiled setup AND template. Only platform services, child
 // components and persistence boundaries are stubbed; no deletion logic is copied.
-async function mount(t, rows = [row(1), row(2)], language = 0) {
+async function mount(t, rows = [row(1), row(2)], language = 0, handlers = {}) {
   const stored = new Map(rows.map(item => [item.id, item]))
-  const calls = [], toasts = [], confirmations = [], downloads = []
+  const calls = [], toasts = [], confirmations = [], downloads = [], restores = []
   const controls = { confirmed: true, beforeDelete: async () => {}, beforeRead: async () => {} }
   const unexpected = () => { throw new Error('Unexpected app-data mutation or backup operation') }
   let enter
@@ -42,8 +42,10 @@ async function mount(t, rows = [row(1), row(2)], language = 0) {
     Icon: { render: () => null }, AppHeader: { render: () => null }, WebDavPanel: { render: () => null },
     captureAccountScope: () => ({ environment: 'production', account: 'u1' }),
     onAccountScopeChange: () => () => {}, isCurrentAccountScope: () => true,
-    exportScopedBackup: unexpected, inspectScopedBackup: unexpected, restoreScoped: unexpected,
-    exportDeviceSharedBackup: unexpected, inspectDeviceBackup: unexpected, restoreDeviceShared: unexpected,
+    exportScopedBackup: unexpected, inspectScopedBackup: unexpected,
+    exportDeviceSharedBackup: unexpected, inspectDeviceBackup: unexpected,
+    restoreScoped: async (...args) => { restores.push(['scoped', ...args]); if (handlers.restore) return handlers.restore('scoped', ...args); unexpected() },
+    restoreDeviceShared: async (...args) => { restores.push(['shared', ...args]); if (handlers.restore) return handlers.restore('shared', ...args); unexpected() },
     onIonViewWillEnter: fn => { enter = fn },
     useWords: () => (...words) => words[language],
     useToast: () => ({ showToast: (...args) => toasts.push(args) }),
@@ -63,7 +65,8 @@ async function mount(t, rows = [row(1), row(2)], language = 0) {
       await controls.beforeDelete()
       stored.delete(args[2])
     },
-    capture: unexpected, inspectBackup: unexpected, restore: unexpected,
+    capture: unexpected, inspectBackup: unexpected,
+    restore: async (...args) => { restores.push(['full', ...args]); if (handlers.restore) return handlers.restore('full', ...args); unexpected() },
     snapshotBackup: unexpected, backupBase: key => key,
     snapshot: unexpected, autoBackup: unexpected, refreshPrivacySettings: unexpected,
     saveFile: async (...args) => downloads.push(args)
@@ -101,7 +104,7 @@ async function mount(t, rows = [row(1), row(2)], language = 0) {
   await Vue.nextTick()
   const buttons = label => nodes(root).filter(node => node.type === 'button' && text(node) === label)
   return {
-    state, stored, calls, toasts, confirmations, downloads, controls, root, buttons,
+    state, stored, calls, toasts, confirmations, downloads, restores, controls, root, buttons,
     removeButtons: () => buttons(['删除', 'Delete', '削除'][language]),
     ids: () => state.snapshots.value.map(item => item.id),
     hasEmptyState: () => text(root).includes(['尚无快照。', 'No snapshots yet.', 'スナップショットはありません。'][language]),
@@ -235,6 +238,19 @@ test('deleting the last row renders the empty state and an exported original rem
 test('snapshot action layout stacks metadata on small screens and allows buttons to wrap', () => {
   assert.match(backup.descriptor.template.content, /flex flex-col gap-2[^"\n]*sm:flex-row sm:items-center/)
   assert.match(backup.descriptor.template.content, /flex flex-wrap gap-2 sm:shrink-0/)
+})
+
+test('restore dispatch follows the supplied backup, not an unrelated preview format', async t => {
+  const c = await mount(t, [], 0, { restore: () => { throw new Error('stop after dispatch') } })
+  const full = { format: 'vndbest-backup', version: 1, createdAt: '', values: {} }
+  c.state.preview.value = { rows: [], bytes: 2, data: { format: 'vndbest-scoped-backup' } }
+  await c.state.apply('replace', full)
+  assert.equal(c.restores.length, 1)
+  assert.equal(c.restores[0][0], 'full')
+  c.state.preview.value = { rows: [], bytes: 2, data: { format: 'vndbest-device-backup' } }
+  await c.state.apply('replace', full)
+  assert.equal(c.restores.length, 2)
+  assert.equal(c.restores[1][0], 'full')
 })
 
 test('Settings compiles without the local collection notice and retains filters and favorite actions', () => {

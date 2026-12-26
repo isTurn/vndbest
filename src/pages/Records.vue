@@ -17,7 +17,7 @@ import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
 import { readTitleLanguagePriority } from '@/utils/persistedSettings'
 import PlayStatisticsPanel from '@/components/PlayStatisticsPanel.vue'
-import { summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit, readMetadataCache, writeMetadataCache } from '@/utils/playStatistics'
+import { summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit, readMetadataCache, writeMetadataCache, clearMetadataCache } from '@/utils/playStatistics'
 
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const w = useWords()
@@ -27,6 +27,8 @@ const rows = ref([])
 const loading = ref(false)
 const error = ref('')
 const loadedCount = ref(0)
+const includeCloud = ref(false)
+try { includeCloud.value = localStorage.getItem('vndbest_records_include_cloud') === '1' } catch { /* storage unavailable */ }
 const year = ref(new Date().getFullYear())
 const priority = computed(() => readTitleLanguagePriority().value)
 const library = computed(() => collectTitles(rows.value, localItems.value, books.value, lengthVotes.value, priority.value))
@@ -74,6 +76,15 @@ async function loadPreferences() {
     if (current()) metadataError.value = w('资料补全失败，已保留现有统计。', 'Metadata request failed; existing statistics are preserved.', '情報の取得に失敗しました。既存の集計は保持されています。')
   } finally { if (run === metadataGeneration) metadataLoading.value = false }
 }
+function clearCachedMetadata() {
+  if (metadataLoading.value) return
+  const scope = captureAccountScope()
+  extraMetadata.value = {}
+  metadataError.value = ''
+  metadataProgress.value = 0
+  clearMetadataCache(scope)
+}
+const metadataCached = computed(() => Object.keys(extraMetadata.value).length)
 const lengthVotes = computed(() => {
   void lengthVoteRevision.value
   const ids = new Set([...Object.keys(books.value), ...rows.value.map(item => item.vn?.id || item.id), ...localItems.value.map(item => item.vn?.id || item.id)])
@@ -98,23 +109,33 @@ async function load() {
   const scope = captureAccountScope()
   const current = () => active && run === generation && isCurrentAccountScope(scope)
   isLoggedIn.value = /^u\d+$/.test(scope.account)
-  loading.value = true
+  loading.value = false
   error.value = ''
   rows.value = []
   loadedCount.value = 0
+  if (!isLoggedIn.value || !includeCloud.value) return
+  loading.value = true
   try {
-    if (isLoggedIn.value) {
-      const result = await loadLibrary(params => getUserList({
-        ...params,
-        results: 100,
-        sort: 'id',
-        fields: 'id, vote, voted, started, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
-      }), current, n => { if (current()) loadedCount.value = n })
-      if (current()) rows.value = result
-    }
+    const result = await loadLibrary(params => getUserList({
+      ...params,
+      results: 100,
+      sort: 'id',
+      fields: 'id, vote, voted, started, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
+    }), current, n => { if (current()) loadedCount.value = n })
+    if (current()) rows.value = result
   } catch (e) {
     if (current()) error.value = e?.message || 'load'
   } finally { if (current()) loading.value = false }
+}
+function toggleIncludeCloud(event) {
+  const next = !!event.target.checked
+  const previous = includeCloud.value
+  try { localStorage.setItem('vndbest_records_include_cloud', next ? '1' : '0') }
+  catch { event.target.checked = previous; return }
+  includeCloud.value = next
+  if (!active) return
+  if (next) load()
+  else { ++generation; rows.value = []; loadedCount.value = 0; error.value = ''; loading.value = false }
 }
 function refresh() { load() }
 // Reach for the thumbnail first; it is already the size the cover box needs.
@@ -173,6 +194,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <div v-if="loading" class="rounded-xl border p-4 text-sm text-neutral-500">{{ t('load', { n: loadedCount }) }}</div>
         <div v-if="error" role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ error === 'load' ? t('failed') : error }}</div>
         <div v-if="!isLoggedIn && !rows.length" class="mb-4 rounded-xl border p-4 text-sm text-neutral-500">{{ t('login') }}</div>
+        <label v-if="isLoggedIn" class="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 p-3 text-xs dark:border-neutral-700">
+          <span>{{ w('合并 VNDB 游戏库（勾选后按需加载全部条目）', 'Include VNDB library (loads all entries on demand)', 'VNDB ライブラリを統合（チェック時のみ全件取得）') }}</span>
+          <input type="checkbox" :checked="includeCloud" :disabled="loading" @change="toggleIncludeCloud" />
+        </label>
+        <p v-if="isLoggedIn && !includeCloud" class="text-xs text-neutral-500">{{ w('当前仅统计本机数据；勾选后才会请求 VNDB 全部收藏条目。', 'Currently using device data only; VNDB library entries are requested only when checked.', '現在は端末データのみを集計します。チェックした場合のみ VNDB の全項目を取得します。') }}</p>
         <section class="report-card">
           <div class="row justify-between gap-2"><h2>{{ year }} {{ t('annual') }}</h2><select v-model.number="year" :aria-label="t('year')"><option v-for="y in years" :key="y" :value="y">{{ y }}</option><option v-if="!years.includes(year)" :value="year">{{ year }}</option></select></div>
           <p class="basis">{{ t('basis') }}</p>
@@ -182,7 +208,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
-        <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-error="metadataError" @fetch-metadata="loadPreferences" />
+        <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-cached="metadataCached" :metadata-error="metadataError" @fetch-metadata="loadPreferences" @clear-metadata="clearCachedMetadata" />
         <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p class="muted note">{{ t('noRecords') }}</p>
       </div>

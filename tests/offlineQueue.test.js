@@ -172,6 +172,20 @@ test('bulk deletion cancels matching work before a single scoped transaction and
   assert.equal(q.deleting.value, false)
 })
 
+test('a failed offline deletion keeps queued work and restores interrupted entries', async t => {
+  signIn('u7', true)
+  const deletion = deferred()
+  const { q, calls } = fixture(t, { change: () => deletion.promise })
+  await q.enqueue(['v1', 'v2'])
+  const result = q.remove(['v1'])
+  assert.equal(q.deleting.value, true)
+  deletion.reject(Error('idb failed'))
+  await assert.rejects(result, /idb failed/)
+  assert.equal(q.deleting.value, false)
+  assert.deepEqual(statuses(q), ['v1:paused', 'v2:running'])
+  assert.ok(calls[0].job.signal.aborted)
+})
+
 const empty = async () => ({ results: [], more: false })
 const api = {
   getVnList: async () => ({ results: [{ id: 'v1', title: 'Fresh', image: { sexual: 0, thumbnail: 'mock' } }] }),

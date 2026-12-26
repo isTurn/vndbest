@@ -677,69 +677,104 @@ function buildMyListScript(uid) {
   return `(function(){
   var uid = ${uidJson};
   function send(obj){ try { obj.__vndbestLengthVote = 1; window.mobileApp.postMessage({detail: obj}); } catch(e){} }
+  function cellText(el){ return el ? (el.textContent || '').replace(/\\s+/g, ' ').trim() : ''; }
+  function detectColumns(table){
+    var first = table.querySelector('tr');
+    if (!first) return null;
+    var cells = first.querySelectorAll('th,td');
+    var names = [];
+    for (var i = 0; i < cells.length; i++) names.push(cellText(cells[i]).toLowerCase());
+    function find(re){ for (var i = 0; i < names.length; i++) if (re.test(names[i])) return i; return -1; }
+    var date = find(/date|日付|日期/), title = find(/title|作品|タイトル/), time = find(/time|length|时长|時間/);
+    if (date < 0 || title < 0 || time < 0) return null;
+    return { date: date, title: title, time: time, speed: find(/speed|速度/), rel: find(/rel|release|版本/), notes: find(/notes?|メモ|備考|备注/) };
+  }
   try {
     if (location.pathname.indexOf('login') >= 0) { send({ok:false, error:'NOT_LOGGED_IN'}); return; }
     var bodyText = document.body ? (document.body.textContent || '') : '';
     if (bodyText.indexOf('Crawlers are not permitted') >= 0) { send({ok:false, error:'BLOCKED'}); return; }
 
-    var table = document.querySelector('table.stripe') || document.querySelector('table.lengthlist') || document.querySelector('table');
-    if (!table) { send({ok:false, error:'NO_TABLE'}); return; }
+    var tables = document.querySelectorAll('table');
+    var table = null, columns = null;
+    for (var t = 0; t < tables.length; t++) {
+      var detected = detectColumns(tables[t]);
+      if (detected) { table = tables[t]; columns = detected; break; }
+    }
+    if (!table) {
+      var fallback = document.querySelector('table.stripe') || document.querySelector('table.lengthlist') || document.querySelector('table');
+      if (!fallback) { send({ok:false, error:'NO_TABLE'}); return; }
+      table = fallback;
+      columns = { date: 0, title: 1, time: 2, speed: 3, rel: 4, notes: 5 };
+    }
 
     var rows = table.querySelectorAll('tr');
     var votes = [];
+    var datedRows = 0, skippedDated = 0, dataCells = 0;
     for (var i = 0; i < rows.length; i++) {
       var tds = rows[i].querySelectorAll('td');
-      if (tds.length < 5) continue;
-      var dateTxt = (tds[0].textContent || '').trim();
+      if (!tds.length) continue;
+      dataCells++;
+      var dateCell = tds[columns.date];
+      if (!dateCell) continue;
+      var dateTxt = cellText(dateCell);
       if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateTxt)) continue;
-
-      var titleLink = tds[1].querySelector('a[href^="/v"]');
-      if (!titleLink) continue;
-      var vid = (titleLink.getAttribute('href') || '').replace(/^\\//, '').split(/[?#]/)[0];
-      if (!/^v\\d+$/.test(vid)) continue;
-
-      var timeTxt = (tds[2].textContent || '').trim();
+      datedRows++;
+      var titleCell = tds[columns.title];
+      var titleLink = titleCell ? titleCell.querySelector('a[href^="/v"]') : null;
+      var vid = titleLink ? (titleLink.getAttribute('href') || '').replace(/^\\//, '').split(/[?#]/)[0] : '';
+      var timeCell = tds[columns.time];
+      var timeTxt = cellText(timeCell);
       var hm = timeTxt.match(/(\\d+)\\s*h/i);
       var mm = timeTxt.match(/(\\d+)\\s*m/i);
       var minutes = (hm ? parseInt(hm[1], 10) * 60 : 0) + (mm ? parseInt(mm[1], 10) : 0);
-      if (!minutes) continue;
+      if (!titleLink || !/^v\\d+$/.test(vid) || !minutes) { skippedDated++; continue; }
 
-      var speedTxt = (tds[3].textContent || '').trim().toLowerCase();
+      var speedCell = columns.speed >= 0 ? tds[columns.speed] : null;
+      var speedTxt = cellText(speedCell).toLowerCase();
       var speed = speedTxt === 'slow' ? 0 : speedTxt === 'normal' ? 1 : speedTxt === 'fast' ? 2 : null;
 
       var rels = [];
       var langs = [];
-      if (tds[4]) {
-        var anchors = tds[4].querySelectorAll('a');
-        for (var a = 0; a < anchors.length; a++) rels.push((anchors[a].textContent || '').trim());
-        var abbrs = tds[4].querySelectorAll('abbr');
+      var relCell = columns.rel >= 0 ? tds[columns.rel] : null;
+      if (relCell) {
+        var anchors = relCell.querySelectorAll('a');
+        for (var a = 0; a < anchors.length; a++) {
+          var href = anchors[a].getAttribute('href') || '';
+          var relMatch = href.match(/^\\/r(\\d+)/);
+          rels.push(relMatch ? 'r' + relMatch[1] : cellText(anchors[a]));
+        }
+        var abbrs = relCell.querySelectorAll('abbr');
         for (var b = 0; b < abbrs.length; b++) {
           var m2 = (abbrs[b].className || '').match(/icon-lang-([a-z-]+)/i);
           if (m2) langs.push(m2[1]);
         }
       }
+      var notesCell = columns.notes >= 0 ? tds[columns.notes] : null;
       votes.push({
         vid: vid,
         date: dateTxt,
-        title: (titleLink.textContent || '').trim(),
+        title: cellText(titleLink),
         minutes: minutes,
         speed: speed,
         rels: rels,
         langs: langs,
-        notes: (tds[5] ? tds[5].textContent : '').trim()
+        notes: cellText(notesCell)
       });
     }
-    var complete = true;
+    if ((datedRows > 0 && votes.length === 0) || (datedRows === 0 && dataCells > 0)) {
+      send({ok:false, error:'PARSE_FAILED'}); return;
+    }
+    var complete = skippedDated === 0;
     var links = document.querySelectorAll('a[href]');
-    for (var l = 0; l < links.length; l++) {
-      var href = links[l].getAttribute('href') || '';
-      if (!/[?&](?:p|page)=[2-9]\\d*/i.test(href)) continue;
+    for (var l = 0; l < links.length && complete; l++) {
+      var linkHref = links[l].getAttribute('href') || '';
+      if (!/[?&](?:p|page)=[2-9]\\d*/i.test(linkHref)) continue;
       try {
-        var pageUrl = new URL(href, location.href);
-        if (pageUrl.origin === location.origin && pageUrl.pathname === location.pathname) { complete = false; break; }
+        var pageUrl = new URL(linkHref, location.href);
+        if (pageUrl.origin === location.origin && pageUrl.pathname === location.pathname) complete = false;
       } catch (e) {}
     }
-    send({ok:true, votes: votes, complete: complete});
+    send({ok:true, votes: votes, complete: complete, skipped: skippedDated});
   } catch (e) { send({ok:false, error:String(e)}); }
 })();`
 }

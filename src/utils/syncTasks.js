@@ -56,18 +56,32 @@ function reason(error) {
   return 'failed'
 }
 
+export function readListTasksReport(scope = captureAccountScope()) {
+  if (!current(scope)) return { tasks: [], skipped: 0, corrupt: false }
+  let rows
+  try {
+    rows = JSON.parse(readAccountStorage(KEY, { scope }) ?? '[]')
+  } catch {
+    return { tasks: [], skipped: 0, corrupt: true }
+  }
+  if (!Array.isArray(rows)) return { tasks: [], skipped: 0, corrupt: true }
+  const tasks = []
+  let skipped = 0
+  for (const task of rows) {
+    try {
+      const { id, revision, createdAt, action, base, error } = task
+      if (!validId(id) || typeof revision !== 'string' || !revision || !timestamp(createdAt) ||
+          !timestamp(base?.lastmod) || !Array.isArray(base.labels) || !base.labels.every(labelId) || !reasons.includes(error)) {
+        throw new Error('Invalid sync task')
+      }
+      tasks.push({ id, revision, createdAt, action: listAction(action), base, error })
+    } catch { skipped++ }
+  }
+  return { tasks, skipped, corrupt: false }
+}
+
 export function readListTasks(scope = captureAccountScope()) {
-  if (!current(scope)) return []
-  const rows = JSON.parse(readAccountStorage(KEY, { scope }) ?? '[]')
-  if (!Array.isArray(rows)) throw new Error('Invalid sync queue')
-  return rows.map(task => {
-    const { id, revision, createdAt, action, base, error } = task
-    if (!validId(id) || typeof revision !== 'string' || !revision || !timestamp(createdAt) ||
-        !timestamp(base?.lastmod) || !Array.isArray(base.labels) || !base.labels.every(labelId) || !reasons.includes(error)) {
-      throw new Error('Invalid sync task')
-    }
-    return { id, revision, createdAt, action: listAction(action), base, error }
-  })
+  return readListTasksReport(scope).tasks
 }
 
 function save(scope, rows) {
@@ -75,9 +89,9 @@ function save(scope, rows) {
   return true
 }
 
-export function queueListFailures(scope, failedRows, action, error) {
+export function queueListFailuresReport(scope, failedRows, action, error) {
   try {
-    if (!current(scope) || !Array.isArray(failedRows) || !failedRows.length) return false
+    if (!current(scope) || !Array.isArray(failedRows) || !failedRows.length) return { saved: false, dropped: 0 }
     const tasks = new Map(readListTasks(scope).map(task => [task.id, task]))
     const intent = listAction(action)
     const createdAt = Date.now()
@@ -87,10 +101,20 @@ export function queueListFailures(scope, failedRows, action, error) {
         error: index === 0 && error != null ? reason(error) : 'pending' })
     }
     // Keep the newest bounded set so repeated failures cannot exhaust local storage.
-    const entries = [...tasks.values()]
-    if (entries.length > MAX_LIST_TASKS) entries.sort((a, b) => b.createdAt - a.createdAt)
-    return save(scope, entries.slice(0, MAX_LIST_TASKS))
-  } catch { return false }
+    let entries = [...tasks.values()]
+    let dropped = 0
+    if (entries.length > MAX_LIST_TASKS) {
+      entries.sort((a, b) => b.createdAt - a.createdAt)
+      dropped = entries.length - MAX_LIST_TASKS
+      entries = entries.slice(0, MAX_LIST_TASKS)
+    }
+    return { saved: save(scope, entries), dropped }
+  } catch { return { saved: false, dropped: 0 } }
+}
+
+export function queueListFailures(scope, failedRows, action, error) {
+  const result = queueListFailuresReport(scope, failedRows, action, error)
+  return result.saved && result.dropped === 0
 }
 
 export function clearListTask(scope, vnId, startedAt = Infinity) {
