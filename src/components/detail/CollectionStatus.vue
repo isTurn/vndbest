@@ -13,7 +13,7 @@ const notesExpanded = defineModel('notesExpanded')
 
 <template>
   <!-- 收藏状态 -->
-  <template v-if="isLoggedIn">
+  <div v-if="isLoggedIn" class="novel-collection" :class="{ loaded: collectionLoaded && !collectionLoading }">
     <!-- 骨架屏：加载中 -->
     <template v-if="collectionLoading">
       <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
@@ -40,15 +40,8 @@ const notesExpanded = defineModel('notesExpanded')
     </template>
 
     <template v-else>
-      <div class="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
-        <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
-        <button type="button" :disabled="statusLoading" @click="openEditModal"
-          class="inline-flex items-center gap-1 text-[var(--accent-ink)] cursor-pointer">
-          <Icon icon="lucide:pencil" class="h-3.5 w-3.5" />
-          {{ t('vn.status.edit') }}
-        </button>
-      </div>
-      <div class="col-span-2 flex flex-wrap items-center gap-2 min-w-0">
+      <span class="self-center text-neutral-400 dark:text-neutral-500">{{ t('vn.status.title') }}</span>
+      <div class="status-controls flex flex-wrap items-center gap-2 min-w-0">
         <button
           type="button"
           @click="showStatusActionSheet = true"
@@ -98,12 +91,17 @@ const notesExpanded = defineModel('notesExpanded')
           <span class="text-left text-neutral-400 dark:text-neutral-500">{{ t('vn.status.vote_need_collect') }}</span>
         </button>
       </div>
+      <button type="button" :disabled="statusLoading" @click="openEditModal"
+        class="status-edit inline-flex items-center gap-1 text-[var(--accent-ink)] cursor-pointer">
+        <Icon icon="lucide:pencil" class="h-3.5 w-3.5" />
+        {{ t('vn.status.edit') }}
+      </button>
 
       <!-- 笔记 -->
-      <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.notes') }}</span>
       <template v-if="collectionEntry?.notes">
+        <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.notes') }}</span>
         <div
-          class="rounded-md border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 pl-3 pr-2 py-2 mt-0.5"
+          class="col-[2/-1] rounded-md border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 pl-3 pr-2 py-2 mt-0.5"
         >
           <p
             class="text-xs text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-words leading-relaxed"
@@ -119,10 +117,9 @@ const notesExpanded = defineModel('notesExpanded')
           </button>
         </div>
       </template>
-      <span v-else class="text-neutral-400 dark:text-neutral-500">—</span>
 
       <!-- 开始日期 + 结束日期：同一行显示 -->
-      <div class="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div class="collection-dates col-span-full flex flex-wrap items-center gap-x-4 gap-y-1">
         <span class="inline-flex items-center gap-1.5">
           <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.status.started') }}</span>
           <span class="text-neutral-800 dark:text-neutral-200" :class="{ 'text-neutral-400 dark:text-neutral-500': !collectionEntry?.started }">
@@ -137,5 +134,30 @@ const notesExpanded = defineModel('notesExpanded')
         </span>
       </div>
     </template>
-  </template>
+  </div>
 </template>
+
+<style scoped>
+.novel-collection {
+  display: grid;
+  grid-template-columns: var(--field-label) minmax(0, 1fr);
+  gap: var(--field-gap);
+  border-top: 1px solid var(--line);
+  margin-top: .625rem;
+  padding-top: .625rem;
+}
+.status-controls { grid-column: 1 / -1; }
+.status-edit { grid-area: 1 / -2 / 2 / -1; place-self: center end; }
+@container overview (min-width: 25rem) {
+  .novel-collection.loaded { grid-template-columns: var(--field-label) minmax(0, 1fr) auto; }
+  .status-controls { grid-column: 2; }
+}
+@container overview (min-width: 35rem) {
+  .collection-dates {
+    display: grid;
+    grid-template-columns: repeat(2, var(--field-label) minmax(0, 1fr));
+    gap: var(--field-gap);
+  }
+  .collection-dates > span { display: contents; }
+}
+</style>

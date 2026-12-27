@@ -23,6 +23,7 @@ const skipped = computed(() => picks.value.skip.includes(props.vn.id))
 const tracked = computed(() => tracking.value.watch.includes(props.vn.id))
 const w = useWords()
 const busy = ref(false)
+const expanded = ref(false)
 async function run(operation, success) {
   if (busy.value) return
   try {
@@ -56,18 +57,22 @@ async function copyTitle() {
 }
 </script>
 <template>
-  <div class="novel-actions text-xs" :class="{ panel: !quick }">
+  <div class="novel-actions text-xs" :class="{ compact: !quick }">
     <div class="comparison-row">
-      <button :aria-pressed="compared" :disabled="busy" @click="toggleCompare">
+      <button class="compare-toggle" :aria-pressed="compared" :disabled="busy" @click="toggleCompare">
         <Icon :icon="compared ? 'lucide:check-circle' : 'lucide:layers'" />
         {{ compared ? w('已加入对比','Selected','比較中') : w('加入对比','Compare','比較に追加') }}
-        <span class="tabular-nums">{{ picks.compare.length }}/{{ picks.compareLimit }}</span>
+        <span class="tabular-nums whitespace-nowrap">{{ picks.compare.length }}/{{ picks.compareLimit }}</span>
       </button>
       <router-link to="/compare" @click="emit('close')">
         {{ w('查看对比','View comparison','比較を見る') }}<Icon icon="lucide:chevron-right" />
       </router-link>
+      <button v-if="!quick" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ w('更多操作', 'More', 'その他') }}
+        <Icon :icon="expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'" />
+      </button>
     </div>
-    <div class="action-grid">
+    <div v-show="quick || expanded" class="action-grid">
       <button v-if="quick" :disabled="busy || isFavorite(vn.id)" @click="run(save, t('common.favorite_added'))">
         <Icon icon="lucide:bookmark" />{{ isFavorite(vn.id) ? w('已收藏','Saved','登録済み') : w('本地收藏','Save','お気に入り') }}
       </button>
@@ -86,21 +91,42 @@ async function copyTitle() {
       <button :disabled="busy" @click="copyTitle"><Icon icon="lucide:copy" />{{ w('复制标题','Copy title','タイトルをコピー') }}</button>
       <button :disabled="busy" @click="run(() => shareCard(vn))"><Icon icon="lucide:share-2" />{{ w('分享卡片','Save card','カード保存') }}</button>
     </div>
+    <slot v-if="expanded" />
   </div>
 </template>
 
 <style scoped>
 .novel-actions { color: var(--ink); padding: .65rem; container-type: inline-size; }
 .comparison-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; justify-content: space-between; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
-.comparison-row button { background: var(--canvas); }
+.compare-toggle { background: var(--canvas); }
 .comparison-row a { color: var(--accent-ink); }
 .action-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding-top: .6rem; gap: .25rem; }
-.novel-actions :is(button,a) { display: flex; justify-content: center; align-items: center; gap: .35rem; border-radius: .75rem; padding: .5rem; min-height: 2.5rem; font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
-.novel-actions :deep(svg) { flex: none; width: 1.1rem; height: 1.1rem; }
+.comparison-row > :is(button,a), .action-grid > :is(button,a) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .35rem;
+  border-radius: .75rem;
+  padding: .5rem;
+  min-height: 2.5rem;
+  font-weight: 500;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.comparison-row :deep(svg), .action-grid :deep(svg) { flex: none; width: 1.1rem; height: 1.1rem; }
 .action-grid :is(button,a) { flex-direction: column; font-size: .68rem; padding-inline: .1rem; }
 .action-grid :deep(svg) { color: var(--muted); }
-.novel-actions :is(button,a):active, .novel-actions [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); }
-.novel-actions [aria-pressed=true] :deep(svg) { color: inherit; }
 .novel-actions button:disabled { opacity: .55; }
+.compact { padding: .2rem; background: var(--panel); border: 1px solid var(--line); border-radius: .875rem; }
+.compact .comparison-row { padding: 0; border: 0; gap: .125rem; }
+.compact .comparison-row :is(button, a) { flex: 1 0 auto; max-width: 100%; gap: .25rem; padding: .25rem .375rem; }
+.compact .comparison-row :deep(svg) { width: .95rem; height: .95rem; }
+.compact .compare-toggle { background: transparent; }
+.compact .action-grid { margin: .25rem; padding-top: .25rem; border-top: 1px solid var(--line); }
+.novel-actions :is(button,a):active, .novel-actions [aria-pressed=true], .compact [aria-expanded=true] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.novel-actions [aria-pressed=true] :deep(svg) { color: inherit; }
 @container (max-width: 17rem) { .action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 </style>

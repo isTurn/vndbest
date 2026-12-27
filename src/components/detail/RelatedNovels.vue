@@ -15,7 +15,7 @@ const showDoujin = defineModel('showDoujin')
 <template>
   <!-- 3. 相关作品 (固定在选项卡上方) -->
   <div class="space-y-1.5" v-if="vn.relations && vn.relations.length > 0">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-y-1.5">
       <button
         type="button"
         class="flex min-w-0 items-center gap-1 rounded-md py-0.5 text-left transition-colors hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"

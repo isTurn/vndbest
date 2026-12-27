@@ -129,6 +129,13 @@ function handleToggleVnFavorite() {
 
 // 详情页中的 Tab 切换选项，默认设置为 'releases' (版本发行)
 const activeTab = ref('releases')
+const tabSection = ref(null)
+
+async function selectTab(id) {
+  activeTab.value = id
+  await nextTick()
+  tabSection.value?.scrollIntoView({ block: 'start' })
+}
 
 // 剧透展示级别，0 = 无剧透，1 = 轻度剧透，2 = 严重剧透
 const spoilerLevel = ref(0)
@@ -1853,8 +1860,8 @@ onUnmounted(stopAccountScope)
 </script>
 
 <template>
-  <ion-page>
-  <AppHeader mode="center" :title="t('vn.details')">
+  <ion-page class="novel-page">
+  <AppHeader class="detail-header" mode="center" :title="t('vn.details')">
     <template #actions>
       <button
         v-if="vn"
@@ -1898,19 +1905,16 @@ onUnmounted(stopAccountScope)
 
     <!-- 详情内容 (Notion Style Layout) -->
     <div v-else class="detail-columns">
-      <section class="min-w-0 space-y-5">
-      <!-- 1. 封面图与基本信息 (固定在选项卡上方) -->
-      <!-- 不再套一层带边框/底色的卡片：上半区内容直接铺在页面上，避免多出一圈框 -->
-      <div class="flex flex-col items-center sm:flex-row sm:items-start gap-4">
+      <section class="novel-overview min-w-0 space-y-3">
+      <div class="novel-header" :class="{ 'search-open': showCrossSearch }">
         <div
-          class="relative flex-shrink-0 overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-md"
-          :class="[ vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'w-full max-w-[280px] aspect-[4/3]' : 'w-full max-w-[180px] aspect-[3/4]' ]"
+          class="novel-cover self-start overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm"
+          :class="vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'aspect-[4/3]' : 'aspect-[3/4]'"
         >
           <PrivacyImage :image="vn.image" context="detail" :alt="vn.title || ''" class="h-full w-full" />
         </div>
 
-        <!-- 基本属性信息 -->
-        <div class="flex-1 min-w-0 space-y-3 w-full">
+        <div class="novel-title min-w-0 space-y-2 self-center">
           <div>
             <h1
               class="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-snug copyable-title"
@@ -1923,37 +1927,39 @@ onUnmounted(stopAccountScope)
             >{{ getAltTitle(vn) }}</p>
           </div>
 
-          <!-- 跨站搜索（显眼入口：内联在信息卡里，点击展开全部站点） -->
           <LinkedWorks v-if="vn?.id" :vn-id="vn.id" />
-          <SiteSearch
-            :crossSearchKeyword="crossSearchKeyword" :setCrossSearchMode="setCrossSearchMode"
-            :crossSearchMode="crossSearchMode" :vn="vn" :crossSearchGroups="crossSearchGroups"
-            :handleCrossSearchClick="handleCrossSearchClick" :crossSearchChips="crossSearchChips"
-            :pickCrossSearchTitle="pickCrossSearchTitle" v-model:showCrossSearch="showCrossSearch" />
+        </div>
+        <SiteSearch class="novel-search min-w-0 self-start"
+          :crossSearchKeyword="crossSearchKeyword" :setCrossSearchMode="setCrossSearchMode"
+          :crossSearchMode="crossSearchMode" :vn="vn" :crossSearchGroups="crossSearchGroups"
+          :handleCrossSearchClick="handleCrossSearchClick" :crossSearchChips="crossSearchChips"
+          :pickCrossSearchTitle="pickCrossSearchTitle" v-model:showCrossSearch="showCrossSearch" />
 
-          <div class="panel grid grid-cols-[minmax(4rem,25%)_minmax(0,1fr)] items-start gap-2 text-xs text-neutral-600 dark:text-neutral-400 wrap-anywhere">
+        <div class="panel novel-info text-xs text-neutral-600 dark:text-neutral-400 wrap-anywhere">
+          <div class="novel-facts">
             <NovelBasics
-            :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
-            :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
-            :communityLengthText="communityLengthText" />
-            <CollectionStatus
-              :isLoggedIn="isLoggedIn" :collectionLoading="collectionLoading" :collectionLoaded="collectionLoaded"
-              :statusLoading="statusLoading || editSaving" @retry="loadCollectionStatus(vn.id)"
-              :currentSelectedLabels="currentSelectedLabels" :currentStatusLabel="currentStatusLabel"
-              :collectionEntry="collectionEntry" :openEditModal="openEditModal" :formattedVote="formattedVote"
-              v-model:showStatusActionSheet="showStatusActionSheet" v-model:notesExpanded="notesExpanded" />
+              :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
+              :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
+              :communityLengthText="communityLengthText" />
           </div>
+          <CollectionStatus
+            :isLoggedIn="isLoggedIn" :collectionLoading="collectionLoading" :collectionLoaded="collectionLoaded"
+            :statusLoading="statusLoading || editSaving" @retry="loadCollectionStatus(vn.id)"
+            :currentSelectedLabels="currentSelectedLabels" :currentStatusLabel="currentStatusLabel"
+            :collectionEntry="collectionEntry" :openEditModal="openEditModal" :formattedVote="formattedVote"
+            v-model:showStatusActionSheet="showStatusActionSheet" v-model:notesExpanded="notesExpanded" />
+        </div>
+
+        <div class="primary-actions flex flex-wrap gap-1.5">
+          <FollowButton v-if="vn?.id" type="vn" :item="vn" />
+          <OfflineButton :vn="vn" />
+          <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <FollowButton v-if="vn?.id" type="vn" :item="vn" />
-        <OfflineButton :vn="vn" />
-        <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
-      </div>
-
-      <NovelActions :vn="vn" />
-      <ReleaseSummary :vn="vn" :releases="releases" :more="allReleasePages.more" />
+      <NovelActions :vn="vn">
+        <ReleaseSummary :vn="vn" :releases="releases" :more="allReleasePages.more" @copy="copyTitleText" />
+      </NovelActions>
       <NovelDescription
         :vn="vn" :translateDescription="translateDescription" :translationLoading="translationLoading"
         :translatedDescription="translatedDescription" :translationError="translationError"
@@ -1964,7 +1970,7 @@ onUnmounted(stopAccountScope)
         v-model:relationsSectionOpen="relationsSectionOpen" v-model:showSeries="showSeries"
         v-model:showDoujin="showDoujin" />
       </section>
-      <section class="min-w-0 space-y-5">
+      <section ref="tabSection" class="tab-section min-w-0 space-y-2">
 
       <div class="detail-tabs">
         <nav class="flex gap-1 overflow-x-auto no-scrollbar" aria-label="Tabs">
@@ -1981,9 +1987,9 @@ onUnmounted(stopAccountScope)
               { id: 'stats', name: t('vn.tabs.stats') },
             ]"
             :key="tab.id"
-            @click="activeTab = tab.id"
+            @click="selectTab(tab.id)"
             :aria-pressed="activeTab === tab.id"
-            class="whitespace-nowrap rounded-xl px-3 py-2.5 text-sm transition-colors"
+            class="whitespace-nowrap rounded-xl px-3 text-sm transition-colors"
           >
             {{ tab.name }}
           </button>
@@ -2176,12 +2182,71 @@ onUnmounted(stopAccountScope)
 </template>
 
 <style scoped>
-.detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-.detail-tabs { padding: .3rem; background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; }
-.detail-tabs button { color: var(--muted); }
+.novel-page { --detail-width: 58rem; }
+.detail-container, .detail-header > :deep(div) { max-width: var(--detail-width); }
+.detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; --detail-tabs-height: 3rem; }
+.novel-overview { container: overview / inline-size; }
+.novel-header {
+  display: grid;
+  grid-template-columns: min(30%, 8rem) minmax(0, 1fr);
+  grid-template-areas: 'cover title' 'cover search' 'info info' 'actions actions';
+  gap: .75rem .875rem;
+}
+.novel-header.search-open { grid-template-areas: 'cover title' 'search search' 'info info' 'actions actions'; }
+.novel-cover { grid-area: cover; width: 100%; }
+.novel-title { grid-area: title; }
+.novel-search { grid-area: search; }
+.novel-info {
+  grid-area: info;
+  padding: .75rem;
+  --field-label: minmax(4rem, 22%);
+  --field-gap: .375rem .5rem;
+}
+.novel-facts {
+  display: grid;
+  grid-template-columns: var(--field-label) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--field-gap);
+}
+.primary-actions { grid-area: actions; }
+.primary-actions > :deep(button) {
+  flex: 1 0 auto;
+  max-width: 100%;
+  justify-content: center;
+  height: auto;
+  min-height: 2.25rem;
+  column-gap: .25rem;
+  padding-inline: .375rem;
+}
+/* 宽度取自作品资料所在栏，分屏和横屏双栏也能独立适配。 */
+@container overview (min-width: 35rem) {
+  .novel-header {
+    grid-template-columns: clamp(8.75rem, 22%, 10rem) minmax(0, 1fr);
+    grid-template-areas: 'cover title' 'cover search' 'cover actions' 'info info';
+    gap: .875rem 1.25rem;
+  }
+  .novel-header.search-open { grid-template-areas: 'cover title' 'cover actions' 'search search' 'info info'; }
+  .novel-title h1 { font-size: 1.375rem; }
+  .novel-title p { font-size: .875rem; }
+  .primary-actions { align-self: start; gap: .625rem; }
+  .novel-info { padding: 1rem; --field-label: 4rem; --field-gap: .625rem .75rem; }
+  .novel-facts { grid-template-columns: repeat(2, var(--field-label) minmax(0, 1fr)); }
+}
+/* 异步模块载入期间也留出一屏高度，切换标签时滚动位置才不会被截短。 */
+.tab-section { min-height: calc(100dvh - 4rem - var(--safe-area-inset-top, 0px)); }
+.detail-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  padding: .25rem;
+  background: var(--surface);
+  border-radius: 1rem;
+  box-shadow: inset 0 0 0 1px var(--line), var(--card-shadow);
+}
+.detail-tabs button { flex: 1 0 auto; height: calc(var(--detail-tabs-height) - .5rem); color: var(--muted); }
 .detail-tabs [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
-@media (min-width: 64rem) {
-  .detail-container { max-width: 86rem; }
+@media (min-width: 64rem) and (orientation: landscape), (min-width: 75rem) {
+  .novel-page { --detail-width: 86rem; }
   .detail-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
 }
 

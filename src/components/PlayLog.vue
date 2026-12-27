@@ -139,10 +139,12 @@ function end(discard) {
 </script>
 
 <template>
-  <button type="button" class="journal-btn inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-neutral-100 cursor-pointer" :aria-expanded="open" @click="open = true">
+  <button type="button" class="journal-btn inline-grid grid-cols-[auto_auto] shrink-0 items-center justify-center gap-x-1 py-1 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 transition-colors hover:border-neutral-300 hover:text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:border-neutral-600 dark:hover:text-neutral-100 cursor-pointer" :aria-expanded="open" @click="open = true">
     <Icon icon="lucide:notebook-pen" class="h-4 w-4 shrink-0" />
     <span class="max-w-24 truncate sm:max-w-none">{{ t('journal') }}</span>
-    <span class="tabular-nums text-teal-700 dark:text-teal-300">{{ status.done }}/{{ status.total }} · {{ elapsedText }}</span>
+    <span v-if="active || status.total || dates.length" class="col-span-2 text-[11px] tabular-nums text-teal-700 dark:text-teal-300">
+      <template v-if="status.total">{{ status.done }}/{{ status.total }} · </template>{{ elapsedText }}
+    </span>
   </button>
 
   <Teleport to="body">

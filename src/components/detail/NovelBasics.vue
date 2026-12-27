@@ -87,7 +87,7 @@ defineProps([
       <!-- 自己填过时长后，社区平均与投票人数仍然保留显示 -->
       <span
         v-if="localLengthVote?.minutes && hasCommunityLength"
-        class="text-[10px] font-normal leading-tight text-neutral-400 dark:text-neutral-500"
+        class="text-balance text-[10px] font-normal leading-tight text-neutral-400 dark:text-neutral-500"
       >
         {{ t('vn.length_vote.community_avg') }} · {{ communityLengthText }}
       </span>

@@ -39,7 +39,7 @@ const rows = computed(() => fields.map(([key, format]) => {
 </script>
 
 <template>
-  <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2.5 text-xs text-neutral-700 dark:text-neutral-200" :class="{ 'sticky top-1 z-10 shadow-sm': selected.length && !open }">
+  <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2.5 text-xs text-neutral-700 dark:text-neutral-200" :class="{ 'sticky top-[calc(var(--detail-tabs-height,0rem)+0.25rem)] z-10 shadow-sm': selected.length && !open }">
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" :disabled="selected.length < 2" :aria-expanded="open" @click="open = !open"
         class="rounded-md bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 px-2.5 py-2 font-semibold disabled:opacity-50">
