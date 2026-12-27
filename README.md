@@ -1,6 +1,6 @@
 # VNDBest
 
-[![版本 1.2.0](https://img.shields.io/badge/version-1.2.0-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.2.0)
+[![版本 1.2.1](https://img.shields.io/badge/version-1.2.1-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.2.1)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)](https://www.android.com/)
 [![Vue 3.5](https://img.shields.io/badge/Vue-3.5-42b883.svg)](https://vuejs.org/)
 [![Capacitor 8](https://img.shields.io/badge/Capacitor-8-119EFF.svg)](https://capacitorjs.com/)
@@ -8,9 +8,9 @@
 
 VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端。用中文查找视觉小说，追踪汉化和发售日期，整理收藏，记录每条路线的游玩进度。支持中文、英文和日文界面。
 
-**[下载 1.2.0 APK](https://github.com/isTurn/vndbest/releases/download/v1.2.0/vndb-1.2.0.apk)** · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md) · [开发与构建](#开发与构建)
+**[下载 1.2.1 APK](https://github.com/isTurn/vndbest/releases/download/v1.2.1/vndb-1.2.1.apk)** · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md) · [开发与构建](#开发与构建)
 
-需要 Android 7.0（API 24）及以上，包名为 `com.vndb`。使用本仓库 1.1.4 的用户可直接覆盖安装。旧版包名为 `com.cyancat.vndbest` 或签名不同时，请先导出可备份的数据，再迁移到新版。签名说明见[发布与签名](#发布与签名)。
+需要 Android 7.0（API 24）及以上，包名为 `com.vndb`。使用本仓库 1.1.4 或 1.2.0 的用户可直接覆盖安装。旧版包名为 `com.cyancat.vndbest` 或签名不同时，请先导出可备份的数据，再迁移到新版。签名说明见[发布与签名](#发布与签名)。
 
 ## 截图
 
@@ -153,12 +153,12 @@ Windows PowerShell 使用 `.\gradlew.bat assembleDebug`。调试包位于 `andro
 
 ## 发布与签名
 
-1.2.0 沿用 1.1.4 的历史兼容签名。仓库中的 `android/app/debug.keystore` 是公开密钥，任何人都能用它签名。请从[本仓库的 Releases](https://github.com/isTurn/vndbest/releases) 下载安装包，可对照发布附件的 SHA-256 核验文件。
+1.2.1 沿用 1.2.0 的历史兼容签名。仓库中的 `android/app/debug.keystore` 是公开密钥，任何人都能用它签名。请从[本仓库的 Releases](https://github.com/isTurn/vndbest/releases) 下载安装包，可对照发布附件的 SHA-256 核验文件。
 
 <details>
 <summary>维护者构建与发布说明</summary>
 
-- 版本号需同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.0 对应 `1020000`。
+- 版本号需同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.1 对应 `1020100`。
 - 本地使用独立签名时，配置 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。历史兼容构建可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`，此开关与独立签名变量互斥，且仅在 CI 之外生效。更换签名会影响已安装用户覆盖升级。
 - [测试工作流](.github/workflows/test.yml) 在推送到 main 或向 main 提交拉取请求时运行测试和网页构建。[发布工作流](.github/workflows/release.yml) 由 `v*` 标签推送触发，读取 `docs/release-notes/<版本>.md`，并校验 APK 签名后上传到 GitHub Releases。
 - CI 需要配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256` 五项 Secrets。签名材料缺失或指纹不匹配时工作流会停止。
