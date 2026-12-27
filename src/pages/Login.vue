@@ -74,6 +74,7 @@ function clearAuthStorage() {
 }
 
 async function handleLogin() {
+  if (isLoading.value) return
   if (!token.value.trim()) {
     errorMsg.value = t('login.token_empty')
     return
@@ -124,7 +125,8 @@ function logout() {
 }
 
 function goBack() {
-  router.push('/settings')
+  if (window.history.state?.back) router.back()
+  else router.replace('/settings')
 }
 </script>
 
@@ -132,13 +134,13 @@ function goBack() {
   <ion-page class="page-form">
   <AppHeader mode="back" :title="t('login.title')" :subtitle="t('login.description')" :on-back="goBack" />
   <ion-content>
-  <div class="page-container space-y-6">
+  <div class="page-container login pb-8">
 
     <!-- 状态面板: 未登录 -->
-    <div v-if="!username" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-xs space-y-4">
+    <div v-if="!username" class="panel space-y-4">
       <div class="flex items-center gap-3">
-        <div class="grid h-12 w-12 place-items-center rounded-full bg-neutral-100 dark:bg-neutral-800">
-          <Icon icon="lucide:user" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
+        <div class="avatar">
+          <Icon icon="lucide:user" class="size-6" />
         </div>
         <div>
           <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('login.guest_title') }}</h3>
@@ -148,12 +150,15 @@ function goBack() {
 
       <div class="space-y-3 pt-2">
         <div class="space-y-1.5">
-          <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('login.token_label') }}</label>
+          <label for="vndb-token" class="text-sm font-medium">{{ t('login.token_label') }}</label>
           <input
+            id="vndb-token"
             v-model="token"
             type="password"
+            :disabled="isLoading"
+            @keydown.enter.prevent="handleLogin"
             :placeholder="t('login.token_placeholder')"
-            class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 px-3 py-2.5 text-sm outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:ring-2 focus:ring-neutral-900/5 dark:focus:ring-neutral-100/10 placeholder-neutral-400 dark:placeholder-neutral-600 text-neutral-900 dark:text-neutral-100"
+            class="search-field w-full px-3 text-sm"
           />
           <div class="flex flex-col gap-1 text-[10px] text-neutral-400 dark:text-neutral-500 leading-normal">
             <span class="flex items-start gap-1">
@@ -167,7 +172,7 @@ function goBack() {
           </div>
         </div>
 
-        <div v-if="errorMsg" class="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/30 p-3 text-xs text-red-600 dark:text-red-400">
+        <div v-if="errorMsg" role="alert" class="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/30 p-3 text-xs text-red-600 dark:text-red-400">
           <Icon icon="lucide:x" class="h-4 w-4 shrink-0" />
           <span>{{ errorMsg }}</span>
         </div>
@@ -180,7 +185,7 @@ function goBack() {
         <button
           @click="handleLogin"
           :disabled="isLoading"
-          class="w-full rounded-lg bg-neutral-900 dark:bg-neutral-100 py-2.5 text-center text-sm font-medium text-white dark:text-neutral-900 transition hover:bg-neutral-800 dark:hover:bg-neutral-200 active:bg-neutral-950 dark:active:bg-neutral-300 disabled:opacity-50"
+          class="action w-full disabled:opacity-50"
         >
           {{ isLoading ? t('login.verifying') : t('login.verify_and_login') }}
         </button>
@@ -188,9 +193,9 @@ function goBack() {
     </div>
 
     <!-- 状态面板: 已登录 -->
-    <div v-else class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-xs space-y-6">
+    <div v-else class="panel space-y-4">
       <div class="flex items-center gap-4">
-        <div class="grid h-14 w-14 place-items-center rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-bold text-xl">
+        <div class="avatar font-bold text-xl">
           {{ username.slice(0, 2).toUpperCase() }}
         </div>
         <div class="space-y-1">
@@ -221,3 +226,10 @@ function goBack() {
   </ion-content>
   </ion-page>
 </template>
+<style scoped>
+.login { overflow-wrap: anywhere; }
+.login .panel { padding: calc(var(--card-pad) + .25rem); }
+.avatar { flex: none; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; color: var(--accent-ink); background: var(--accent-soft); }
+.login .action { min-height: 2.85rem; }
+.login .text-neutral-400 { color: var(--muted); }
+</style>

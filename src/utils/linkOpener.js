@@ -61,9 +61,10 @@ export function getTouchGalInAppEnabled() {
 export function setTouchGalInAppEnabled(on) {
   try {
     localStorage.setItem(TOUCHGAL_INAPP_KEY, on ? '1' : '0')
-  } catch (e) {
-    /* 忽略隐私模式下的写入失败 */
+  } catch {
+    return false
   }
+  return true
 }
 
 /** 读取自选浏览器包名，未设置时返回空串 */
@@ -80,9 +81,10 @@ export function setCustomBrowserPackage(pkg) {
     const v = pkg || ''
     if (v && v !== LINK_BROWSER_CHOOSER) localStorage.setItem(CUSTOM_BROWSER_KEY, v)
     else localStorage.removeItem(CUSTOM_BROWSER_KEY)
-  } catch (e) {
-    /* 忽略隐私模式下的写入失败 */
+  } catch {
+    return false
   }
+  return true
 }
 
 /** 列出手机上能打开网页的应用；非原生平台返回空数组 */
@@ -116,9 +118,10 @@ function writeMode(key, mode) {
       key,
       mode === LINK_BROWSER_SYSTEM || mode === LINK_BROWSER_CUSTOM ? mode : LINK_BROWSER_INAPP
     )
-  } catch (e) {
-    /* 忽略隐私模式下的写入失败 */
+  } catch {
+    return false
   }
+  return true
 }
 
 /** 读取默认设置：没有单独指定设置的外链跟随「跨站搜索打开方式」，默认系统浏览器 */
@@ -128,7 +131,7 @@ export function getLinkBrowserMode() {
 
 /** 写入默认设置（同时写进跨站搜索那一项，避免出现两个互相矛盾的开关） */
 export function setLinkBrowserMode(mode) {
-  writeMode(LINK_BROWSER_CROSS_KEY, mode)
+  return writeMode(LINK_BROWSER_CROSS_KEY, mode)
 }
 
 /** 跨站搜索用哪种浏览器，默认系统浏览器 */
@@ -137,7 +140,7 @@ export function getCrossSearchBrowserMode() {
 }
 
 export function setCrossSearchBrowserMode(mode) {
-  writeMode(LINK_BROWSER_CROSS_KEY, mode)
+  return writeMode(LINK_BROWSER_CROSS_KEY, mode)
 }
 
 /** 版本详情里的 VNDB 外链用哪种浏览器，默认系统浏览器 */
@@ -146,7 +149,7 @@ export function getReleaseLinkBrowserMode() {
 }
 
 export function setReleaseLinkBrowserMode(mode) {
-  writeMode(LINK_BROWSER_RELEASE_KEY, mode)
+  return writeMode(LINK_BROWSER_RELEASE_KEY, mode)
 }
 
 /**

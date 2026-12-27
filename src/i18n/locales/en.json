@@ -31,6 +31,7 @@
   "settings": {
     "preferences": "Preferences & data",
     "sync_center": "Sync center",
+    "backup": "Backup and restore",
     "search_sections": "Search settings and preferences",
     "title": "Settings",
     "description": "Configure VNDB client settings",
@@ -99,7 +100,7 @@
       "empty_hint": "Tap the favorite button on any VN, release, staff, character, or producer page to add it here",
       "clear_all": "Clear Favorites",
       "clear_confirm_title": "Clear Local Favorites",
-      "clear_confirm_message": "Are you sure you want to clear all local favorites? This action cannot be undone.",
+      "clear_confirm_message": "Clear local favorites in every category?",
       "remove": "Remove Favorite",
       "saved_at": "Favorited at",
       "item_types": {
@@ -162,6 +163,7 @@
       "label_sexual_screenshot": "Sexual Screenshot",
       "label_nsfw_screenshot": "NSFW Screenshot",
       "option_show_all": "Show All",
+      "option_hide_cover": "Hide cover",
       "option_blur_cover": "Blur Cover",
       "option_blur_card": "Blur Card",
       "option_hide_card": "Hide Card",
@@ -1006,7 +1008,7 @@
     "empty_hint": "Tap the favorite button on any VN, release, staff, character, or producer page to add it here",
     "clear_all": "Clear Favorites",
     "clear_confirm_title": "Clear Local Favorites",
-    "clear_confirm_message": "Are you sure you want to clear all local favorites? This action cannot be undone.",
+    "clear_confirm_message": "Clear local favorites in every category?",
     "remove": "Remove Favorite",
     "saved_at": "Favorited at",
     "item_types": {

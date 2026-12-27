@@ -74,9 +74,10 @@ export function setRecentViewsEnabled(on) {
   try {
     localStorage.setItem(RECENT_VIEWS_ENABLED_KEY, on ? '1' : '0')
   } catch {
-    /* 忽略隐私模式下的写入失败 */
+    return false
   }
   enabled.value = !!on
+  return true
 }
 
 export function useRecentViews() {

@@ -10,11 +10,14 @@ import DavArchive from '@/components/DavArchive.vue'
 import WebDavPanel from '@/components/WebDavPanel.vue'
 import { archive, snapshot, autoBackup } from '@/utils/localArchive'
 import { saveFile } from '@/utils/saveFile'
-import { useWords } from '@/composables/useWords'
+import SettingsNav from '@/components/SettingsNav.vue'
+import { useWords, scopeLabel } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { refreshPrivacySettings } from '@/composables/usePrivacy'
 const w = useWords(), { showToast } = useToast()
-const preview = ref(null), snapshots = ref([]), busy = ref(false), auto = ref(localStorage.getItem('vndbest_auto_backup') === '1')
+const preview = ref(null), snapshots = ref([]), busy = ref(false)
+const auto = ref(false)
+try { auto.value = localStorage.getItem('vndbest_auto_backup') === '1' } catch { /* Storage unavailable */ }
 const scope = ref(captureAccountScope())
 const stopScope = onAccountScopeChange(next => { scope.value = next; preview.value = null; file.value = null })
 const previewFormat = computed(() => {
@@ -27,7 +30,7 @@ const knownNames = {
   vndb_search_history:'搜索历史', vndb_saved_searches:'已保存搜索', vndb_length_votes:'游玩时长投票',
   vndb_custom_bg:'自定义背景', vndb_theme:'主题', vndb_lang:'语言', vndb_title_lang_priority:'标题语言偏好',
   vndb_privacy_card_list:'封面隐私', vndb_privacy_detail:'详情隐私', vndb_privacy_screenshots:'截图隐私',
-  vndb_home_layout:'首页布局', vndb_play_log:'游玩路线与时长', vndb_discover_preferences:'推荐偏好', vndbest_following_v1:'关注动态', vndbest_calendar_reminders:'日历提醒',
+  vndbest_shortcuts:'首页快捷入口', vndb_home_layout:'首页布局', vndb_play_log:'游玩路线与时长', vndb_discover_preferences:'推荐偏好', vndbest_following_v1:'关注动态', vndbest_calendar_reminders:'日历提醒',
   vndbest_display_v1:'显示与导航', vndbest_pinned_terms:'置顶搜索', vndbest_journal:'私有日志',
   vndbest_picks:'推荐与对比', vndbest_translations:'汉化追踪',
   vndbest_smart_folders:'智能收藏夹', vndbest_linked_entries:'站外作品关联', vndb_saved_search_alerts:'搜索新增提醒'
@@ -100,11 +103,14 @@ async function davPreview(raw) {
 async function onFile(event) {
   const item = event.target.files?.[0]
   event.target.value = ''
-  if (!item) return
+  if (!item || busy.value) return
+  const owner = captureAccountScope()
   busy.value = true
   try {
     if (item.size > 5 * 1024 * 1024) throw new Error('Backup exceeds 5 MB')
-    file.value = await item.text()
+    const content = await item.text()
+    if (!isCurrentAccountScope(owner)) return
+    file.value = content
     let parsed
     try { parsed = JSON.parse(file.value) } catch { throw new Error('Invalid backup file') }
     preview.value = parsed?.format === 'vndbest-scoped-backup'
@@ -183,22 +189,26 @@ onIonViewWillEnter(refresh)
 onBeforeUnmount(stopScope)
 </script>
 <template>
-  <ion-page>
+  <ion-page class="data-page">
     <AppHeader mode="back" :title="w('数据备份与恢复','Backup and restore','バックアップと復元')"/>
     <ion-content>
-      <main class="page-container pb-24 text-neutral-800 dark:text-neutral-200">
-        <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
-          <h2 class="font-semibold">{{ w('备份本机资料','Back up this device','データをバックアップ') }}</h2>
-          <p class="text-xs text-neutral-500 my-2">{{ w('备份分为三层：当前账号和环境的私有资料、设备共享数据、完整设备数据。均不导出 Token、登录凭据或网络缓存；设备共享和完整设备备份请只保存在可信位置。','Backups have three levels: private data for the current account and environment, device-shared data, and full device data. Tokens, credentials and network caches are never exported. Keep shared and full backups in trusted locations.','バックアップは現在のアカウントと環境の専用データ、端末共有データ、端末全体の3段階です。トークン、認証情報、キャッシュは含まれません。共有・全体バックアップは信頼できる場所に保存してください。') }}</p>
-          <p class="text-xs text-neutral-500 my-2">{{ w('当前范围：','Current scope: ','現在の範囲：') }}{{ scope.environment }} · {{ scope.account }}</p>
-          <label class="flex items-center justify-between py-3 text-sm"><span>{{ w('每日自动备份（保留最近 5 份）','Daily backup (keep 5)','毎日自動バックアップ（5件）') }}</span><input type="checkbox" :checked="auto" @change="changeAuto"/></label>
-          <button class="flex w-full justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white disabled:opacity-50" :disabled="busy" @click="exportData('scope')"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}</button>
-          <button class="flex w-full justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 font-semibold mt-2 disabled:opacity-50 dark:border-neutral-600" :disabled="busy" @click="exportData('shared')"><Icon icon="lucide:share-2"/>{{ w('导出设备共享数据','Export device-shared data','端末共有データをエクスポート') }}</button>
-          <button class="flex w-full justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 font-semibold mt-2 disabled:opacity-50 dark:border-neutral-600" :disabled="busy" @click="exportData('device')"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}</button>
+      <div class="settings-frame with-nav">
+        <SettingsNav />
+        <main class="page-container backup pb-24">
+        <div class="settings-pair">
+        <section class="settings-card export-card">
+          <h2 class="settings-title"><Icon icon="lucide:database" />{{ w('备份本机资料','Back up this device','データをバックアップ') }}</h2>
+          <p class="settings-note my-2">{{ w('备份分为三层：当前账号和环境的私有资料、设备共享数据、完整设备数据。均不导出 Token、登录凭据或网络缓存；设备共享和完整设备备份请只保存在可信位置。','Backups have three levels: private data for the current account and environment, device-shared data, and full device data. Tokens, credentials and network caches are never exported. Keep shared and full backups in trusted locations.','バックアップは現在のアカウントと環境の専用データ、端末共有データ、端末全体の3段階です。トークン、認証情報、キャッシュは含まれません。共有・全体バックアップは信頼できる場所に保存してください。') }}</p>
+          <p class="settings-note my-2">{{ w('当前范围：','Current scope: ','現在の範囲：') }}{{ scopeLabel(scope, w) }}</p>
+          <label class="flex gap-2 items-center justify-between py-3 text-sm"><span>{{ w('每日自动备份（保留最近 5 份）','Daily backup (keep 5)','毎日自動バックアップ（5件）') }}</span><input type="checkbox" class="size-4 shrink-0" :disabled="busy" :checked="auto" @change="changeAuto"/></label>
+          <button class="settings-action settings-primary" :disabled="busy" @click="exportData('scope')"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}</button>
+          <button class="settings-action mt-2" :disabled="busy" @click="exportData('shared')"><Icon icon="lucide:share-2"/>{{ w('导出设备共享数据','Export device-shared data','端末共有データをエクスポート') }}</button>
+          <button class="settings-action mt-2" :disabled="busy" @click="exportData('device')"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}</button>
         </section>
-        <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4 mt-4">
-          <h2 class="font-semibold">{{ w('导入并恢复','Import and restore','インポートして復元') }}</h2>
-          <label class="flex w-full justify-center mt-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 px-4 py-3 font-semibold cursor-pointer"><Icon icon="lucide:folder-open" class="mr-2"/>{{ w('选择备份文件','Choose backup file','バックアップを選択') }}<input type="file" accept="application/json,.json" class="sr-only" :disabled="busy" @change="onFile"/></label>
+        <div class="settings-stack">
+        <section class="settings-card">
+          <h2 class="settings-title"><Icon icon="lucide:folder-open" />{{ w('导入并恢复','Import and restore','インポートして復元') }}</h2>
+          <label class="settings-action mt-3 cursor-pointer">{{ w('选择备份文件','Choose backup file','バックアップを選択') }}<input type="file" accept="application/json,.json" class="sr-only" :disabled="busy" @change="onFile"/></label>
           <div v-if="categories.length" class="mt-4">
             <p class="text-xs text-neutral-500 mb-2">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ previewFormat === 'scoped' ? w('当前账号私有','Current account private','現在のアカウント専用') : previewFormat === 'shared' ? w('设备共享','Device shared','端末共有') : w('完整设备','Full device','端末全体') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
             <div class="max-h-48 overflow-auto rounded-xl bg-neutral-50 dark:bg-neutral-800/60">
@@ -210,10 +220,11 @@ onBeforeUnmount(stopScope)
         </section>
         <DavArchive :busy="busy" @preview="davPreview" />
         <WebDavPanel :busy="busy" @preview="davPreview" />
-        <section class="mt-4 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
-          <h2 class="font-semibold">{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>
+        </div>
+        <section class="settings-card settings-span">
+          <h2 class="settings-title"><Icon icon="lucide:history" />{{ w('本机回滚快照','Local snapshots','ローカルスナップショット') }}</h2>
           <p v-if="!snapshots.length" class="text-xs text-neutral-500 mt-2">{{ w('尚无快照。开启自动备份或导出备份后会在此列出。','No snapshots yet. Enable auto-backup or export a file first.','スナップショットはありません。') }}</p>
-          <div v-for="row in snapshots" :key="row.id" class="flex flex-col gap-2 border-b border-neutral-200/60 dark:border-neutral-700/60 py-3 sm:flex-row sm:items-center">
+          <div v-for="row in snapshots" :key="row.id" class="flex flex-col gap-2 flex-wrap border-b border-neutral-200/60 dark:border-neutral-700/60 py-3 sm:flex-row sm:items-center">
             <div class="min-w-0 flex-1 break-words"><div class="text-sm">{{ new Date(row.id).toLocaleString() }}</div><small class="text-neutral-500">{{ row.reason || 'auto' }}{{ row.data?.format === 'vndbest-recovery' ? ' · raw recovery' : '' }}</small></div>
             <div class="flex flex-wrap gap-2 sm:shrink-0">
               <button class="rounded-lg border px-2 py-2 text-xs whitespace-nowrap" :disabled="busy" @click="downloadSnapshot(row)">{{ w('下载原本','Raw download','原本を保存') }}</button>
@@ -222,7 +233,17 @@ onBeforeUnmount(stopScope)
             </div>
           </div>
         </section>
-      </main>
+        </div>
+        </main>
+      </div>
     </ion-content>
   </ion-page>
 </template>
+<style scoped>
+.export-card button { width: 100%; }
+.backup .settings-stack > * { margin-top: 0; }
+.backup .settings-stack > section { min-width: 0; background: var(--panel); border-color: var(--line); box-shadow: var(--card-shadow); }
+.backup input[type=checkbox] { accent-color: var(--accent-ink); }
+.backup .settings-span .flex-wrap { max-width: 100%; }
+.backup .settings-span button { max-width: 100%; white-space: normal; }
+</style>

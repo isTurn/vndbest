@@ -203,7 +203,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <PeriodReport :library="library" :local="localItems" :remote="rows" :preferences="preferences" />
         <div v-if="loading" class="rounded-xl border p-4 text-sm text-neutral-500">{{ t('load', { n: loadedCount }) }}</div>
         <div v-if="error" role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ error === 'load' ? t('failed') : error }}</div>
-        <div v-if="!isLoggedIn && !rows.length" class="panel text-sm text-neutral-500">{{ t('login') }}</div>
+        <router-link v-if="!isLoggedIn && !rows.length" class="panel row text-sm text-[var(--accent-ink)]" to="/login">
+          <Icon icon="lucide:user" />{{ t('login') }}<Icon icon="lucide:chevron-right" class="ml-auto" />
+        </router-link>
         <label v-if="isLoggedIn" class="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 p-3 text-xs dark:border-neutral-700">
           <span>{{ w('合并 VNDB 游戏库（勾选后按需加载全部条目）', 'Include VNDB library (loads all entries on demand)', 'VNDB ライブラリを統合（チェック時のみ全件取得）') }}</span>
           <input type="checkbox" :checked="includeCloud" :disabled="loading" @change="toggleIncludeCloud" />
@@ -211,8 +213,14 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <p v-if="isLoggedIn && !includeCloud" class="text-xs text-neutral-500">{{ w('当前仅统计本机数据；勾选后才会请求 VNDB 全部收藏条目。', 'Currently using device data only; VNDB library entries are requested only when checked.', '現在は端末データのみを集計します。チェックした場合のみ VNDB の全項目を取得します。') }}</p>
         <section class="report-card">
           <div class="row justify-between gap-2"><h2>{{ year }} {{ t('annual') }}</h2><select v-model.number="year" :aria-label="t('year')"><option v-for="y in years" :key="y" :value="y">{{ y }}</option><option v-if="!years.includes(year)" :value="year">{{ year }}</option></select></div>
-          <p class="basis">{{ t('basis') }}</p>
-          <p class="basis">{{ w('年度评分优先按评分日期归属；缺少日期时使用通关日期（本年回退 ', 'Ratings use the vote date; completion date is a fallback when unavailable (this year: ', '年間評価は評価日を優先し、不明な場合はクリア日を使用（今年の代替 ') }}{{ report.ratingFallback }}{{ w(' 项）。无日期评分不计入年度：',' fallback). Undated ratings excluded: ','件）。日付不明の除外：') }}{{ report.ratingUndated }}</p>
+          <details class="basis">
+            <summary>{{ w('统计规则','How totals are calculated','集計方法') }}</summary>
+            <p>{{ t('basis') }}</p>
+            <p v-if="report.ratingFallback || report.ratingUndated">
+              {{ w('按通关日期归属的评分','Ratings using completion date','クリア日を使用した評価') }} {{ report.ratingFallback }} ·
+              {{ w('无日期未计入','Undated ratings excluded','日付不明の除外') }} {{ report.ratingUndated }}
+            </p>
+          </details>
           <div class="stats-grid"><div><b>{{ report.completed }}</b><small>{{ t('months') }}</small></div><div><b>{{ report.all.count }}</b><small>{{ t('count') }}</small></div><div><b>{{ report.all.rated }}</b><small>{{ t('rated') }}</small></div><div><b>{{ hours(report.ms) }}</b><small>{{ t('duration') }}</small></div></div>
         </section>
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
@@ -220,14 +228,14 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
         <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-cached="metadataCached" :metadata-error="metadataError" @fetch-metadata="loadPreferences" @clear-metadata="clearCachedMetadata" />
         <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
-        <p class="muted note">{{ t('noRecords') }}</p>
+        <p v-if="!Object.keys(books).length" class="muted note">{{ t('noRecords') }}</p>
       </div>
     </ion-content>
   </ion-page>
 </template>
 
 <style scoped>
-.records { display:grid; grid-template-columns: minmax(0, 1fr); gap:1rem; min-width:0; }
+.records { display:grid; container-type: inline-size; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); gap:1rem; min-width:0; }
 @media (min-width: 46rem) {
   .records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records > * { grid-column: 1 / -1; min-width: 0; }
@@ -237,9 +245,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
   .records .heat-col { flex: 1; grid-template-rows: repeat(7, 1rem); }
 }
 .row { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; }
-.report-card { border: 1px solid var(--line); border-radius: 1rem; padding: 1rem; min-width: 0; background: var(--panel); box-shadow: var(--card-shadow); }
+.report-card { border: 1px solid var(--line); border-radius: 1rem; padding: var(--card-pad); min-width: 0; background: var(--panel); box-shadow: var(--card-shadow); }
 h2,h3 { font-size:1rem; font-weight:700; margin:0; }
 .basis,.muted,.note { color:var(--muted); font-size:.75rem; line-height:1.55; }
+.basis summary { color: var(--accent-ink); cursor: pointer; padding-top: .45rem; font-size: .8rem; }
+.basis p { margin-top: .4rem; }
 .stats-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; margin-top:1rem; }
 .stats-grid div { border-radius:.75rem; padding:.7rem .4rem; text-align:center; background:var(--accent-soft); }
 .stats-grid b { display:block; font-size:1.2rem; color:var(--accent-ink); }
@@ -260,6 +270,11 @@ h2,h3 { font-size:1rem; font-weight:700; margin:0; }
 .heat-col i.blank { visibility:hidden; }
 .heat-legend { display:flex; gap:.2rem; align-items:center; justify-content:end; font-size:.65rem; color:var(--muted); margin-top:.4rem; }
 .heat-legend i { width:.75rem; height:.75rem; border-radius:.15rem; background:#d1d5db; }.heat-legend i:nth-of-type(2){background:#99f6e4}.heat-legend i:nth-of-type(3){background:#2dd4bf}.heat-legend i:nth-of-type(4){background:#0f766e}
-.top-list { list-style:none; padding:0; margin:.8rem 0 0; display:grid; gap:.4rem; min-width:0; }.top-list li { display:flex; align-items:center; gap:.7rem; border-radius:.65rem; padding:.55rem; min-width:0; background:rgb(15 118 110 / .07); }.top-list li > span { min-width:0; }.top-list li > strong { flex:none; white-space:nowrap; }.top-list small { display:block; font-size:.65rem; color:var(--muted); }.rank { width:2rem; color:var(--accent-ink); font-weight:700; }.top-list strong { color:var(--accent-ink); }.top-list .cover { flex:none; display:grid; place-items:center; width:1.8rem; height:2.4rem; border-radius:.35rem; overflow:hidden; background:rgb(15 118 110 / .08); }.top-list .cover img { display:block; width:100%; height:100%; object-fit:cover; }.primary { display:inline-flex; align-items:center; gap:.3rem; border-radius:.6rem; background:#0f766e; color:white; padding:.45rem .65rem; font-size:.8rem; }.report-card select,.report-card button:not(.primary) { border:1px solid rgb(128 128 128 / .3); border-radius:.5rem; padding:.4rem .55rem; background:transparent; }
-@media (max-width:420px){.stats-grid{grid-template-columns:repeat(2,1fr)}.heat-col{grid-template-rows:repeat(7,.7rem);width:.62rem}.heat{gap:.12rem}}
+.top-list { list-style:none; padding:0; margin:.8rem 0 0; display:grid; gap:.4rem; min-width:0; }.top-list li { display:flex; align-items:center; gap:.7rem; border-radius:.65rem; padding:.55rem; min-width:0; background:rgb(15 118 110 / .07); }.top-list li > span { min-width:0; }.top-list li > strong { flex:none; white-space:nowrap; }.top-list small { display:block; font-size:.65rem; color:var(--muted); }.rank { width:2rem; color:var(--accent-ink); font-weight:700; }.top-list strong { color:var(--accent-ink); }.top-list .cover { flex:none; display:grid; place-items:center; width:1.8rem; height:2.4rem; border-radius:.35rem; overflow:hidden; background:rgb(15 118 110 / .08); }.top-list .cover img { display:block; width:100%; height:100%; object-fit:cover; }.primary { display:inline-flex; align-items:center; gap:.3rem; border-radius:.6rem; background:var(--accent-ink); color:var(--surface); padding:.45rem .65rem; font-size:.8rem; }.report-card select,.report-card button:not(.primary) { border:1px solid rgb(128 128 128 / .3); border-radius:.5rem; padding:.4rem .55rem; background:transparent; }
+@container (max-width: 28rem) {
+  .stats-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .bars, .score-grid { overflow-x: auto; }
+  .bar-col, .score-grid > div { min-width: 1.15rem; }
+}
+@media (max-width:420px){.heat-col{grid-template-rows:repeat(7,.7rem);width:.62rem}.heat{gap:.12rem}}
 </style>

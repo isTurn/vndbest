@@ -2241,7 +2241,10 @@ onUnmounted(stopAccountScope)
 .novel-header.search-open { grid-template-areas: 'cover title' 'search search' 'info info' 'actions actions'; }
 .novel-cover { grid-area: cover; width: 100%; }
 .novel-title { grid-area: title; }
-.novel-search { grid-area: search; }
+.novel-search { grid-area: search; min-width: 0; }
+@container overview (max-width: 18rem) {
+  .novel-header { grid-template-areas: 'cover title' 'search search' 'info info' 'actions actions'; }
+}
 .novel-info {
   grid-area: info;
   border: 0;

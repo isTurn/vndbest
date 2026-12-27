@@ -39,6 +39,7 @@ async function mount(t, rows = [row(1), row(2)], language = 0, handlers = {}) {
   const env = {
     ref: Vue.ref, computed: Vue.computed, onBeforeUnmount: Vue.onBeforeUnmount,
     IonPage: passthrough, IonContent: passthrough,
+    SettingsNav: { render: () => null }, scopeLabel: scope => scope.account,
     Icon: { render: () => null }, AppHeader: { render: () => null }, DavArchive: { render: () => null }, WebDavPanel: { render: () => null },
     captureAccountScope: () => ({ environment: 'production', account: 'u1' }),
     onAccountScopeChange: () => () => {}, isCurrentAccountScope: () => true,

@@ -30,9 +30,10 @@ export function getTranslatorEnabled() {
 export function setTranslatorEnabled(on) {
   try {
     localStorage.setItem(TRANSLATOR_KEY, on ? '1' : '0')
-  } catch (e) {
-    /* 忽略隐私模式下的写入失败 */
+  } catch {
+    return false
   }
+  return true
 }
 
 /** 只对 vndb.org 注入 */

@@ -31,6 +31,7 @@
   "settings": {
     "preferences": "偏好与数据",
     "sync_center": "同步中心",
+    "backup": "备份与恢复",
     "search_sections": "搜索设置和偏好",
     "title": "设置",
     "description": "配置 VNDB 客户端设置",
@@ -99,7 +100,7 @@
       "empty_hint": "在作品、版本、人物、角色或会社详情页点击收藏按钮即可添加到此处",
       "clear_all": "清空收藏",
       "clear_confirm_title": "清空本地收藏",
-      "clear_confirm_message": "确定要清空所有本地收藏数据吗？此操作无法撤销。",
+      "clear_confirm_message": "确定清空所有分类的本地收藏吗？",
       "remove": "取消收藏",
       "saved_at": "收藏于",
       "item_types": {
@@ -162,6 +163,7 @@
       "label_sexual_screenshot": "性暗示截图",
       "label_nsfw_screenshot": "露骨截图",
       "option_show_all": "完全显示",
+      "option_hide_cover": "隐藏封面",
       "option_blur_cover": "规避封面",
       "option_blur_card": "规避卡片",
       "option_hide_card": "完全屏蔽卡片",
@@ -1005,7 +1007,7 @@
     "empty_hint": "在作品、版本、人物、角色或会社详情页点击收藏按钮即可添加到此处",
     "clear_all": "清空收藏",
     "clear_confirm_title": "清空本地收藏",
-    "clear_confirm_message": "确定要清空所有本地收藏数据吗？此操作无法撤销。",
+    "clear_confirm_message": "确定清空所有分类的本地收藏吗？",
     "remove": "取消收藏",
     "saved_at": "收藏于",
     "item_types": {

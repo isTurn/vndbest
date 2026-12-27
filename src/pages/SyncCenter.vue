@@ -5,7 +5,8 @@ import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import LengthVoteModal from '@/components/LengthVoteModal.vue'
-import { useWords } from '@/composables/useWords'
+import SettingsNav from '@/components/SettingsNav.vue'
+import { useWords, scopeLabel } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
@@ -137,26 +138,33 @@ onBeforeUnmount(() => { leave(); stopScope() })
 </script>
 
 <template>
-  <ion-page>
-    <AppHeader mode="back" :title="w('同步中心', 'Sync center', '同期センター')" :subtitle="`${scope.environment} · ${scope.account}`" />
+  <ion-page class="data-page">
+    <AppHeader mode="back" :title="w('同步中心', 'Sync center', '同期センター')" :subtitle="scopeLabel(scope, w)" />
     <ion-content>
-      <main class="page-container space-y-4 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
-        <router-link class="action" to="/merge">{{ w('双向收藏同步','Compare and sync lists','リストの比較と同期') }} →</router-link>
-        <p class="text-xs text-neutral-500">{{ w('这里只显示当前账号的待处理写入和下载。不会自动重试，也不会把本地收藏自动上传到 VNDB。', 'Only pending writes and downloads for this account are shown. Nothing retries automatically, and local favorites are never uploaded automatically.', 'このアカウントの保留中の書き込みとダウンロードのみ表示します。自動再試行やローカルお気に入りの自動アップロードは行いません。') }}</p>
+      <div class="settings-frame with-nav">
+        <SettingsNav />
+        <main class="page-container sync pb-24">
+        <div class="settings-pair">
+        <div class="settings-card settings-span sync-entry">
+        <router-link class="settings-action settings-primary" to="/merge">
+          <Icon icon="lucide:refresh-cw" />{{ w('双向收藏同步','Compare and sync lists','リストの比較と同期') }}<Icon icon="lucide:chevron-right" />
+        </router-link>
+        <p class="settings-note">{{ w('这里只显示当前账号的待处理写入和下载。不会自动重试，也不会把本地收藏自动上传到 VNDB。', 'Only pending writes and downloads for this account are shown. Nothing retries automatically, and local favorites are never uploaded automatically.', 'このアカウントの保留中の書き込みとダウンロードのみ表示します。自動再試行やローカルお気に入りの自動アップロードは行いません。') }}</p>
 
-        <section class="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
-          <h2 class="font-semibold">{{ w('游玩时长草稿', 'Play-length drafts', 'プレイ時間の下書き') }} ({{ drafts.length }})</h2>
+        </div>
+        <section class="settings-card">
+          <h2 class="settings-title"><Icon icon="lucide:clock" />{{ w('游玩时长草稿', 'Play-length drafts', 'プレイ時間の下書き') }} ({{ drafts.length }})</h2>
           <p v-if="!drafts.length" class="mt-2 text-xs text-neutral-500">{{ w('没有待同步的时长草稿。', 'No unsynced length drafts.', '未同期の下書きはありません。') }}</p>
-          <div v-for="draft in drafts" :key="draft.id" class="mt-3 flex items-center gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-700">
+          <div v-for="draft in drafts" :key="draft.id" class="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-700">
             <span class="min-w-0 flex-1">{{ draft.id }} · {{ draft.minutes }} min<span v-if="draft.conflict" class="ml-2 text-amber-600">{{ w('冲突待确认', 'Conflict', '競合') }}</span></span>
             <button class="rounded-lg border px-3 py-2" @click="openDraft(draft)">{{ w('核对并同步', 'Review & sync', '確認して同期') }}</button>
           </div>
         </section>
 
-        <section class="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
-          <h2 class="font-semibold">{{ w('未完成的云端收藏操作', 'Pending cloud list operations', '未完了のクラウド操作') }} ({{ listTasks.length }})</h2>
+        <section class="settings-card">
+          <h2 class="settings-title"><Icon icon="lucide:bookmark" />{{ w('未完成的云端收藏操作', 'Pending cloud list operations', '未完了のクラウド操作') }} ({{ listTasks.length }})</h2>
           <p class="mt-1 text-xs text-neutral-500">{{ w('批量操作和单条编辑失败都会保留，最多保留最近 ', 'Batch and single-edit failures are kept, up to the latest ', '一括操作と単一編集の失敗を保存します（最新 ') }}{{ MAX_LIST_TASKS }}{{ w(' 条；重试前会重新核对云端内容。', ' tasks; cloud data is checked again before retry.', ' 件まで。再試行前にクラウド内容を再確認します。') }}</p>
-          <p v-if="listError" role="alert" class="mt-2 text-xs text-red-600">{{ w('部分同步任务数据损坏，已忽略损坏条目；其余任务仍可重试。', 'Some stored sync tasks are damaged and were skipped; valid tasks can still be retried.', '一部のタスクが破損失傷しているため無視しました。有効なタスクは再試行できます。') }}</p>
+          <p v-if="listError" role="alert" class="mt-2 text-xs text-red-600">{{ w('部分同步任务数据损坏，已忽略损坏条目；其余任务仍可重试。', 'Some stored sync tasks are damaged and were skipped; valid tasks can still be retried.', '一部のタスクが破損しているため無視しました。有効なタスクは再試行できます。') }}</p>
           <p v-else-if="!listTasks.length" class="mt-2 text-xs text-neutral-500">{{ w('没有待处理的云端列表写入。', 'No pending cloud list writes.', '保留中のクラウド書き込みはありません。') }}</p>
           <div v-for="task in listTasks" :key="task.id" class="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-700">
             <div class="flex flex-wrap items-center gap-2">
@@ -167,8 +175,8 @@ onBeforeUnmount(() => { leave(); stopScope() })
           </div>
         </section>
 
-        <section class="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
-          <h2 class="font-semibold">{{ w('离线下载队列', 'Offline download queue', 'オフラインダウンロード') }} ({{ jobs.length }})</h2>
+        <section class="settings-card settings-span">
+          <h2 class="settings-title"><Icon icon="lucide:download" />{{ w('离线下载队列', 'Offline download queue', 'オフラインダウンロード') }} ({{ jobs.length }})</h2>
           <p v-if="storageError" class="mt-2 text-xs text-red-600">{{ w('队列无法保存，请检查本地存储空间。', 'Queue cannot be saved. Check local storage.', 'キューを保存できません。端末の空き容量を確認してください。') }}</p>
           <p v-else-if="!jobs.length" class="mt-2 text-xs text-neutral-500">{{ w('离线下载队列为空。', 'The offline queue is empty.', 'オフラインキューは空です。') }}</p>
           <div v-for="job in jobs" :key="job.id" class="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-700">
@@ -180,8 +188,18 @@ onBeforeUnmount(() => { leave(); stopScope() })
           </div>
           <button v-if="jobs.some(job => job.status === 'done')" class="mt-3 rounded-lg border px-3 py-2" @click="clearDone()">{{ w('清除已完成记录', 'Clear completed', '完了項目をクリア') }}</button>
         </section>
-      </main>
+        </div>
+        </main>
+      </div>
       <LengthVoteModal v-if="editor" :show="editorOpen" :vn-id="editor.id" :before-sync="confirmDraft" @update:show="closeEditor" @saved="refresh" />
     </ion-content>
   </ion-page>
 </template>
+<style scoped>
+.sync-entry { display: flex; align-items: center; gap: var(--space); flex-wrap: wrap; }
+.sync-entry p { flex: 1 1 18rem; }
+.sync section { align-self: stretch; }
+.sync section p:not([role=alert],.text-red-600) { color: var(--muted); margin-top: .65rem; line-height: 1.6; font-size: .8rem; }
+.sync section button { border-color: var(--line); background: var(--canvas); font-size: .8rem; }
+.sync section button:not(.text-red-600) { color: var(--accent-ink); }
+</style>

@@ -240,12 +240,21 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 
 <style scoped>
 .feed { color: var(--ink); display: grid; grid-template-columns: minmax(0, 1fr); }
-.scope { margin-top: .75rem; }
+.scope { margin-top: .75rem; flex-wrap: wrap; }
+.scope select { flex: 1 1 10.5rem; }
+.scope .filter-button { flex: 1 0 auto; }
+.feed { container-type: inline-size; }
 @media (min-width: 36rem) {
   .feed { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
   .feed > * { min-width: 0; grid-column: 1 / -1; }
   .feed .period, .feed .scope { grid-column: auto; margin-top: 0; }
   .feed .filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 36rem) {
+  .feed .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 20rem) {
+  .feed .filters { grid-template-columns: minmax(0, 1fr); }
 }
 .feed button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.4rem; }
 .period { background: var(--accent-soft); color: var(--muted); }

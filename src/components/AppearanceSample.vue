@@ -22,10 +22,15 @@ const w = useWords()
   </div>
 </template>
 <style scoped>
-.sample { padding: var(--space); border-radius: 1.1rem; background: linear-gradient(rgb(0 0 0 / var(--bg-shade)),rgb(0 0 0 / var(--bg-shade))), linear-gradient(120deg, var(--accent-soft),var(--accent)); }
-.card { display: flex; gap: var(--space); align-items: center; padding: var(--card-pad); border-radius: .95rem; background: var(--surface); background: color-mix(in srgb, var(--surface) var(--panel-opacity), transparent); font-size: .82rem; line-height: var(--text-space); font-weight: var(--text-weight); color: var(--muted); overflow-wrap: anywhere; }
+.sample { padding: clamp(.45rem, 3cqi, var(--space)); border-radius: 1.1rem; background: linear-gradient(rgb(0 0 0 / var(--bg-shade)),rgb(0 0 0 / var(--bg-shade))), linear-gradient(120deg, var(--accent-soft),var(--accent)); }
+.card { display: flex; gap: clamp(.45rem, 3cqi, var(--space)); align-items: center; padding: clamp(.55rem, 3cqi, var(--card-pad)); border-radius: .95rem; background: var(--surface); background: color-mix(in srgb, var(--surface) var(--panel-opacity), transparent); font-size: .82rem; line-height: var(--text-space); font-weight: var(--text-weight); color: var(--muted); overflow-wrap: anywhere; }
 .jacket { width: min(30%, calc(4.5rem * var(--cover-scale))); flex: none; display: grid; place-items: center; aspect-ratio: 3/4; background: linear-gradient(140deg, var(--accent-soft) 30%, var(--accent)); color: var(--accent-ink); border-radius: .6rem; }
 h3 { font-size: 1rem; color: var(--ink); font-weight: 650; }
 .facts { display: flex; gap: .55rem; flex-wrap: wrap; margin-top: .4rem; }
 small { color: var(--accent-ink); font-weight: 600; font-size: .75rem; }
+@container settings (max-width: 17rem) {
+  .jacket { width: 22%; align-self: start; }
+  .card { line-height: 1.4; }
+  .facts { gap: .15rem .5rem; }
+}
 </style>

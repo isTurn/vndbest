@@ -16,7 +16,7 @@ import AppearanceSample from '@/components/AppearanceSample.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
-import { IonPage, IonContent } from '@ionic/vue'
+import { IonPage, IonContent, onIonViewWillLeave, onIonViewWillEnter } from '@ionic/vue'
 import { useTheme } from '@/composables/useTheme'
 import { useBackground } from '@/composables/useBackground'
 import { SETTINGS_SECTION_ICONS, THEME_OPTION_ICONS, APP_ICON_NAMES } from '@/icons/icon-names'
@@ -165,7 +165,8 @@ async function handleRecoverEnvironment(sandbox) {
 }
 
 /** 由真实路由驱动：/settings 为 root，/settings/:section 为二级页 */
-const activeSection = computed(() => route.meta.settingsSection || 'root')
+// Keep each cached Ionic page bound to its own section while siblings are visible.
+const activeSection = ref(route.meta.settingsSection || 'root')
 
 const settingsQuery = ref('')
 const settingsShortcuts = computed(() => [
@@ -244,7 +245,7 @@ const availableTitleLangs = [
 ]
 
 const availableTitleLangOptions = computed(() => {
-  return availableTitleLangs.map(lang => ({
+  return availableTitleLangs.filter(lang => !titleLangPriority.value.includes(lang)).map(lang => ({
     value: lang,
     label: `settings.lang_names.${lang}`
   }))
@@ -275,7 +276,7 @@ async function handleRefreshPlaytime() {
 onMounted(() => {
   username.value = readUsername()
   // 已经选过自选浏览器时也要拉一次列表，才能把包名显示成应用名
-  if (customBrowserPkg.value) loadInstalledBrowsers()
+  if (activeSection.value === 'navigation' && customBrowserPkg.value) loadInstalledBrowsers()
 })
 
 function openSection(sectionKey) {
@@ -285,8 +286,8 @@ function openSection(sectionKey) {
 
 function goBackToRoot() {
   if (activeSection.value === 'root') return
-  // 与系统返回一致：走真实路由历史栈
-  router.back()
+  if (window.history.state?.back) router.back()
+  else router.replace('/settings')
 }
 
 function moveLanguage(index, direction) {
@@ -309,7 +310,13 @@ function removeLanguage(index) {
 }
 
 const showAddLang = ref(false)
-const selectedNewLang = ref('en')
+const selectedNewLang = ref('')
+watch(availableTitleLangOptions, choices => {
+  if (!choices.some(choice => choice.value === selectedNewLang.value)) {
+    selectedNewLang.value = choices[0]?.value || ''
+  }
+  if (!choices.length) showAddLang.value = false
+}, { immediate: true })
 
 function addLanguage() {
   if (isSavingPriority.value || !availableTitleLangs.includes(selectedNewLang.value)) return
@@ -357,7 +364,7 @@ const cardListOptions = [
 
 const detailOptions = [
   { value: 0, label: 'settings.privacy.option_show_all' },
-  { value: 1, label: 'settings.privacy.option_blur_cover' }
+  { value: 1, label: 'settings.privacy.option_hide_cover' }
 ]
 
 const screenshotOptions = [
@@ -382,17 +389,18 @@ const linkBrowserOptions = [
   { value: LINK_BROWSER_SYSTEM, label: 'settings.link_browser_system', icon: APP_ICON_NAMES.common.externalLink }
 ]
 
-// 跨站搜索
-const crossSearchBrowserMode = ref(getCrossSearchBrowserMode())
-watch(crossSearchBrowserMode, (mode) => {
-  setCrossSearchBrowserMode(mode)
-})
-
-// 版本外链
-const releaseLinkBrowserMode = ref(getReleaseLinkBrowserMode())
-watch(releaseLinkBrowserMode, (mode) => {
-  setReleaseLinkBrowserMode(mode)
-})
+function savedPreference(read, write) {
+  const current = ref(read())
+  return computed({
+    get: () => current.value,
+    set: value => {
+      if (!write(value)) showToast(t('settings.recovery.failed'), 'error')
+      else current.value = value
+    }
+  })
+}
+const crossSearchBrowserMode = savedPreference(getCrossSearchBrowserMode, setCrossSearchBrowserMode)
+const releaseLinkBrowserMode = savedPreference(getReleaseLinkBrowserMode, setReleaseLinkBrowserMode)
 
 // ====== 自选浏览器 ======
 // 用户从已安装的浏览器应用里选一个，选中后凡是用「系统浏览器」打开的外链都交给它。
@@ -417,26 +425,38 @@ async function loadInstalledBrowsers() {
   }
 }
 
-async function openBrowserPicker() {
-  // 每次打开都重新列一遍，用户可能刚装了/卸载了浏览器
-  if (!installedBrowsers.value.length) await loadInstalledBrowsers()
+function openBrowserPicker() {
   showBrowserPicker.value = true
+  if (!browserListLoading.value) loadInstalledBrowsers()
 }
+
+onIonViewWillLeave(() => {
+  showBrowserPicker.value = false
+  revealedFavorites.value = new Set()
+})
+onIonViewWillEnter(() => {
+  username.value = readUsername()
+  if (activeSection.value === 'appearance') {
+    const priority = readTitleLanguagePriority()
+    titleLangPriority.value = priority.value
+    titlePriorityError.value = priority.error
+  }
+})
 
 function pickBrowser(pkg) {
   // 统一成「实际写进 localStorage 的值」，否则选中态比较（CHOOSER_MARKER）
   // 和 ref 里存的 'chooser' 对不上，点完勾不显示
   const stored = pkg === LINK_BROWSER_CHOOSER ? CHOOSER_MARKER : (pkg || '')
+  if (!setCustomBrowserPackage(stored)) {
+    showToast(t('settings.recovery.failed'), 'error')
+    return
+  }
   customBrowserPkg.value = stored
-  setCustomBrowserPackage(stored)
   showBrowserPicker.value = false
 }
 
 // 内置浏览器里的 VNDB 中文化（等同内置了「VNDB优先原文和中文化」油猴脚本）
-const translatorEnabled = ref(getTranslatorEnabled())
-watch(translatorEnabled, (on) => {
-  setTranslatorEnabled(on)
-})
+const translatorEnabled = savedPreference(getTranslatorEnabled, setTranslatorEnabled)
 
 // 最近浏览（首页那栏足迹 + 各详情页的自动记录）
 // 用可写 computed 直接读写 composable 里的单例开关：一改就落盘，
@@ -444,7 +464,9 @@ watch(translatorEnabled, (on) => {
 const { enabled: recentViewsEnabledRef } = useRecentViews()
 const recentViewsEnabled = computed({
   get: () => recentViewsEnabledRef.value,
-  set: (on) => setRecentViewsEnabled(on)
+  set: on => {
+    if (!setRecentViewsEnabled(on)) showToast(t('settings.recovery.failed'), 'error')
+  }
 })
 
 // 仪表盘的默认「最新汉化」卡片：删掉之后没法重建，所以给个开关能重新打开
@@ -456,10 +478,7 @@ const latestChineseCard = computed({
 })
 
 // TouchGal 固定用内置浏览器打开（方便页面加载好之后再用工具栏按钮甩给外部浏览器）
-const touchGalInApp = ref(getTouchGalInAppEnabled())
-watch(touchGalInApp, (on) => {
-  setTouchGalInAppEnabled(on)
-})
+const touchGalInApp = savedPreference(getTouchGalInAppEnabled, setTouchGalInAppEnabled)
 
 function goToLogin() {
   router.push('/login')
@@ -513,6 +532,12 @@ function handleClearAllFavorites() {
   }
 }
 
+const switches = [
+  { key: 'vndb_translator', option: translatorEnabled },
+  { key: 'recent_views', option: recentViewsEnabled },
+  { key: 'latest_chinese_card', option: latestChineseCard }
+]
+
 // ====== 主题选项 ======
 const themeOptions = [
   { value: 'system', icon: THEME_OPTION_ICONS.system, labelKey: 'settings.theme_follow_system' },
@@ -522,17 +547,16 @@ const themeOptions = [
 </script>
 
 <template>
-  <ion-page :class="{ 'page-wide': activeSection === 'favorites' }">
+  <ion-page class="settings-page" :class="{ 'settings-root': activeSection === 'root' }">
     <AppHeader
       :mode="activeSection !== 'root' ? 'back' : 'page'"
       icon="lucide:settings"
       :title="activeSectionMeta ? activeSectionMeta.title : t('settings.title')"
-      :subtitle="activeSectionMeta ? activeSectionMeta.description : t('settings.description')"
       :on-back="activeSection !== 'root' ? goBackToRoot : undefined"
     />
     <ion-content>
-      <div class="settings-frame">
-      <SettingsNav />
+      <div class="settings-frame" :class="{ 'with-nav': activeSection !== 'root' }">
+      <SettingsNav v-if="activeSection !== 'root'" />
       <div
         class="page-container space-y-4"
         :class="activeSection === 'root' ? 'pb-24' : 'pb-8'"
@@ -567,81 +591,39 @@ const themeOptions = [
 
         <template v-if="activeSection === 'root'">
           <SettingMatches v-if="settingsQuery.trim()" :query="settingsQuery" :other-results="!!(filteredSections.length || showAccount || settingsShortcuts.length)" />
-          <div v-if="settingsShortcuts.length" class="grid grid-cols-2 gap-3">
-            <button v-for="shortcut in settingsShortcuts" :key="shortcut.path" @click="router.push(shortcut.path)"
-              class="flex items-center justify-center gap-2 rounded-2xl py-3 px-2 text-sm font-semibold bg-[var(--accent-soft)] text-[var(--accent-ink)] active:opacity-75">
-              <Icon :icon="shortcut.icon" class="size-5 shrink-0" />{{ shortcut.title }}
+          <button v-if="showAccount" class="settings-card account" @click="goToLogin">
+            <Icon icon="lucide:user" class="settings-symbol" />
+            <span class="min-w-0">
+              <strong class="block wrap-anywhere">{{ username || t('settings.not_logged_in') }}</strong>
+              <span class="settings-note">{{ t(username ? 'settings.logged_in_desc' : 'settings.login_sync_desc') }}</span>
+            </span>
+            <Icon icon="lucide:chevron-right" class="size-4 shrink-0" />
+          </button>
+          <div v-if="settingsShortcuts.length" class="shortcuts">
+            <button v-for="shortcut in settingsShortcuts" :key="shortcut.path" class="settings-action" @click="router.push(shortcut.path)">
+              <Icon :icon="shortcut.icon" />{{ shortcut.title }}
             </button>
           </div>
-          <div v-if="showAccount" class="panel space-y-3">
-            <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.account_sync') }}</h2>
-
-            <button
-              @click="goToLogin"
-              class="w-full flex items-center justify-between rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-3 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700"
-            >
-              <div class="flex min-w-0 items-center gap-3">
-                <div class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
-                  <Icon icon="lucide:user" class="h-5 w-5 text-neutral-600 dark:text-neutral-400" />
-                </div>
-                <div class="min-w-0">
-                  <div class="truncate text-sm font-medium text-neutral-800 dark:text-neutral-200">
-                    {{ username ? username : t('settings.not_logged_in') }}
-                  </div>
-                  <div class="text-xs text-neutral-500">
-                    {{ username ? t('settings.logged_in_desc') : t('settings.login_sync_desc') }}
-                  </div>
-                </div>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <span
-                  v-if="username"
-                  class="rounded-full bg-green-50 dark:bg-green-900/20 px-2 py-0.5 text-[10px] font-medium text-green-600 dark:text-green-400 border border-green-100 dark:border-green-800/30"
-                >
-                  {{ t('common.connected') }}
-                </span>
-                <span
-                  v-else
-                  class="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-medium text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700"
-                >
-                  {{ t('common.not_connected') }}
-                </span>
-                <Icon icon="lucide:chevron-right" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-              </div>
-            </button>
-          </div>
-
-          <p v-if="!filteredSections.length && !showAccount && !settingsShortcuts.length" role="status" class="text-center text-sm py-8 text-neutral-500">{{ t('home.no_results') }}</p>
-          <div v-if="filteredSections.length" class="settings-sections panel">
-            <button
-              v-for="section in filteredSections"
-              :key="section.key"
-              @click="openSection(section.key)"
-              class="w-full flex items-center justify-between gap-3 rounded-lg px-3 py-3 text-left transition hover:bg-neutral-50 dark:hover:bg-neutral-800 active:bg-neutral-100 dark:active:bg-neutral-700"
-            >
-              <div class="flex min-w-0 items-center gap-3">
-                <div class="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)]">
-                  <Icon :icon="section.icon" class="h-5 w-5" />
-                </div>
-                <div class="min-w-0">
-                  <div class="text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ section.title }}</div>
-                  <div class="text-xs text-neutral-500 mt-0.5">{{ section.description }}</div>
-                </div>
-              </div>
-              <Icon icon="lucide:chevron-right" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
+          <div v-if="filteredSections.length" class="settings-sections settings-card">
+            <button v-for="section in filteredSections" :key="section.key" @click="openSection(section.key)" class="settings-row">
+              <Icon :icon="section.icon" class="settings-symbol" />
+              <span class="body">
+                <strong>{{ section.title }}</strong>
+                <span class="settings-note">{{ section.description }}</span>
+              </span>
+              <Icon icon="lucide:chevron-right" />
             </button>
           </div>
         </template>
 
         <template v-else-if="activeSection === 'appearance'">
-          <AppearanceSample />
-          <button class="text-sm font-semibold text-[var(--accent-ink)]" @click="router.push('/preferences')">{{ t('settings.preferences') }} ›</button>
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
-            <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.system_preferences') }}</h2>
-
-            <div class="space-y-2 py-2">
+          <div class="appearance settings-pair">
+          <div class="settings-stack">
+          <div class="settings-card space-y-3">
+            <h2 class="settings-title"><Icon icon="lucide:palette" />{{ t('settings.system_preferences') }}</h2>
+            <div data-setting="settings.theme" class="space-y-2 py-2">
               <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200 whitespace-nowrap">{{ t('settings.theme') }}</label>
-              <div class="preference-toggle">
+              <div class="settings-choices">
                 <button
                   v-for="opt in themeOptions"
                   :key="opt.value"
@@ -654,9 +636,9 @@ const themeOptions = [
               </div>
             </div>
 
-            <div class="space-y-2 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
+            <div data-setting="settings.language" class="space-y-2 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
               <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200 whitespace-nowrap">{{ t('settings.language') }}</label>
-              <div class="preference-toggle">
+              <div class="settings-choices">
                 <button
                   v-for="opt in languageOptions"
                   :key="opt.value"
@@ -669,79 +651,29 @@ const themeOptions = [
               </div>
             </div>
 
-            <!-- 内置浏览器里的 VNDB 中文化 -->
-            <div class="flex items-start justify-between gap-3 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="min-w-0 flex-1">
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.vndb_translator') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.vndb_translator_desc') }}</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                :aria-label="t('settings.vndb_translator')"
-                :aria-checked="translatorEnabled"
-                @click="translatorEnabled = !translatorEnabled"
-                class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="translatorEnabled ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
-              >
-                <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
-                  :class="translatorEnabled ? 'translate-x-5' : 'translate-x-0'"
-                />
-              </button>
-            </div>
-
-            <!-- 最近浏览 -->
-            <div class="flex items-start justify-between gap-3 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="min-w-0 flex-1">
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.recent_views') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.recent_views_desc') }}</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                :aria-label="t('settings.recent_views')"
-                :aria-checked="recentViewsEnabled"
-                @click="recentViewsEnabled = !recentViewsEnabled"
-                class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="recentViewsEnabled ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
-              >
-                <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
-                  :class="recentViewsEnabled ? 'translate-x-5' : 'translate-x-0'"
-                />
-              </button>
-            </div>
-
-            <!-- 最新汉化卡片 -->
-            <div class="flex items-start justify-between gap-3 py-2 border-t border-neutral-100 dark:border-neutral-700/50">
-              <div class="min-w-0 flex-1">
-                <label class="block text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t('settings.latest_chinese_card') }}</label>
-                <p class="mt-0.5 text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.latest_chinese_card_desc') }}</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                :aria-label="t('settings.latest_chinese_card')"
-                :aria-checked="latestChineseCard"
-                @click="latestChineseCard = !latestChineseCard"
-                class="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200"
-                :class="latestChineseCard ? 'bg-[var(--accent-ink)]' : 'bg-neutral-300 dark:bg-neutral-600'"
-              >
-                <span
-                  class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[var(--surface)] shadow transition-transform duration-200"
-                  :class="latestChineseCard ? 'translate-x-5' : 'translate-x-0'"
-                />
-              </button>
-            </div>
-
+            <button v-for="entry in switches" :key="entry.key" class="settings-row" role="switch"
+              :data-setting="'settings.' + entry.key" :aria-checked="entry.option.value"
+              :aria-label="t('settings.' + entry.key)" @click="entry.option.value = !entry.option.value">
+              <span class="body">
+                <strong>{{ t('settings.' + entry.key) }}</strong>
+                <span class="settings-note">{{ t('settings.' + entry.key + '_desc') }}</span>
+              </span>
+              <span class="settings-switch" aria-hidden="true" />
+            </button>
           </div>
-
-          <!-- 自定义背景 -->
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
+          <div class="settings-card">
+            <AppearanceSample />
+            <button class="settings-row" @click="router.push('/preferences')">
+              <Icon icon="lucide:sliders-horizontal" class="settings-symbol" />
+              <strong class="body">{{ t('settings.preferences') }}</strong><Icon icon="lucide:chevron-right" />
+            </button>
+          </div>
+          </div>
+          <div class="settings-stack">
+          <div data-setting="settings.background.title" class="settings-card space-y-4">
             <div class="border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
-              <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.background.title') }}</h2>
-              <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.background.description') }}</p>
+              <h2 class="settings-title"><Icon icon="lucide:image" />{{ t('settings.background.title') }}</h2>
+              <p class="settings-note">{{ t('settings.background.description') }}</p>
             </div>
 
             <div class="flex flex-wrap items-stretch gap-3">
@@ -788,7 +720,7 @@ const themeOptions = [
                     {{ t('settings.background.clear') }}
                   </button>
                 </div>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+                <p class="settings-note">
                   {{ t('settings.background.hint') }}
                 </p>
                 <p v-if="bgError" class="text-[10px] text-red-500 dark:text-red-400">
@@ -797,7 +729,7 @@ const themeOptions = [
               </div>
             </div>
 
-            <div class="space-y-2 pt-1 border-t border-neutral-100 dark:border-neutral-700/50">
+            <div data-setting="settings.background.opacity" class="space-y-2 pt-1 border-t border-neutral-100 dark:border-neutral-700/50">
               <div class="flex items-center justify-between gap-2">
                 <label class="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   {{ t('settings.background.opacity') }}
@@ -812,12 +744,13 @@ const themeOptions = [
                 max="100"
                 step="1"
                 v-model.number="backgroundOpacity"
+                :aria-label="t('settings.background.opacity')"
                 :disabled="!hasCustomBackground"
                 class="w-full accent-neutral-900 dark:accent-neutral-100 disabled:opacity-40"
               />
             </div>
 
-            <div class="space-y-2">
+            <div data-setting="settings.background.blur" class="space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <label class="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   {{ t('settings.background.blur') }}
@@ -832,23 +765,26 @@ const themeOptions = [
                 max="40"
                 step="1"
                 v-model.number="backgroundBlur"
+                :aria-label="t('settings.background.blur')"
                 :disabled="!hasCustomBackground"
                 class="w-full accent-neutral-900 dark:accent-neutral-100 disabled:opacity-40"
               />
             </div>
           </div>
 
-          <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
+          <div data-setting="settings.vn_title_priority" class="settings-card space-y-4">
             <div class="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
               <div class="space-y-0.5">
-                <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.vn_title_priority') }}</h2>
-                <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.vn_title_priority_desc') }}</p>
+                <h2 class="settings-title"><Icon icon="lucide:languages" />{{ t('settings.vn_title_priority') }}</h2>
+                <p class="settings-note">{{ t('settings.vn_title_priority_desc') }}</p>
               </div>
               <button
+                v-if="availableTitleLangOptions.length"
                 @click="showAddLang = !showAddLang"
+                :aria-expanded="showAddLang"
                 :disabled="isSavingPriority"
                 :aria-label="t('settings.add_language')"
-                class="p-1 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400 transition"
+                class="settings-action"
               >
                 <Icon :icon="showAddLang ? 'lucide:x' : 'lucide:plus'" class="h-4 w-4" />
               </button>
@@ -876,14 +812,14 @@ const themeOptions = [
               <div
                 v-for="(lang, index) in titleLangPriority"
                 :key="lang"
-                class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50"
+                class="priority-line"
               >
                 <div class="flex min-w-0 items-center gap-2 wrap-anywhere">
-                  <span class="text-xs font-bold text-neutral-300 dark:text-neutral-600 w-4">{{ index + 1 }}</span>
+                  <span class="text-xs font-bold text-[var(--muted)] w-4">{{ index + 1 }}</span>
                   <LanguageFlag :lang="lang" class="h-3.5 w-3.5" />
                   <div class="flex flex-col">
                     <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200">{{ t(`settings.lang_names.${lang}`) }}</span>
-                    <span class="text-[10px] text-neutral-400 dark:text-neutral-500 uppercase">{{ lang }}</span>
+                    <span class="text-xs text-[var(--muted)] uppercase">{{ lang }}</span>
                   </div>
                 </div>
                 <div class="ml-auto flex items-center gap-1">
@@ -915,6 +851,8 @@ const themeOptions = [
               </div>
             </div>
           </div>
+          </div>
+          </div>
         </template>
 
         <ContentSettings v-else-if="activeSection === 'privacy'"
@@ -933,7 +871,7 @@ const themeOptions = [
           v-model:crossSearchBrowserMode="crossSearchBrowserMode"
           v-model:releaseLinkBrowserMode="releaseLinkBrowserMode" v-model:touchGalInApp="touchGalInApp" />
         <StorageSettings v-else-if="activeSection === 'storage'"
-          :locale="locale" :handleRefreshPlaytime="handleRefreshPlaytime"
+          :handleRefreshPlaytime="handleRefreshPlaytime"
           :isRefreshingPlaytime="isRefreshingPlaytime" />
         <AboutSettings v-else-if="activeSection === 'about'"
           :APP_VERSION="APP_VERSION" :updateState="updateState" :checkForUpdate="checkForUpdate"
@@ -953,9 +891,11 @@ const themeOptions = [
           class="fixed inset-0 z-[250] flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
+          :aria-label="t('settings.browser_pick_title')"
+          @keydown.esc="showBrowserPicker = false"
         >
           <div class="fixed inset-0 bg-black/50 backdrop-blur-xs" @click="showBrowserPicker = false"></div>
-          <div class="relative z-10 flex max-h-[75vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-neutral-900 sm:max-w-md sm:rounded-2xl">
+          <div class="relative z-10 flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-neutral-900 sm:max-w-md sm:rounded-2xl">
             <div class="flex items-start justify-between gap-3 border-b border-neutral-100 px-5 pt-3 pb-2.5 dark:border-neutral-800">
               <div class="min-w-0">
                 <h3 class="text-sm font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{{ t('settings.browser_pick_title') }}</h3>
@@ -964,6 +904,7 @@ const themeOptions = [
               <button
                 type="button"
                 @click="showBrowserPicker = false"
+                :aria-label="t('common.cancel')"
                 class="shrink-0 cursor-pointer rounded-full p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
               >
                 <Icon icon="lucide:x" class="h-4 w-4" />
@@ -996,7 +937,7 @@ const themeOptions = [
                   <Icon icon="lucide:layers" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
                   <span class="min-w-0">
                     <span class="block truncate text-sm">{{ t('settings.browser_ask') }}</span>
-                    <span class="block truncate text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.browser_ask_desc') }}</span>
+                    <span class="block wrap-anywhere text-xs text-[var(--muted)]">{{ t('settings.browser_ask_desc') }}</span>
                   </span>
                 </span>
                 <Icon v-if="customBrowserPkg === CHOOSER_MARKER" icon="lucide:check" class="h-4 w-4 shrink-0 text-emerald-500" />
@@ -1021,7 +962,7 @@ const themeOptions = [
                   <Icon icon="lucide:globe" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
                   <span class="min-w-0">
                     <span class="block truncate text-sm">{{ b.label }}</span>
-                    <span class="block truncate text-[10px] text-neutral-400 dark:text-neutral-500">{{ b.packageName }}</span>
+                    <span class="block wrap-anywhere text-xs text-[var(--muted)]">{{ b.packageName }}</span>
                   </span>
                 </span>
                 <Icon v-if="customBrowserPkg === b.packageName" icon="lucide:check" class="h-4 w-4 shrink-0 text-emerald-500" />
@@ -1035,23 +976,33 @@ const themeOptions = [
 </template>
 
 <style scoped>
-.preference-toggle { display: flex; flex-wrap: wrap; gap: .2rem; padding: .25rem; background: var(--canvas); border-radius: .85rem; }
-.preference-toggle button {
-  display: flex;
+.settings-page { --page-width: 77rem; }
+.settings-root { --page-width: 62rem; }
+.settings-frame .account {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
   align-items: center;
-  justify-content: center;
-  flex: 1 0 auto;
-  gap: .35rem;
-  padding: .6rem .35rem;
-  font-size: .75rem;
-  border-radius: .65rem;
-  color: var(--muted);
+  gap: .9rem;
+  text-align: left;
+  background: linear-gradient(110deg, var(--accent-soft), var(--panel));
 }
-.preference-toggle [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
-.settings-sections { padding: .35rem; }
-.settings-sections button + button { border-top: 1px solid var(--line); border-radius: 0; }
-@media (min-width: 44rem) {
-  .settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
-  .settings-sections button:nth-child(2) { border-top: 0; }
+.account strong { font-size: 1rem; }
+.account .settings-symbol { width: 2.85rem; height: 2.85rem; padding: .7rem; border-radius: 50%; background: var(--surface); }
+.shortcuts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: .65rem; }
+.shortcuts button { padding: .8rem .45rem; }
+.settings-frame .settings-sections { padding-block: .25rem; }
+.settings-sections .settings-row { padding-block: .85rem; }
+@container settings (min-width: 40rem) {
+  .settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; }
+  .settings-sections .settings-row:nth-child(2) { border-top: 0; }
+  .settings-sections .settings-row { min-height: 5rem; }
 }
+.appearance .settings-row { margin-bottom: 0; }
+.appearance .settings-card > .settings-row:first-of-type { border-top: 1px solid var(--line); }
+.priority-line { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; background: var(--canvas); border-radius: .7rem; padding: .4rem .5rem; }
+.priority-line button { color: var(--muted); }
+.appearance label { color: var(--ink); }
+.appearance input[type=range] { display: block; accent-color: var(--accent); min-height: 1.6rem; }
+.appearance button[aria-label]:not([role=switch]) { min-width: 2.25rem; min-height: 2.25rem; display: grid; place-items: center; }
 </style>

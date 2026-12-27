@@ -100,10 +100,10 @@ async function update(key, value, event) {
 }
 </script>
 <template>
-  <ion-page class="page-wide">
+  <ion-page class="preferences-page">
     <AppHeader mode="back" :title="w('偏好与数据','Preferences & data','設定とデータ')" />
     <ion-content>
-      <div class="settings-frame">
+      <div class="settings-frame with-nav">
       <SettingsNav />
       <main class="page-container tools preferences pb-24">
         <div class="toolbar">
@@ -156,7 +156,7 @@ async function update(key, value, event) {
           <div class="row-head">
             <strong>{{ w('图片缓存','Image cache','画像キャッシュ') }}</strong>
             <output>{{ size ?? '—' }} / {{ options.cache }} MB</output>
-            <button :disabled="busy" @click="refreshSize(true)">{{ w('清理图片缓存','Clear covers','画像を削除') }}</button>
+            <button class="settings-action settings-danger" :disabled="busy" @click="refreshSize(true)">{{ w('清理图片缓存','Clear covers','画像を削除') }}</button>
           </div>
           <progress v-if="options.cache && size !== null" :value="size" :max="options.cache" :aria-label="w('已使用','Used','使用済み')" />
         </div>
@@ -166,7 +166,7 @@ async function update(key, value, event) {
           <p v-if="!picks.skip.length">{{ w('暂无隐藏的作品','No hidden titles','非表示の作品はありません') }}</p>
           <button v-for="id in picks.skip" :key="id" @click="unhide(id)">{{ id }} ×</button>
         </details>
-        <router-link v-if="tools.list" to="/list">{{ w('收藏列表','Collection','リスト') }}</router-link>
+        <router-link v-if="tools.list" class="settings-action" to="/list"><Icon icon="lucide:bookmark" />{{ w('收藏列表','Collection','リスト') }}</router-link>
       </main>
       </div>
     </ion-content>
@@ -174,6 +174,11 @@ async function update(key, value, event) {
 </template>
 
 <style scoped>
+.preferences-page { --page-width: 77rem; }
+@container settings (max-width: 21rem) {
+  .preferences .toolbar { flex-direction: column; align-items: stretch; }
+  .toolbar button { align-self: end; }
+}
 .preferences { grid-template-columns: minmax(0, 1fr); }
 .toolbar, .row-head, .colors, h2 { display: flex; align-items: center; gap: .6rem; }
 .preferences .toolbar input[type=search] { padding-left: 2.4rem; width: 100%; }

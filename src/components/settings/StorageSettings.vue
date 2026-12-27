@@ -2,51 +2,36 @@
 import StorageOverview from '@/components/StorageOverview.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useWords } from '@/composables/useWords'
 const { t } = useI18n()
-const router = useRouter()
+const w = useWords()
 defineProps([
-  'locale', 'handleRefreshPlaytime', 'isRefreshingPlaytime'
+  'handleRefreshPlaytime', 'isRefreshingPlaytime'
 ])
 </script>
 
 <template>
-  <button @click="router.push('/backup')" class="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm font-semibold dark:border-neutral-700">
-    <Icon icon="lucide:database" class="size-5 text-teal-500" />
-    {{ locale === 'zh' ? '数据备份与恢复' : locale === 'ja' ? 'バックアップと復元' : 'Backup and restore' }}
-    <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
-  </button>
-  <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
-    <div class="border-b border-neutral-100 dark:border-neutral-700/50 pb-2">
-      <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.storage.title') }}</h2>
-      <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.storage.description') }}</p>
-    </div>
-
+  <div class="settings-pair">
     <StorageOverview />
-
-    <!-- 游玩时长缓存：列表卡片上显示的「自己的游玩时长」 -->
-    <div class="pt-4 border-t border-neutral-100 dark:border-neutral-700/50 space-y-3">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.storage.refresh_playtime') }}</h3>
-          <p class="text-[10px] text-neutral-400 dark:text-neutral-500 leading-relaxed mt-0.5">{{ t('settings.storage.refresh_playtime_desc') }}</p>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        @click="handleRefreshPlaytime"
-        :disabled="isRefreshingPlaytime"
-        class="w-full flex items-center justify-center gap-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 py-2.5 px-4 text-xs font-semibold text-neutral-700 dark:text-neutral-300 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150 disabled:opacity-50"
-      >
-        <Icon
-          :icon="isRefreshingPlaytime ? 'lucide:loader' : 'lucide:download-cloud'"
-          class="h-4 w-4"
-          :class="{ 'animate-spin': isRefreshingPlaytime }"
-        />
-        <span>{{ isRefreshingPlaytime ? t('settings.storage.refreshing_playtime') : t('settings.storage.refresh_playtime') }}</span>
-      </button>
+    <div class="settings-stack">
+      <section class="settings-card" data-setting="backup">
+        <h2 class="settings-title"><Icon icon="lucide:history" />{{ w('数据备份与恢复','Backup and restore','バックアップと復元') }}</h2>
+        <p class="settings-note">{{ w('导出本机数据，或从备份文件和快照恢复。','Export local data or restore a backup file or snapshot.','データの書き出しやバックアップ、スナップショットからの復元。') }}</p>
+        <router-link to="/backup" class="settings-action">
+          {{ w('管理备份','Manage backups','バックアップを管理') }}<Icon icon="lucide:chevron-right" />
+        </router-link>
+      </section>
+      <section class="settings-card" data-setting="settings.storage.refresh_playtime">
+        <h2 class="settings-title"><Icon icon="lucide:clock" />{{ t('settings.storage.refresh_playtime') }}</h2>
+        <p class="settings-note">{{ t('settings.storage.refresh_playtime_desc') }}</p>
+        <button type="button" class="settings-action" :disabled="isRefreshingPlaytime" @click="handleRefreshPlaytime">
+          <Icon icon="lucide:refresh-cw" :class="{ 'animate-spin': isRefreshingPlaytime }" />
+          {{ isRefreshingPlaytime ? t('settings.storage.refreshing_playtime') : w('立即刷新','Refresh now','今すぐ更新') }}
+        </button>
+      </section>
     </div>
-
   </div>
 </template>
+<style scoped>
+.settings-action { margin-top: .9rem; width: 100%; }
+</style>

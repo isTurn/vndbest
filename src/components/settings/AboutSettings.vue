@@ -1,6 +1,8 @@
 <script setup>
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
+import { useWords } from '@/composables/useWords'
+const w = useWords()
 const { t } = useI18n()
 defineProps([
   'APP_VERSION', 'updateState', 'checkForUpdate', 'latestVersion', 'latestReleaseUrl',
@@ -10,134 +12,75 @@ defineProps([
 </script>
 
 <template>
-  <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-3">
-    <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.about.title') }}</h2>
-    <div class="space-y-2 text-xs text-neutral-600 dark:text-neutral-400">
-      <div class="flex justify-between">
-        <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.version') }}</span>
-        <div class="flex items-center gap-1.5">
-          <span class="font-medium text-neutral-800 dark:text-neutral-200">{{ APP_VERSION }}</span>
-          <span
-            v-if="updateState === 'available'"
-            class="h-1.5 w-1.5 rounded-full bg-red-500 shrink-0"
-          />
-        </div>
+  <div class="settings-pair">
+    <section class="settings-card settings-span identity">
+      <img src="/favicon.png" alt="" />
+      <div class="version" data-setting="settings.about.version">
+        <h2>VNDB</h2>
+        <span>{{ t('settings.about.version') }} {{ APP_VERSION }}</span>
       </div>
-
-      <button
-        @click="checkForUpdate"
-        :disabled="updateState === 'checking'"
-        class="flex items-center justify-between w-full py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150 disabled:opacity-50"
-      >
-        <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.check_update') }}</span>
-        <div class="flex items-center gap-1.5">
-          <template v-if="updateState === 'idle'">
-            <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-          </template>
-          <template v-else-if="updateState === 'checking'">
-            <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 animate-spin" />
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('settings.about.checking') }}</span>
-          </template>
-          <template v-else-if="updateState === 'available'">
-            <span class="text-[10px] font-medium text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 px-1.5 py-0.5 rounded-full border border-green-100 dark:border-green-800/30">
-              {{ latestVersion }}
-            </span>
-            <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-          </template>
-          <template v-else-if="updateState === 'up-to-date'">
-            <Icon icon="lucide:check" class="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
-            <span class="text-green-600 dark:text-green-400">{{ t('settings.about.up_to_date') }}</span>
-          </template>
-          <template v-else-if="updateState === 'error'">
-            <Icon icon="lucide:info" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-            <span class="text-neutral-400 dark:text-neutral-500">{{ t('settings.about.check_failed') }}</span>
-          </template>
+      <div class="updates">
+        <button class="settings-action settings-primary" data-setting="settings.about.check_update"
+          :disabled="updateState === 'checking'" @click="checkForUpdate">
+          <Icon icon="lucide:refresh-cw" :class="{ 'animate-spin': updateState === 'checking' }" />
+          {{ t(updateState === 'checking' ? 'settings.about.checking' : 'settings.about.check_update') }}
+        </button>
+        <div v-if="updateState === 'available'" class="settings-note" role="status">
+          <a :href="latestReleaseUrl" target="_blank" rel="noopener noreferrer" data-native>
+            {{ t('settings.about.download_update') }} {{ latestVersion }} <Icon icon="lucide:external-link" />
+          </a>
+          {{ latestReleaseDate }}
         </div>
-      </button>
+        <p v-else-if="updateState === 'up-to-date'" class="settings-note" role="status">{{ t('settings.about.up_to_date') }}</p>
+        <p v-else-if="updateState === 'error'" class="settings-note" role="alert">{{ t('settings.about.check_failed') }}</p>
+      </div>
+    </section>
 
-      <a
-        v-if="updateState === 'available'"
-        :href="latestReleaseUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        data-native
-        class="flex items-center justify-between py-2 px-3 -mx-3 rounded-lg border border-green-100 dark:border-green-800/30 bg-green-50/50 dark:bg-green-900/10 transition hover:bg-green-50 dark:hover:bg-green-900/20 active:bg-green-100 dark:active:bg-green-900/30"
-      >
-        <span class="text-green-700 dark:text-green-300 font-medium">{{ t('settings.about.download_update') }}</span>
-        <div class="flex items-center gap-1.5">
-          <span class="text-[10px] text-green-600 dark:text-green-400">{{ latestReleaseDate }}</span>
-          <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-green-600 dark:text-green-400 shrink-0" />
-        </div>
+    <section class="settings-card">
+      <h2 class="settings-title"><Icon icon="lucide:users" />{{ w('项目与维护','Project & people','プロジェクト') }}</h2>
+      <dl>
+        <div><dt>{{ t('settings.about.developer') }}</dt><dd>Heki喵 (Cyancat000)</dd></div>
+        <div><dt>{{ t('settings.about.maintainer') }}</dt><dd>{{ MAINTAINERS.join(' · ') }}</dd></div>
+      </dl>
+      <a v-for="[key, label, url] in [['github', REPO_LABEL, REPO_URL], ['upstream', UPSTREAM_REPO_LABEL, UPSTREAM_REPO_URL]]"
+        :key="key" :data-setting="'settings.about.' + key" class="settings-row" :href="url" target="_blank" rel="noopener noreferrer">
+        <span class="body"><strong>{{ t('settings.about.' + key) }}</strong><span class="settings-note">{{ label }}</span></span>
+        <Icon icon="lucide:external-link" />
       </a>
+    </section>
 
-      <div class="flex justify-between">
-        <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.developer') }}</span>
-        <span class="font-medium text-neutral-800 dark:text-neutral-200">Heki喵 (Cyancat000)</span>
-      </div>
-      <div class="flex justify-between gap-2">
-        <span class="text-neutral-500 dark:text-neutral-400 shrink-0">{{ t('settings.about.maintainer') }}</span>
-        <span class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
-          <span
-            v-for="m in MAINTAINERS"
-            :key="m"
-            class="font-medium text-neutral-800 dark:text-neutral-200"
-          >{{ m }}</span>
+    <section class="settings-card" data-setting="settings.about.credits">
+      <h2 class="settings-title"><Icon icon="lucide:heart" />{{ t('settings.about.credits') }}</h2>
+      <p class="settings-note">{{ t('settings.about.credits_note') }}</p>
+      <a v-for="credit in THIRD_PARTY_CREDITS" :key="credit.url" :href="credit.url"
+        class="settings-row" target="_blank" rel="noopener noreferrer">
+        <span class="body">
+          <strong>{{ credit.name }} <small>{{ credit.version }}</small></strong>
+          <span class="settings-note">{{ t(credit.desc) }}</span>
         </span>
-      </div>
-
-      <!-- 本项目（完善后的分支） -->
-      <a
-        :href="REPO_URL"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="flex items-center justify-between py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-      >
-        <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.github') }}</span>
-        <div class="flex items-center gap-1 min-w-0">
-          <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate max-w-[180px]">{{ REPO_LABEL }}</span>
-          <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-        </div>
+        <Icon icon="lucide:external-link" />
       </a>
-
-      <!-- 上游原作者项目 -->
-      <a
-        :href="UPSTREAM_REPO_URL"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="flex items-center justify-between py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-      >
-        <span class="text-neutral-500 dark:text-neutral-400">{{ t('settings.about.upstream') }}</span>
-        <div class="flex items-center gap-1 min-w-0">
-          <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate max-w-[180px]">{{ UPSTREAM_REPO_LABEL }}</span>
-          <Icon icon="lucide:external-link" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-        </div>
-      </a>
-
-      <!-- 第三方脚本致谢 -->
-      <div class="pt-1">
-        <div class="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
-          <Icon icon="lucide:heart" class="h-3 w-3 text-rose-400" />
-          {{ t('settings.about.credits') }}
-        </div>
-        <p class="mt-0.5 text-[10px] leading-relaxed text-neutral-400 dark:text-neutral-500">{{ t('settings.about.credits_note') }}</p>
-      </div>
-      <a
-        v-for="credit in THIRD_PARTY_CREDITS"
-        :key="credit.url"
-        :href="credit.url"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="flex items-start justify-between gap-2 py-2 px-3 rounded-lg border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-150"
-      >
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="font-medium text-neutral-800 dark:text-neutral-200 truncate">{{ credit.name }}</span>
-            <span class="text-[9px] px-1 rounded bg-neutral-200/70 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400 shrink-0">{{ credit.version }}</span>
-          </div>
-          <p class="text-[10px] text-neutral-400 dark:text-neutral-500 leading-snug">{{ t(credit.desc) }}</p>
-        </div>
-        <Icon icon="lucide:external-link" class="mt-0.5 h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
-      </a>
-    </div>
+    </section>
   </div>
 </template>
+<style scoped>
+.settings-frame .identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  background: linear-gradient(115deg, var(--accent-soft), var(--panel) 85%);
+  padding: calc(var(--card-pad) + .55rem);
+}
+.identity img { width: min(30%, 4.75rem); aspect-ratio: 1; border-radius: 24%; box-shadow: var(--card-shadow); }
+.version { flex: 1 1 7rem; min-width: 0; color: var(--muted); }
+.version h2 { color: var(--ink); font-size: 1.6rem; line-height: 1.3; font-weight: 750; letter-spacing: -.03em; }
+.updates { display: grid; gap: .5rem; text-align: center; min-width: 0; width: 100%; }
+.updates a { display: flex; gap: .4rem; align-items: center; justify-content: center; font-weight: 600; color: var(--accent-ink); }
+@container settings (min-width: 30rem) { .updates { width: auto; min-width: 10rem; max-width: 48%; } }
+dl { display: grid; gap: .75rem; padding-block: 1rem; border-bottom: 1px solid var(--line); }
+dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .8rem; }
+dt { color: var(--muted); }
+dd { font-weight: 550; }
+small { display: inline-block; font-weight: 500; color: var(--muted); background: var(--canvas); font-size: .72rem; padding: .04rem .35rem; border-radius: .35rem; }
+</style>

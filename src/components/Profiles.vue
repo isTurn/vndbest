@@ -6,7 +6,7 @@ import { captureAccountScope, accountStorageKey, isCurrentAccountScope } from '@
 import { restoreScoped, exportScopedBackup } from '@/utils/backup'
 import { forgetMerge } from '@/utils/listMerge'
 import { usePlayLog } from '@/composables/usePlayLog'
-import { useWords } from '@/composables/useWords'
+import { useWords, scopeLabel } from '@/composables/useWords'
 import { saveSecret, loadSecret, removeSecret } from '@/utils/deviceSecrets'
 import { forgetConnection } from '@/utils/davArchive'
 import { FOLLOWING_KEY } from '@/utils/following'
@@ -76,17 +76,24 @@ async function clearData() {
 }
 </script>
 <template>
-  <details><summary>{{ w('账号与数据','Accounts & data','アカウント') }} · {{ owner.account }}</summary>
-    <fieldset :disabled="busy || !!timer">
+  <details><summary>{{ w('账号与数据','Accounts & data','アカウント') }} <span class="settings-note">{{ scopeLabel(owner, w) }}</span></summary>
+    <fieldset class="profile-actions" :disabled="busy || !!timer">
       <router-link to="/login">{{ w('登录 / 切换','Log in','ログイン') }}</router-link>
       <router-link to="/backup">{{ w('导出与恢复','Backup','バックアップ') }}</router-link>
       <button v-if="owner.account.startsWith('u') && owner.account !== 'unverified'" @click="run(()=>remember())">{{ w('在本机保存当前令牌以快速切换','Save token on device for quick switch','端末にトークンを記憶') }}</button>
-      <div v-for="profile in accounts" :key="profile.id" class="line"><button @click="run(()=>activate(profile))">{{ profile.name }} · {{ profile.id }}</button><button @click="run(()=>remember(profile.id))">×</button></div>
+      <div v-for="profile in accounts" :key="profile.id" class="line"><button @click="run(()=>activate(profile))">{{ profile.name }} · {{ profile.id }}</button><button :aria-label="w('移除','Remove','削除') + ' ' + profile.id" @click="run(()=>remember(profile.id))">×</button></div>
       <template v-if="/^u[0-9]+$/.test(owner.account)">
         <button @click="run(migrate)">{{ w('合并游客数据','Import guest data','ゲストデータを統合') }}</button>
-        <button @click="run(clearData)">{{ w('清除本地私有数据','Clear local private data','端末の個人データ削除') }}</button>
+        <button class="settings-action settings-danger" @click="run(clearData)">{{ w('清除本地私有数据','Clear local private data','端末の個人データ削除') }}</button>
       </template>
     </fieldset>
     <p role="status">{{ message }}</p>
   </details>
 </template>
+<style scoped>
+summary span { display: inline-block; font-weight: 400; margin-left: .45rem; }
+.profile-actions { display: grid; gap: .5rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.profile-actions a { background: var(--accent-soft); text-align: center; border-radius: .75rem; }
+.profile-actions > :not(a) { grid-column: 1 / -1; }
+.profile-actions .line { border-block-start: 1px solid var(--line); }
+</style>

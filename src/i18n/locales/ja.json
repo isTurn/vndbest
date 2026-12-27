@@ -31,6 +31,7 @@
   "settings": {
     "preferences": "設定とデータ",
     "sync_center": "同期センター",
+    "backup": "バックアップと復元",
     "search_sections": "設定項目を検索",
     "title": "設定",
     "description": "VNDB クライアントの設定を構成します",
@@ -99,7 +100,7 @@
       "empty_hint": "作品、バージョン、人物、キャラクター、会社詳細ページでお気に入りボタンをタップするとここに追加されます",
       "clear_all": "お気に入りをクリア",
       "clear_confirm_title": "ローカルお気に入りのクリア",
-      "clear_confirm_message": "すべてのローカルお気に入りデータを消去してもよろしいですか？この操作は元に戻せません。",
+      "clear_confirm_message": "全カテゴリのローカルお気に入りを消去しますか？",
       "remove": "お気に入りを解除",
       "saved_at": "追加日時",
       "item_types": {
@@ -162,6 +163,7 @@
       "label_sexual_screenshot": "性的なスクリーンショット",
       "label_nsfw_screenshot": "NSFW スクリーンショット",
       "option_show_all": "すべて表示",
+      "option_hide_cover": "表紙を非表示",
       "option_blur_cover": "カバーをぼかす",
       "option_blur_card": "カードをぼかす",
       "option_hide_card": "カードを非表示",
@@ -1006,7 +1008,7 @@
     "empty_hint": "作品、バージョン、人物、キャラクター、会社詳細ページでお気に入りボタンをタップするとここに追加されます",
     "clear_all": "お気に入りをクリア",
     "clear_confirm_title": "ローカルお気に入りのクリア",
-    "clear_confirm_message": "すべてのローカルお気に入りデータを消去してもよろしいですか？この操作は元に戻せません。",
+    "clear_confirm_message": "全カテゴリのローカルお気に入りを消去しますか？",
     "remove": "お気に入りを解除",
     "saved_at": "追加日時",
     "item_types": {
