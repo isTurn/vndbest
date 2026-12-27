@@ -414,7 +414,7 @@ async function perform(action) {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="page" icon="lucide:library" :title="t('list.title')">
       <template #actions>
         <div v-if="!cloud || loggedIn" class="flex items-center gap-1.5">
@@ -434,7 +434,7 @@ async function perform(action) {
       </template>
     </AppHeader>
     <ion-content :data-pull="cloud && !selecting && !busy && !editor ? true : null" @pullrefresh="refresh">
-      <div class="page-container space-y-3 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
+      <div class="page-container collection-page grid gap-3 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
         <div class="source-tabs grid grid-cols-2 gap-1 rounded-xl p-1">
           <button v-for="remoteSource in [false, true]" :key="String(remoteSource)" class="flex flex-wrap items-center justify-center gap-1.5 rounded-lg py-2 font-medium"
             :disabled="busy" :aria-pressed="cloud === remoteSource"
@@ -449,7 +449,7 @@ async function perform(action) {
           <button class="control primary" @click="router.push('/login')">{{ t('list.go_to_login') }}</button>
         </div>
         <template v-else>
-          <div class="flex gap-2">
+          <div class="collection-search flex gap-2">
             <div class="list-search relative flex min-w-0 flex-1 items-center">
               <Icon icon="lucide:search" class="pointer-events-none absolute left-3 size-4" />
               <input ref="search" :value="term" @input="term = $event.target.value" type="search" enterkeyhint="search" :disabled="busy"
@@ -543,6 +543,16 @@ async function perform(action) {
 </template>
 
 <style scoped>
+.collection-page { grid-template-columns: minmax(0, 1fr); }
+.collection-page > * { grid-column: 1 / -1; min-width: 0; }
+@media (min-width: 36rem) {
+  .collection-page:has(.collection-search) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  .collection-page .source-tabs, .collection-page .collection-search { grid-column: auto; }
+}
+@media (orientation: landscape) and (max-height: 32rem) {
+  .collection-page { row-gap: .5rem; }
+  .collection-page fieldset { position: static; }
+}
 .source-tabs { background: var(--accent-soft); color: var(--muted); }
 .source-tabs [aria-pressed=true] { color: var(--accent-ink); background: var(--surface); font-weight: 600; box-shadow: var(--card-shadow); }
 .icon-control { display: grid; place-items: center; min-width: 2.3rem; min-height: 2.3rem; border-radius: .75rem; color: var(--muted); }

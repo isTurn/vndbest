@@ -227,7 +227,7 @@ watch(locale, () => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader
       mode="detail"
       :title="tag ? translateTagName(tag.name) : t('tag.detail')"

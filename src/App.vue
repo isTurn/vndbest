@@ -131,7 +131,7 @@ function navigate(path) {
       v-if="showTabBar"
       class="app-tab-bar fixed bottom-0 left-0 right-0 z-50"
     >
-      <div class="mx-auto max-w-2xl flex h-14 items-center px-2">
+      <div class="mx-auto max-w-3xl flex items-center px-2">
         <button
           v-for="tab in tabs"
           :key="tab.path"
@@ -149,6 +149,8 @@ function navigate(path) {
 
 <style>
 /* Reserve space on cached pages too when the third tab is reassigned. */
+ion-app { --tab-height: 3.5rem; }
+.app-tab-bar > div { height: var(--tab-height); }
 .has-tabs .page-container { padding-bottom: 5rem; }
 .has-play-timer ion-content { --padding-bottom: calc(6.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
 /* TabBar 底部安全区：避开 iOS Home Indicator / Android 手势导航条
@@ -157,6 +159,7 @@ function navigate(path) {
    注意：底衬用不透明纯色，不要用 backdrop-filter —— 它会把元素拉进滚动内容层，
    滚动/回弹时会和内容一起重绘，表现为按钮栏被「拉变形」。 */
 .app-tab-bar {
+  padding-inline: var(--safe-left) var(--safe-right);
   background: var(--surface);
   border-top: 1px solid var(--line);
   box-shadow: 0 -4px 20px rgb(20 43 61 / 4%);
@@ -172,6 +175,15 @@ function navigate(path) {
 .app-tab[aria-current] { color: var(--accent-ink); font-weight: 700; }
 .app-tab[aria-current] .app-tab-icon { background: var(--accent-soft); }
 .app-tab[aria-current] svg { stroke-width: 2.4; }
+@media (min-width: 40rem), (orientation: landscape) and (max-height: 32rem) {
+  .app-tab { flex-direction: row; gap: .25rem; }
+  .app-tab-icon { width: 2.4rem; height: 2rem; }
+  .app-tab > span:last-child { font-size: .8125rem; }
+}
+@media (orientation: landscape) and (max-height: 32rem) {
+  ion-app { --tab-height: 2.75rem; }
+  .has-tabs .page-container { padding-bottom: 3.25rem; }
+}
 .app-toast-box {
   top: calc(1rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
   width: max-content;

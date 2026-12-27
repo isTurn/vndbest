@@ -122,4 +122,15 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
 .shelves { display: flex; overflow-x: auto; gap: 1.25rem; padding: .8rem 1rem; font-size: .8rem; font-weight: 500; }
 .shelves small { color: var(--muted); }
 .shelves a { padding-block: .22rem; color: var(--accent-ink); }
+@media (min-width: 52rem) {
+  .dashboard:has(.overview + .shelves) {
+    display: grid;
+    grid-template-columns: minmax(21rem, 2fr) minmax(0, 3fr);
+    align-items: center;
+    overflow: hidden;
+  }
+  .dashboard .overview { align-self: stretch; display: grid; align-content: center; }
+  .shelves { gap: 1.5rem; padding-inline: 1.5rem; }
+  .shelves + .shelves { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+}
 </style>

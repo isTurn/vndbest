@@ -29,7 +29,7 @@ const touchGalInApp = defineModel('touchGalInApp')
           :key="'cross-' + opt.value"
           type="button"
           @click="crossSearchBrowserMode = opt.value"
-          class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
+          class="flex-1 min-w-0 flex items-center justify-center gap-1.5 p-2 rounded-md text-xs font-medium transition-all duration-200 wrap-anywhere"
           :class="crossSearchBrowserMode === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
         >
           <Icon :icon="opt.icon" class="h-4 w-4" />
@@ -50,7 +50,7 @@ const touchGalInApp = defineModel('touchGalInApp')
           :key="'rel-' + opt.value"
           type="button"
           @click="releaseLinkBrowserMode = opt.value"
-          class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-medium transition-all duration-200 whitespace-nowrap"
+          class="flex-1 min-w-0 flex items-center justify-center gap-1.5 p-2 rounded-md text-xs font-medium transition-all duration-200 wrap-anywhere"
           :class="releaseLinkBrowserMode === opt.value ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300'"
         >
           <Icon :icon="opt.icon" class="h-4 w-4" />

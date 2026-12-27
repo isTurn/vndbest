@@ -205,7 +205,7 @@ watch(sentinel, (el) => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.producers')" />
   <ion-content>
   <div class="page-container pb-24">
@@ -292,7 +292,7 @@ watch(sentinel, (el) => {
       </template>
 
       <!-- 列表内容：始终渲染，内部判断项 -->
-      <div class="space-y-2">
+      <div class="result-grid">
         <div 
           v-for="item in results" 
           :key="item.id"

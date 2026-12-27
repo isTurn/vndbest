@@ -264,7 +264,7 @@ function closeUpdate(options) {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="page" icon="lucide:home" :title="t('home.title')" :subtitle="t('home.subtitle')" />
     <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
@@ -339,7 +339,7 @@ function closeUpdate(options) {
             </div>
           </template>
           <template v-for="id in [...releases, 'saved']" :key="id" #[id]>
-            <div class="space-y-4">
+            <div :class="id === 'saved' ? 'result-grid' : 'space-y-4'">
               <article v-for="group in groups(id)" :key="group.key" class="panel">
                 <header>
                   <h2 class="flex min-w-0 items-center gap-2"><Icon :icon="SEARCH_TYPE_MAP[group.type].icon" class="size-4 shrink-0 text-amber-500" /><span class="truncate">{{ group.title }}</span><Icon v-if="group.pinned" icon="lucide:star" class="size-4" /><span v-if="unread(group.key)" class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{{ unread(group.key) }} {{ w('新增', 'new', '新着') }}</span></h2>
@@ -378,8 +378,12 @@ function closeUpdate(options) {
 .home-actions :deep(svg), header button { color: var(--accent-ink); }
 .platform-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem .25rem; text-align: center; }
 .panel { container-type: inline-size; }
-@container (max-width: 17.5rem) { .platform-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .platform-stats b { display: block; font-size: .95rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 48rem) {
+  .platform-stats b { font-size: 1.2rem; }
+  .platform-stats > div + div { border-left: 1px solid var(--line); }
+}
+@container (max-width: 17.5rem) { .platform-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .platform-stats span { font-size: .71rem; color: var(--muted); }
 header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .65rem; font-size: .75rem; }
 h2 { font-size: .96rem; font-weight: 700; margin: 0; }

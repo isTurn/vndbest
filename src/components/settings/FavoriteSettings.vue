@@ -58,7 +58,7 @@ const favActiveType = defineModel('favActiveType')
     </div>
 
     <!-- 收藏列表 -->
-    <div v-else class="space-y-2.5">
+    <div v-else class="result-grid">
       <div
         v-for="item in filteredFavorites"
         :key="item.id"

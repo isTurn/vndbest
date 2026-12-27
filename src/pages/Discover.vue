@@ -229,7 +229,7 @@ onIonViewWillLeave(() => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="back" :title="text('title')">
       <template #actions>
         <button class="px-3 py-2 text-xs font-semibold disabled:opacity-40" :disabled="loading" @click="load(false, true)">{{ text('refresh') }}</button>

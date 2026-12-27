@@ -506,7 +506,7 @@ const getSexClass = (sex) => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.characters')" />
   <ion-content>
   <div class="page-container pb-24">
@@ -828,7 +828,7 @@ const getSexClass = (sex) => {
       </template>
 
       <!-- 列表内容 -->
-      <div class="grid grid-cols-1 gap-3">
+      <div class="result-grid">
         <div
           v-for="item in results"
           :key="item.id"

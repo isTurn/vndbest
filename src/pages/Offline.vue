@@ -86,7 +86,7 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
   <ion-page>
     <AppHeader mode="back" :title="w('离线资料库', 'Offline library', 'オフラインライブラリ')" />
     <ion-content>
-      <main class="max-w-2xl mx-auto px-4 pt-3 pb-24 text-sm text-neutral-800 dark:text-neutral-200">
+      <main class="page-container pb-24 text-sm text-neutral-800 dark:text-neutral-200">
         <OfflineQueue />
         <div class="flex items-center gap-3 rounded-xl bg-neutral-100 dark:bg-neutral-800 p-3">
           <Icon icon="lucide:search" />
@@ -105,7 +105,8 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
           </template>
           <button v-else-if="stale.length" class="py-2" :disabled="deleting" @click="update(stale)">{{ w('更新满 30 天的资料', 'Refresh copies ≥30 days old', '30 日以上前のデータを更新') }} ({{ stale.length }})</button>
         </div>
-        <details v-for="b in visible" :key="b.id" class="my-3 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
+        <div class="result-grid mt-3 items-start">
+        <details v-for="b in visible" :key="b.id" class="panel open:col-span-full">
           <summary class="flex gap-3 items-center cursor-pointer">
             <input v-model="selected" type="checkbox" :value="b.id" :aria-label="b.title" class="size-4 shrink-0 accent-teal-600" @click.stop />
             <img v-if="covers.has(b.id)" :src="covers.get(b.id)" loading="lazy" alt="" class="w-16 rounded-lg max-h-24 object-contain" />
@@ -135,6 +136,7 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
             </div>
           </div>
         </details>
+        </div>
       </main>
     </ion-content>
   </ion-page>

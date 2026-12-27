@@ -354,14 +354,43 @@ ion-router-outlet > .app-page-leaving,
   }
 }
 
-/* 页面内容容器：max-width 居中 + 水平/顶部 padding */
-.page-container {
-  max-width: 42rem; /* max-w-2xl */
-  margin-left: auto;
-  margin-right: auto;
-  padding-left: 1rem;   /* px-4 */
-  padding-right: 1rem;  /* px-4 */
-  padding-top: 1rem;
+/* 同一页面的顶栏和正文共用宽度，横屏时避开两侧系统区域。 */
+:root {
+  --page-width: 54rem;
+  --page-gutter: clamp(1rem, 3vw, 2rem);
+  --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+}
+.page-wide { --page-width: 72rem; }
+.page-form { --page-width: 42rem; }
+.page-container, .app-header > div {
+  width: 100%;
+  max-width: var(--page-width);
+  margin-inline: auto;
+  padding-left: max(var(--page-gutter), var(--safe-left));
+  padding-right: max(var(--page-gutter), var(--safe-right));
+}
+.page-container { padding-top: 1rem; }
+.result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: .875rem;
+}
+.result-grid > * { min-width: 0; overflow-wrap: anywhere; }
+.profile-card {
+  display: grid;
+  grid-template-columns: min(30%, 7.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .875rem;
+  overflow-wrap: anywhere;
+}
+.profile-card .profile-info { display: contents; }
+.profile-info > * { grid-column: 1 / -1; min-width: 0; }
+.profile-info > :first-child { grid-column: 2; }
+@media (min-width: 40rem) {
+  .profile-card { grid-template-columns: clamp(8rem, 18vw, 10rem) minmax(0, 1fr); gap: 1.25rem; }
+  .profile-card .profile-info { display: grid; min-width: 0; gap: 1rem; }
+  .profile-info > :first-child { grid-column: 1; }
 }
 
 /* 页面顶栏（AppHeader 的外壳）
@@ -396,6 +425,17 @@ ion-router-outlet > .app-page-leaving,
 .app-header--lg {
   padding-top: calc(1rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
   padding-bottom: 1rem;
+}
+
+@media (orientation: landscape) and (max-height: 32rem) {
+  .app-header {
+    padding-top: calc(.375rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+    padding-bottom: .375rem;
+  }
+  .app-header h1 { font-size: 1.05rem; }
+  .app-header p { margin-top: 0; font-size: .7rem; }
+  .app-header-icon { width: 2.25rem; height: 2.25rem; border-radius: .75rem; }
+  .page-container { padding-top: .625rem; }
 }
 
 /* 允许长按自由选择文本（简介 / tag / trait / 摘录等） */
@@ -462,6 +502,7 @@ button:active .shortcut-icon { transform: scale(.9); }
 }
 
 .tools { display: grid; gap: .85rem; min-width: 0; font-size: .875rem; color: var(--ink); }
+.tools fieldset { min-width: 0; }
 .tools :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea) {
   min-width: 0;
   max-width: 100%;
@@ -495,4 +536,4 @@ button:active .shortcut-icon { transform: scale(.9); }
 .tools input { accent-color: var(--accent); }
 .tools .line { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; justify-content:space-between; }
 .tools details[open] > summary { margin-bottom: .5rem; }
-@media (min-width: 900px) { .tools.columns-wide { grid-template-columns: repeat(2,minmax(0,1fr)); align-items:start; } }
+.tools.columns-wide { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }

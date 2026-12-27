@@ -247,7 +247,7 @@ async function exportCalendar() {
 </script>
 
 <template>
-  <IonPage>
+  <IonPage class="page-wide">
     <AppHeader mode="back" :title="t('title')">
       <template #actions>
         <button class="p-2" :aria-label="t('refresh')" @click="refresh">
@@ -288,7 +288,8 @@ async function exportCalendar() {
           <p v-else class="text-xs text-neutral-500">{{ t('pendingHelp') }}</p>
         </template>
         <p v-else class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t('reminderHelp') }}</p>
-        <section v-if="mode === 'grid'" class="rounded-2xl border border-neutral-200 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900">
+        <div class="calendar-body" :class="{ 'month-view': mode === 'grid' }">
+        <section v-if="mode === 'grid'" class="month-panel rounded-2xl border border-neutral-200 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900">
           <div class="grid grid-cols-7 gap-1 text-center text-xs">
             <span v-for="name in weekdays" :key="name" class="py-1 font-medium text-neutral-500">{{ name }}</span>
             <button v-for="({ day, count, kinds }, index) in cells" :key="index" :disabled="!day" :aria-label="day && `${day} (${count})`"
@@ -305,6 +306,7 @@ async function exportCalendar() {
             <span v-for="kind in ['release','birthday','anniversary']" :key="kind" class="inline-flex items-center gap-1"><i :class="['dot', kind]" />{{ t(kind) }}</span>
           </div>
         </section>
+        <div class="min-w-0 space-y-4">
         <div v-if="!isPending" class="flex flex-wrap items-center justify-between gap-2">
           <button v-if="selected" class="chip" @click="selected = ''">{{ selected }} · {{ t('full') }}</button>
           <button class="chip ml-auto inline-flex items-center gap-1 disabled:opacity-40" :disabled="saving || loading || more || !!error || !exportable.length || (syncing && monthly && showFavorites)" @click="exportCalendar">
@@ -323,12 +325,22 @@ async function exportCalendar() {
           <CalendarEventList :events="group.items" :watched="watchedIds" :t="t" @toggle="toggle" />
         </section>
         <button v-if="more && !loading && !error" class="chip w-full" @click="load(true)">{{ t('more') }}</button>
+        </div>
+        </div>
       </main>
     </IonContent>
   </IonPage>
 </template>
 
 <style scoped>
+.calendar-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 48rem) {
+  .month-view { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  .month-panel { box-shadow: var(--card-shadow); }
+}
+@media (min-width: 48rem) and (min-height: 36rem) {
+  .month-panel { position: sticky; top: .75rem; }
+}
 .chip { min-height: 2.2rem; padding: .4rem .65rem; border: 1px solid #8885; border-radius: .625rem; font-size: .75rem; }
 .chip[aria-pressed=true] { background: #6d28d9; color: white; border-color: transparent; }
 .dot { display: inline-block; width: .35rem; height: .35rem; border-radius: 50%; background: #8b5cf6; }

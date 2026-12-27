@@ -321,7 +321,7 @@ function cleanDescription(text) {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader
     mode="detail"
     :title="producer?.name || t('vn.producer_details')"

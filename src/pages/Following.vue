@@ -30,7 +30,7 @@ function describe(link) {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="back" :title="t('title')">
       <template #actions>
         <button type="button" class="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-800"
@@ -62,7 +62,8 @@ function describe(link) {
             <p class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t(state.targets.length ? 'hint' : 'start') }}</p>
             <button type="button" class="font-bold text-violet-700 dark:text-violet-300" @click="tab = 'manage'">{{ t('manage') }}</button>
           </div>
-          <article v-for="event in visible" :key="event.id" class="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
+          <div v-else class="result-grid">
+          <article v-for="event in visible" :key="event.id" class="panel flex flex-col justify-between">
             <button type="button" class="block w-full space-y-2 text-left" @click="open(event)">
               <span class="flex flex-wrap items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
                 <span v-if="!event.read" class="h-2 w-2 rounded-full bg-rose-500"></span>
@@ -81,6 +82,7 @@ function describe(link) {
               <button type="button" class="min-h-9 text-neutral-500 dark:text-neutral-400" @click="ignore(event)">{{ t('ignore') }}</button>
             </div>
           </article>
+          </div>
         </template>
         <template v-else>
           <section class="space-y-3 rounded-2xl bg-neutral-50 p-4 dark:bg-neutral-800">
@@ -108,7 +110,7 @@ function describe(link) {
               <Icon icon="lucide:plus" class="h-3 w-3" />{{ t(key) }}
             </button>
           </div>
-          <ul class="divide-y divide-neutral-200 dark:divide-neutral-800">
+          <ul class="result-grid">
             <li v-for="target in state.targets" :key="target.id" class="flex items-center gap-3 py-3">
               <button type="button" class="min-w-0 flex-1 text-left" @click="router.push(`/${target.type}/${target.id}`)">
                 <span class="block truncate text-sm font-semibold">{{ target.title }}</span>

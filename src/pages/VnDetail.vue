@@ -1861,7 +1861,7 @@ onUnmounted(stopAccountScope)
 
 <template>
   <ion-page class="novel-page">
-  <AppHeader class="detail-header" mode="center" :title="t('vn.details')">
+  <AppHeader mode="center" :title="t('vn.details')">
     <template #actions>
       <button
         v-if="vn"
@@ -1879,7 +1879,7 @@ onUnmounted(stopAccountScope)
     </template>
   </AppHeader>
   <ion-content ref="ionContentRef">
-  <div class="page-container detail-container space-y-4">
+  <div class="page-container space-y-4">
 
     <!-- 骨架屏 -->
     <div v-if="loading" class="animate-pulse space-y-4">
@@ -2182,8 +2182,7 @@ onUnmounted(stopAccountScope)
 </template>
 
 <style scoped>
-.novel-page { --detail-width: 58rem; }
-.detail-container, .detail-header > :deep(div) { max-width: var(--detail-width); }
+.novel-page { --page-width: 58rem; }
 .detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; --detail-tabs-height: 3rem; }
 .novel-overview { container: overview / inline-size; }
 .novel-header {
@@ -2246,7 +2245,7 @@ onUnmounted(stopAccountScope)
 .detail-tabs button { flex: 1 0 auto; height: calc(var(--detail-tabs-height) - .5rem); color: var(--muted); }
 .detail-tabs [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 @media (min-width: 64rem) and (orientation: landscape), (min-width: 75rem) {
-  .novel-page { --detail-width: 86rem; }
+  .novel-page { --page-width: 86rem; }
   .detail-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
 }
 

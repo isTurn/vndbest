@@ -123,7 +123,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="search-page">
     <AppHeader v-if="showHeader" mode="back" :title="title" />
 
     <div v-if="editing" class="flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm dark:bg-blue-950">
@@ -131,7 +131,7 @@ defineExpose({
       <button type="button" class="rounded-lg bg-blue-600 px-3 py-2 text-xs text-white" @click="updateSavedFilters">{{ label('updateFilters') }}</button>
     </div>
     <!-- Search Input -->
-    <div class="relative">
+    <div class="search-input relative">
       <Icon
         v-if="!loading"
         icon="lucide:search"
@@ -172,7 +172,7 @@ defineExpose({
     </div>
 
     <!-- Filters Slot -->
-    <div class="relative z-20">
+    <div class="search-filters relative z-20 empty:hidden">
       <slot name="filters">
         <button
           v-if="localQuery.trim()"
@@ -208,3 +208,19 @@ defineExpose({
     />
   </div>
 </template>
+
+<style scoped>
+.search-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.search-page > * { min-width: 0; }
+/* 筛选面板或已选标签展开时，恢复整行宽度。 */
+@media (min-width: 36rem) {
+  .search-page:has(.search-filters:not(:empty)):not(:has(.search-filters > div > :nth-child(2))) {
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    align-items: center;
+  }
+  .search-page > * { grid-column: 1 / -1; }
+  .search-page .search-input, .search-page .search-filters { grid-column: auto; }
+  .search-filters > :deep(div:only-child) { padding-bottom: 0; }
+  .search-filters :deep(button) { min-height: 2.25rem; }
+}
+</style>

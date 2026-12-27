@@ -1,8 +1,8 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, triggerRef, watch, watchEffect } from 'vue'
 import { cancelPrefetch, prefetchFromItems } from '../utils/imagePrefetch.js'
 import { listWindow, nearbyItems, rowOffsets, waterfallStarts } from '../utils/listWindow.js'
 
-/** 列表只读取滚动位置；恢复 scrollTop 的时机仍由路由管理。 */
+/** 路由负责页面间的滚动恢复，列表只在当前页面重排时定位。 */
 export function useListWindow({ items, layout, pickCover, props, loadMore }) {
   const listRoot = ref(null)
   const sentinel = ref(null)
@@ -12,27 +12,44 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
   const hasCovers = computed(() => layout.value !== 'text')
   const heights = shallowRef(new WeakMap())
   const gap = ref(0)
+  const availableRem = ref(22)
+  const columnCount = computed(() => {
+    if (waterfall.value) {
+      if (availableRem.value < 19) return 2
+      return Math.min(7, Math.max(3, Math.floor(availableRem.value / 9)))
+    }
+    if (!hasCovers.value) return 1
+    return Math.min(3, Math.max(1, Math.floor(availableRem.value / 21)))
+  })
+  const gridStyle = computed(() => ({ gridTemplateColumns: `repeat(${columnCount.value}, minmax(0, 1fr))` }))
+  const waterfallColumns = computed(() => {
+    const groups = Array.from({ length: columnCount.value }, () => [])
+    items.value.forEach((item, index) => groups[index % groups.length].push(item))
+    return groups
+  })
   // 等待 getScrollElement 时先给长列表留足高度，不在首次渲染创建所有卡片。
   const top = ref(0)
   const height = ref(800)
   const offsets = computed(() => {
     const estimate = layout.value === 'text' ? 64 : layout.value === 'list_compact' ? 98 : 130
-    return rowOffsets(items.value, heights.value, estimate, gap.value)
+    return rowOffsets(items.value, heights.value, estimate, gap.value, columnCount.value)
   })
-  const range = computed(() => waterfall.value ? null : listWindow(offsets.value, top.value, height.value))
-  const start = computed(() => range.value?.start ?? 0)
-  const end = computed(() => range.value?.end ?? items.value.length)
+  const range = computed(() => waterfall.value ? null : listWindow(offsets.value, top.value, height.value, true, items.value.length))
+  // 以完整网格行为单位切片，末行允许不足一整行。
+  const start = computed(() => range.value ? range.value.start * columnCount.value : 0)
+  const end = computed(() => range.value ? range.value.end * columnCount.value : items.value.length)
   const renderedItems = computed(() => items.value.slice(start.value, end.value))
   const windowStyle = computed(() => ({
     paddingTop: `${range.value?.before || 0}px`, paddingBottom: `${range.value?.after || 0}px`
   }))
 
   const columns = ref([0])
-  const first = computed(() => range.value?.first ?? 0)
+  const first = computed(() => range.value ? range.value.first * columnCount.value : 0)
   const appended = ref(null)
   watch(items, (rows, previous) => {
     const n = previous.length
     appended.value = n && rows.length > n && previous.every((row, i) => row.id === rows[i].id) ? n : null
+    if (!appended.value) anchor = null
   })
   watchEffect(() => {
     if (!active.value || !hasCovers.value) {
@@ -44,7 +61,35 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     prefetchFromItems(nearby, pickCover, nearby.length, { owner, replace: true, priority: true })
   })
 
-  let page, scroll, resize, frame, width, disposed = false
+  let page, scroll, resize, frame, width, anchor, disposed = false
+
+  function waterfallCard(grid, index) {
+    const count = grid.children.length
+    return grid.children[index % count]?.children[Math.floor(index / count)]
+  }
+
+  // 先让虚拟窗口包含目标行，再用真实卡片位置校正估算高度和上方工具栏的变化。
+  async function restoreAnchor(grid, saved) {
+    const { index, offset } = saved
+    if (!waterfall.value) top.value = offsets.value[Math.floor(index / columnCount.value)] - offset
+    await nextTick()
+    if (!active.value || anchor !== saved) return
+    if (!waterfall.value) {
+      measureCards(grid)
+      await nextTick()
+      if (!active.value || anchor !== saved) return
+    }
+    const element = waterfall.value ? waterfallCard(grid, index) : grid.children[index - start.value]
+    const card = element?.getBoundingClientRect()
+    if (card?.height) {
+      const viewportTop = scroll.getBoundingClientRect().top + scroll.clientTop
+      scroll.scrollTop += card.top - viewportTop - Math.max(offset, 1 - card.height)
+      // 连续拖动分屏或来回旋转时，避免每次都改为新行的第一项。
+      saved.restoredTop = scroll.scrollTop
+    }
+    schedule()
+  }
+
   function measure() {
     frame = null
     if (!active.value || !scroll) return
@@ -56,23 +101,45 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     const viewportTop = scroll.getBoundingClientRect().top + scroll.clientTop
     top.value = viewportTop - rect.top
     height.value = scroll.clientHeight
+    const rem = rect.width / parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const resized = width !== rect.width || availableRem.value !== rem
+    if (resized) {
+      width = rect.width
+      availableRem.value = rem
+      heights.value = new WeakMap()
+    }
     const grid = root.firstElementChild
-    if (!grid) return
+    if (!grid) { anchor = null; return }
+    if (resized && anchor && items.value[anchor.index]?.id === anchor.id) {
+      restoreAnchor(grid, anchor)
+      return
+    }
+    if (anchor?.restoredTop !== scroll.scrollTop) anchor = null
     if (waterfall.value) {
       const starts = waterfallStarts(grid.children, viewportTop)
       if (starts.join() !== columns.value.join()) columns.value = starts
-      return
+      const index = starts[0]
+      const card = waterfallCard(grid, index)?.getBoundingClientRect()
+      if (!anchor && top.value > 0 && card?.bottom > viewportTop) {
+        anchor = { index, id: items.value[index].id, offset: card.top - viewportTop }
+      }
+    } else {
+      measureCards(grid, viewportTop)
     }
-    if (width !== rect.width) {
-      width = rect.width
-      heights.value = new WeakMap()
-    }
+  }
+
+  function measureCards(grid, viewportTop) {
     gap.value = parseFloat(getComputedStyle(grid).rowGap) || 0
     // 当前 DOM 对应上一次渲染的窗口，而不是本次 scroll 刚算出的切片。
     let changed = false
     for (const card of grid.children) {
-      const item = items.value[Number(card.dataset.index)]
-      const size = card.getBoundingClientRect().height
+      const index = Number(card.dataset.index)
+      const item = items.value[index]
+      const rect = card.getBoundingClientRect()
+      if (!anchor && item && top.value > 0 && rect.bottom > viewportTop && rect.top < viewportTop + height.value) {
+        anchor = { index, id: item.id, offset: rect.top - viewportTop }
+      }
+      const size = rect.height
       if (!item || !size || heights.value.get(item) === size) continue
       heights.value.set(item, size)
       changed = true
@@ -83,12 +150,13 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     if (active.value && scroll && frame == null) frame = requestAnimationFrame(measure)
   }
   watch(layout, () => {
+    anchor = null
     gap.value = 0
     heights.value = new WeakMap()
     columns.value = [0]
     appended.value = null
   })
-  watch([items, layout, start, end], schedule, { flush: 'post' })
+  watch([items, layout, columnCount, start, end], schedule, { flush: 'post' })
 
   // 哨兵始终位于完整高度之后。请求结束后重新观察，防止追加页全隐藏时丢失触底事件。
   watch([active, items, () => props.hasMore, () => props.isLoading, () => props.errorMsg], (_, __, cleanup) => {
@@ -103,6 +171,7 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
   }, { flush: 'post' })
 
   function leave() {
+    anchor = null
     active.value = false
     cancelPrefetch(owner)
     scroll?.removeEventListener('scroll', schedule)
@@ -145,5 +214,5 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
     page?.removeEventListener('ionViewWillLeave', leave)
     page?.removeEventListener('ionViewDidEnter', enter)
   })
-  return { listRoot, sentinel, start, renderedItems, windowStyle }
+  return { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterfallColumns }
 }

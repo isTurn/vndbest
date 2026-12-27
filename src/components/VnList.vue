@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -197,23 +197,6 @@ function isIconPlaceholder(item) {
   return shouldBlurCover(item)
 }
 
-// 瀑布流列数：手机 3 列，平板（>=768px）4 列
-const waterfallColumnCount = ref(typeof window !== 'undefined' && window.innerWidth >= 768 ? 4 : 3)
-function updateWaterfallColumns() {
-  if (typeof window === 'undefined') return
-  waterfallColumnCount.value = window.innerWidth >= 768 ? 4 : 3
-}
-
-// 瀑布流分列分配（使用 displayItems 以支持折叠），按列数轮流放入
-const waterfallColumns = computed(() => {
-  const count = waterfallColumnCount.value
-  const cols = Array.from({ length: count }, () => [])
-  displayItems.value.forEach((item, index) => {
-    cols[index % count].push(item)
-  })
-  return cols
-})
-
 // 处理评分显示
 function formatRating(val) {
   if (!val) return null
@@ -322,7 +305,7 @@ function getReleased(item) {
   return item.vn?.released || item.released || ''
 }
 
-const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow({
+const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterfallColumns } = useListWindow({
   items: displayItems,
   layout: computed(() => {
     if (layoutMode.value === 'compact') return 'text'
@@ -463,11 +446,6 @@ watch(
   { immediate: true }
 )
 
-onMounted(() => {
-  updateWaterfallColumns()
-  window.addEventListener('resize', updateWaterfallColumns)
-})
-onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
 
 // 自定义排序下拉菜单逻辑
 const defaultSortOptions = [
@@ -546,7 +524,7 @@ function toggleReverse() {
     <!-- 列表容器 -->
     <div ref="listRoot" class="px-0.5" :style="windowStyle">
       <!-- 1. 列表布局 -->
-      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid grid-cols-1 gap-3.5">
+      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid gap-3.5" :style="gridStyle">
         <div
           v-for="(item, index) in renderedItems"
           :key="item.id"
@@ -703,11 +681,11 @@ function toggleReverse() {
         </div>
       </div>
 
-      <!-- 2. 响应式瀑布流布局：手机 3 列 / 平板 4 列 -->
+      <!-- 2. 响应式瀑布流布局 -->
       <div
         v-else-if="displayItems.length > 0 && layoutMode === 'waterfall'"
         class="grid gap-3 items-start"
-        :class="waterfallColumnCount === 4 ? 'grid-cols-4' : 'grid-cols-3'"
+        :style="gridStyle"
       >
         <div v-for="(col, colIndex) in waterfallColumns" :key="colIndex" class="flex flex-col gap-3">
           <div
@@ -902,6 +880,7 @@ function toggleReverse() {
     <SkeletonCard
       v-if="items.length === 0 && isLoading"
       :layout="layoutMode === 'waterfall' ? 'card' : (layoutMode === 'compact' ? 'text' : 'list')"
+      :grid-style="gridStyle"
       :count="6"
     />
 

@@ -144,7 +144,7 @@ const fields = computed(() => [
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="back" :title="w('作品对比','Compare novels','作品比較')">
       <template #actions>
         <button v-if="ids.length" class="flex items-center gap-1.5 p-2 text-xs font-medium text-[var(--muted)]" @click="clearAll">
@@ -153,7 +153,7 @@ const fields = computed(() => [
       </template>
     </AppHeader>
     <ion-content>
-      <main class="compare mx-auto space-y-4 px-4 pt-4 pb-24 text-sm">
+      <main class="compare page-container space-y-4 pb-24 text-sm">
         <section class="panel space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="flex items-center gap-2 font-semibold">
@@ -249,7 +249,7 @@ const fields = computed(() => [
 </template>
 
 <style scoped>
-.compare { max-width: 64rem; color: var(--ink); }
+.compare { color: var(--ink); }
 .compare .action { display: grid; place-items: center; }
 .action:disabled { opacity: .5; }
 .empty-icon { padding: 1rem; border-radius: 1.25rem; color: var(--accent-ink); background: var(--accent-soft); }

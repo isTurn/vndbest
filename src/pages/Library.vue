@@ -303,7 +303,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="page" icon="lucide:search" :title="t('library.title')" :subtitle="t('library.description')" />
   <ion-content>
   <div class="page-container pb-24 space-y-4">
@@ -422,7 +422,7 @@ onUnmounted(() => {
         <p class="text-sm">{{ t('library.search_empty') }}</p>
       </div>
 
-      <div v-else class="space-y-5">
+      <div v-else class="result-grid">
         <section v-for="group in groups" :key="group.key" class="space-y-2">
           <div class="flex items-center justify-between">
             <h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
@@ -502,4 +502,12 @@ onUnmounted(() => {
 <style scoped>
 .category-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 .category-grid button { padding: .9rem .8rem; }
+@media (min-width: 40rem) {
+  .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .category-grid button { padding: 1.15rem; }
+}
+@media (min-width: 70rem) {
+  .category-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .category-grid button { flex-direction: column; text-align: center; }
+}
 </style>

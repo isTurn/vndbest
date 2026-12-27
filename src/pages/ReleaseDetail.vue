@@ -236,14 +236,14 @@ watch(
     <!-- 详情内容 (参考 VnDetail 风格) -->
     <div v-else class="space-y-5 animate-in fade-in duration-500 px-0.5">
       <!-- 1. 封面与基本属性 (模仿 VnDetail 顶栏) -->
-      <div class="flex flex-col items-center sm:flex-row sm:items-start gap-4 p-4 rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800">
+      <div class="profile-card panel">
         <div
           class="relative flex-shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm w-full max-w-[180px] aspect-[3/4] dark:border-neutral-700 dark:bg-neutral-900"
         >
           <PrivacyImage :image="coverImg" type="release" context="detail" :alt="release.title || 'cover'" class="h-full w-full" />
         </div>
 
-        <div class="flex-1 space-y-3 w-full">
+        <div class="profile-info">
           <div>
             <h1
               class="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-snug copyable-title"
@@ -286,7 +286,7 @@ watch(
             </span>
           </div>
 
-          <div class="grid grid-cols-[80px_1fr] items-center gap-y-1.5 text-xs text-neutral-600 dark:text-neutral-400 pt-2 border-t border-neutral-200/50 dark:border-neutral-700/50">
+          <div class="release-facts grid items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400 pt-3 border-t border-[var(--line)]">
             <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.id') }}</span>
             <span class="font-mono text-neutral-800 dark:text-neutral-200">{{ release.id }}</span>
 
@@ -364,7 +364,7 @@ watch(
           <Icon icon="lucide:book-open" class="h-3.5 w-3.5" />
           {{ t('release.associated_vn') }}
         </h3>
-        <div class="space-y-2">
+        <div class="result-grid">
           <div v-for="vn in filteredVns" :key="vn.id"
             @click="goToVn(vn.id)"
             class="p-2.5 rounded-xl border border-neutral-100 bg-white flex items-center gap-3 shadow-xs hover:border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 transition cursor-pointer active:scale-[0.98]"
@@ -394,7 +394,7 @@ watch(
           <Icon icon="lucide:building-2" class="h-3.5 w-3.5" />
           {{ t('release.producers') }}
         </h3>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="result-grid">
           <div v-for="prod in release.producers" :key="prod.id"
             @click="goToProducer(prod.id)"
             class="flex items-center justify-between p-2.5 rounded-xl border border-neutral-100 bg-white shadow-xs hover:border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 cursor-pointer active:scale-[0.98] transition"
@@ -448,6 +448,10 @@ watch(
 </template>
 
 <style scoped>
+.release-facts { grid-template-columns: 5rem minmax(0, 1fr); }
+@media (min-width: 47rem) {
+  .release-facts { grid-template-columns: repeat(2, 4.5rem minmax(0, 1fr)); }
+}
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 </style>

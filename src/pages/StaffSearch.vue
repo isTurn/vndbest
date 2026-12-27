@@ -226,7 +226,7 @@ watch(sentinel, (el) => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.staff')" />
   <ion-content>
   <div class="page-container pb-24">
@@ -325,7 +325,7 @@ watch(sentinel, (el) => {
       </template>
 
       <!-- 列表内容 -->
-      <div class="grid grid-cols-1 gap-3">
+      <div class="result-grid">
         <div
           v-for="item in results"
           :key="`${item.id}-${item.aid}`"

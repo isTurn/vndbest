@@ -327,7 +327,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.releases')" />
   <ion-content>
   <div class="page-container pb-24">

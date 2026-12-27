@@ -512,7 +512,7 @@ const themeOptions = [
 </script>
 
 <template>
-  <ion-page>
+  <ion-page :class="{ 'page-wide': activeSection === 'favorites' }">
     <AppHeader
       :mode="activeSection !== 'root' ? 'back' : 'page'"
       icon="lucide:settings"
@@ -1034,4 +1034,8 @@ const themeOptions = [
 .preference-toggle [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
 .settings-sections { padding: .35rem; }
 .settings-sections button + button { border-top: 1px solid var(--line); border-radius: 0; }
+@media (min-width: 44rem) {
+  .settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
+  .settings-sections button:nth-child(2) { border-top: 0; }
+}
 </style>

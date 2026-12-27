@@ -256,11 +256,20 @@ test('list window keeps small lists complete, bounds large windows and prioritiz
   const middle = win.listWindow(offsets, 5500, 400, true)
   assert.equal(middle.start, middle.first - 8)
   assert.ok(middle.end - middle.start < 40)
+  const threeColumns = win.rowOffsets(items, heights, 64, 10, 3)
+  assert.equal(win.listWindow(threeColumns, 0, 400, true, items.length).end, 12)
   assert.deepEqual(win.listWindow(offsets.slice(0, 51), 0, 400, true), { first: 0, start: 0, end: 50, before: 0, after: 0 })
   const near = win.nearbyItems(items, [0], 80)
   assert.equal(near.length, new Set(near.map(row => row.id)).size)
   assert.ok(near.some(row => row.id === 'v80'))
   assert.ok(near.some(row => row.id === 'v1'))
+})
+
+test('multi-column list offsets use the tallest card and include a partial final row', () => {
+  const items = Array.from({ length: 5 }, () => ({}))
+  const heights = new WeakMap([[items[0], 100], [items[1], 145], [items[3], 80]])
+  assert.deepEqual(win.rowOffsets(items, heights, 120, 12, 2), [0, 157, 289, 421])
+  assert.deepEqual(win.rowOffsets(items, heights, 120, 12, 3), [0, 157, 289])
 })
 
 test('device-shared backup excludes account-private and legacy data and restores only shared keys', async () => {

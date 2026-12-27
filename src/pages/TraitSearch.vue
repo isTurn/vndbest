@@ -179,7 +179,7 @@ watch(sentinel, (el) => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.traits')" />
   <ion-content>
   <div class="page-container pb-24">
@@ -196,7 +196,7 @@ watch(sentinel, (el) => {
       :show-header="false"
     >
       <!-- API 搜索结果 -->
-      <div class="grid grid-cols-1 gap-2">
+      <div class="result-grid">
         <div 
           v-for="item in results" 
           :key="item.id"
@@ -240,7 +240,7 @@ watch(sentinel, (el) => {
           <Icon icon="lucide:languages" class="h-3.5 w-3.5 text-violet-400" />
           <span class="text-[10px] text-violet-400 font-bold uppercase tracking-widest">{{ t('tag.translation_match') }}</span>
         </div>
-        <div class="grid grid-cols-1 gap-2">
+        <div class="result-grid">
           <div 
             v-for="item in filteredI18nResults" 
             :key="'i18n-' + item.en"

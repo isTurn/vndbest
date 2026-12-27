@@ -13,5 +13,5 @@ test('scoped skeleton colors belong to rendered blocks in both themes', () => {
   assert.doesNotMatch(result.code, /:root/)
   assert.match(result.code, /\.dark\s+\.sk\[data-v-skeleton-test\]\s*\{\s*--sk-base:\s*rgb\(38 38 38\);\s*--sk-shine:\s*rgb\(64 64 64\)/)
   assert.match(result.code, /prefers-reduced-motion:\s*reduce[^]*animation:\s*none/)
-  assert.match(descriptor.template.content, /grid-cols-3 md:grid-cols-4/)
+  assert.match(descriptor.template.content, /v-else-if="layout === 'card'"[^>]*:style="gridStyle"/)
 })

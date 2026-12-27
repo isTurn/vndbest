@@ -38,6 +38,15 @@ const visible = computed(() => rows.value.filter(row => {
   if (state.value === 'unread' && tracking.value.read.includes(row.id)) return false
   return tracking.value.ignore.includes(row.id) === (state.value === 'ignored')
 }))
+const byDate = computed(() => {
+  const groups = new Map()
+  for (const release of visible.value) {
+    const date = release.released || ''
+    if (!groups.has(date)) groups.set(date, [])
+    groups.get(date).push(release)
+  }
+  return groups
+})
 let request, page = 1
 const more = ref(false)
 function toggle(kind, id) {
@@ -74,7 +83,7 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="back" :title="w('汉化动态','Chinese releases','中国語版')">
       <template #actions>
         <button class="grid size-10 place-items-center" :disabled="busy" :aria-label="t('list.refresh')" @click="load()">
@@ -90,7 +99,7 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
             {{ future ? w('即将发售','Upcoming','発売予定') : w('最近发售','Recent','発売済') }}
           </button>
         </div>
-        <div class="mt-3 flex items-center gap-2">
+        <div class="scope flex items-center gap-2">
           <select v-model="range" class="flex-1" :aria-label="w('作品范围','Titles','対象作品')">
             <option value="all">{{ w('全部作品','All titles','すべての作品') }}</option>
             <option value="mine">{{ w('本地收藏与追踪','Saved & tracked','お気に入りと追跡') }}</option>
@@ -122,13 +131,14 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
             <option value="unread">{{ w('未读','Unread','未読') }}</option>
             <option value="ignored">{{ w('已忽略','Ignored','非表示') }}</option>
           </select>
-          <button v-if="filterCount" class="col-span-2 py-1.5 text-[var(--accent-ink)]" @click="resetFilters">{{ w('重置筛选','Reset filters','絞り込みを解除') }}</button>
+          <button v-if="filterCount" class="col-span-full py-1.5 text-[var(--accent-ink)]" @click="resetFilters">{{ w('重置筛选','Reset filters','絞り込みを解除') }}</button>
         </section>
-        <template v-for="(r, index) in visible" :key="r.id">
-          <h2 v-if="!index || r.released !== visible[index - 1].released" class="date">
-            <Icon icon="lucide:calendar-days" class="size-4 text-[var(--accent-ink)]" />{{ r.released || '—' }}
+        <section v-for="[date, editions] in byDate" :key="date" class="release-group">
+          <h2 class="date">
+            <Icon icon="lucide:calendar-days" class="size-4 text-[var(--accent-ink)]" />{{ date || '—' }}
           </h2>
-          <article class="panel release">
+          <div class="result-grid release-grid">
+          <article v-for="r in editions" :key="r.id" class="panel release">
             <div class="flex gap-3">
               <PrivacyImage class="cover" type="release" :image="r.vns?.[0]?.image" />
               <div class="min-w-0 flex-1">
@@ -165,7 +175,8 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
               </button>
             </footer>
           </article>
-        </template>
+          </div>
+        </section>
         <div class="mt-6 grid justify-items-center gap-3 text-center text-[var(--muted)]" aria-live="polite">
           <Icon v-if="busy" icon="eos-icons:loading" class="size-6" :aria-label="t('common.loading')" />
           <button v-else-if="error" class="filter-button" @click="load(false)"><Icon icon="lucide:refresh-cw" />{{ w('加载失败，重试','Retry','再試行') }}</button>
@@ -183,7 +194,14 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 </template>
 
 <style scoped>
-.feed { color: var(--ink); }
+.feed { color: var(--ink); display: grid; grid-template-columns: minmax(0, 1fr); }
+.scope { margin-top: .75rem; }
+@media (min-width: 36rem) {
+  .feed { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
+  .feed > * { min-width: 0; grid-column: 1 / -1; }
+  .feed .period, .feed .scope { grid-column: auto; margin-top: 0; }
+  .feed .filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .feed button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.4rem; }
 .period { background: var(--accent-soft); color: var(--muted); }
 .period button { border-radius: .65rem; font-weight: 600; }
@@ -191,9 +209,16 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 .feed select, .feed .filter-button { min-width: 0; min-height: 2.55rem; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
 .feed .filter-button:is([aria-expanded=true], .selected) { background: var(--accent-soft); color: var(--accent-ink); border-color: currentColor; }
 .filters { padding: .75rem; }
-.date { display: flex; align-items: center; gap: .5rem; margin-top: 1.4rem; font-size: .8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.release-grid { margin-top: .75rem; row-gap: .7rem; }
+.date { display: flex; align-items: center; gap: .5rem; margin-top: 1.35rem; font-size: .8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .date::after { content: ''; height: 1px; background: var(--line); flex: 1; }
-.release { margin-top: .7rem; padding: .9rem .9rem .25rem; }
+.release { display: flex; flex-direction: column; padding: .9rem .9rem .25rem; }
+.release > div:first-child { flex: 1; }
+@media (min-width: 40rem) {
+  .release-grid > article:only-of-type { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1rem; align-items: center; }
+  .release-grid > article:only-of-type > div:not(:first-child) { grid-column: 2; margin: 0; }
+  .release-grid > article:only-of-type > footer { grid-column: 1 / -1; }
+}
 .cover { width: 4.25rem; aspect-ratio: 3 / 4; align-self: flex-start; flex-shrink: 0; border-radius: .65rem; }
 .badge { font-size: .7rem; line-height: 1.15rem; border-radius: .4rem; padding: .05rem .4rem; color: var(--muted); background: var(--canvas); }
 .official, .track, .unread { color: var(--accent-ink); font-weight: 600; }

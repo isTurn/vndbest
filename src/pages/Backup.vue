@@ -186,7 +186,7 @@ onBeforeUnmount(stopScope)
   <ion-page>
     <AppHeader mode="back" :title="w('数据备份与恢复','Backup and restore','バックアップと復元')"/>
     <ion-content>
-      <main class="max-w-xl mx-auto p-4 pb-24 text-neutral-800 dark:text-neutral-200">
+      <main class="page-container pb-24 text-neutral-800 dark:text-neutral-200">
         <section class="rounded-2xl border border-neutral-200 dark:border-neutral-700 p-4">
           <h2 class="font-semibold">{{ w('备份本机资料','Back up this device','データをバックアップ') }}</h2>
           <p class="text-xs text-neutral-500 my-2">{{ w('备份分为三层：当前账号和环境的私有资料、设备共享数据、完整设备数据。均不导出 Token、登录凭据或网络缓存；设备共享和完整设备备份请只保存在可信位置。','Backups have three levels: private data for the current account and environment, device-shared data, and full device data. Tokens, credentials and network caches are never exported. Keep shared and full backups in trusted locations.','バックアップは現在のアカウントと環境の専用データ、端末共有データ、端末全体の3段階です。トークン、認証情報、キャッシュは含まれません。共有・全体バックアップは信頼できる場所に保存してください。') }}</p>

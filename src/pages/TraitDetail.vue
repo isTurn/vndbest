@@ -216,7 +216,7 @@ watch(locale, () => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader
       mode="detail"
       :title="trait ? translateTraitName(trait.name) : t('trait.detail')"
@@ -321,7 +321,7 @@ watch(locale, () => {
             </div>
 
             <template v-else>
-              <div class="grid grid-cols-1 gap-2">
+              <div class="result-grid">
                 <div
                   v-for="item in chars"
                   :key="item.id"

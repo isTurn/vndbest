@@ -95,18 +95,6 @@ const rootClass = computed(() => {
   return classes.join(' ')
 })
 
-/** 内层：与 .page-container 同宽居中的一行，承载各模式的排布 */
-const barClass = computed(() => {
-  if (props.mode === 'center') {
-    return 'mx-auto flex w-full max-w-2xl items-center justify-between gap-3 px-4'
-  }
-  if (props.mode === 'detail') {
-    return 'mx-auto flex w-full max-w-2xl items-center gap-4 px-4'
-  }
-  // page / back：有 actions 时两端对齐
-  return 'mx-auto flex w-full max-w-2xl items-center gap-3 px-4'
-})
-
 function handleBack() {
   emit('back')
   if (props.onBack) {
@@ -119,7 +107,7 @@ function handleBack() {
 
 <template>
   <div :class="rootClass">
-    <div :class="barClass">
+    <div class="flex items-center gap-3" :class="{ 'justify-between': mode === 'center' }">
       <!-- ===== center 模式 ===== -->
       <template v-if="mode === 'center'">
         <button

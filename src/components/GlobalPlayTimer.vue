@@ -40,7 +40,11 @@ function finish(discard) {
 
 <style scoped>
 .global-play-timer { position:fixed; z-index:180; left:.5rem; right:.5rem; bottom:calc(.5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); margin:auto; max-width:40rem; display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; padding:.6rem .75rem; border:1px solid #5eead4; border-radius:.9rem; background:#f0fdfa; color:#134e4a; box-shadow:0 3px 15px #0002; font-size:.75rem; }
-.global-play-timer.above-tabs { bottom:calc(4rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+.global-play-timer { left: max(.5rem, var(--safe-left)); right: max(.5rem, var(--safe-right)); }
+.global-play-timer.above-tabs { bottom:calc(var(--tab-height) + .5rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+@media (orientation: landscape) and (max-height: 32rem) {
+  .global-play-timer { padding-block: .25rem; }
+}
 .timer-title { display:flex; gap:.35rem; align-items:center; min-width:0; flex:1 1 5rem; }
 button { min-height:2rem; border:1px solid #0f766e55; border-radius:.5rem; padding:.3rem .45rem; }
 button:disabled { opacity:.5; }

@@ -492,7 +492,7 @@ watch(locale, () => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader
     mode="detail"
     :title="character?.name || t('vn.character_details')"
@@ -550,19 +550,19 @@ watch(locale, () => {
     <!-- 详情内容 -->
     <div v-else class="space-y-6">
       <!-- 角色基本信息卡片 -->
-      <div class="flex flex-col sm:flex-row items-start gap-5 p-4 rounded-2xl border border-neutral-200 bg-neutral-50 shadow-xs dark:border-neutral-700 dark:bg-neutral-800">
-        <div class="w-full sm:w-32 aspect-[3/4] sm:h-44 rounded-xl overflow-hidden flex-shrink-0 border border-neutral-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900 relative">
+      <div class="profile-card panel">
+        <div class="w-full aspect-[3/4] rounded-xl overflow-hidden border border-neutral-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900 relative">
           <PrivacyImage v-if="character.image" :image="character.image" context="detail" :alt="character.name || ''" class="w-full h-full" />
           <div v-if="!character.image?.url" class="w-full h-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 text-neutral-300 dark:text-neutral-600">
             <Icon icon="lucide:user" class="h-12 w-12" />
           </div>
         </div>
         
-        <div class="flex-1 min-w-0 w-full space-y-3">
+        <div class="profile-info">
           <div>
             <div class="flex items-center gap-2">
               <h1
-                class="text-2xl font-black tracking-tight text-neutral-900 dark:text-neutral-100 leading-tight copyable-title"
+                class="text-lg sm:text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-tight copyable-title"
                 @click="copyTitleText(character.original || character.name)"
               >{{ character.original || character.name }}</h1>
               <div 
@@ -586,7 +586,7 @@ watch(locale, () => {
                 v-for="va in voiceActors"
                 :key="va.id"
                 type="button"
-                class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 active:bg-sky-100 dark:active:bg-sky-900/50 transition-colors"
+                class="inline-flex flex-wrap max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 active:bg-sky-100 dark:active:bg-sky-900/50 transition-colors"
                 @click="router.push(`/staff/${va.id}`)"
               >
                 <Icon icon="lucide:mic" class="h-3 w-3 shrink-0" />
@@ -600,7 +600,7 @@ watch(locale, () => {
             </div>
           </div>
           
-          <div class="flex items-start justify-between gap-2 text-[11px]">
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-3 text-xs">
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.gender') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ translateGender(character.sex) }}</span>
@@ -670,7 +670,7 @@ watch(locale, () => {
         <Transition name="sheet-up">
           <div
             v-if="infoSheet"
-            class="fixed inset-x-2 bottom-2 z-[55] flex max-h-[74vh] flex-col overflow-hidden rounded-2xl border border-neutral-200/80 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-2xl"
+            class="fixed inset-x-2 bottom-2 mx-auto max-w-2xl z-[55] flex max-h-[74vh] flex-col overflow-hidden rounded-2xl border border-neutral-200/80 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-2xl"
           >
             <div class="flex shrink-0 justify-center pt-2" aria-hidden="true">
               <div class="h-1 w-9 rounded-full bg-neutral-300 dark:bg-neutral-600"></div>
@@ -899,7 +899,7 @@ watch(locale, () => {
         </div>
 
         <!-- 台词列表 -->
-        <div v-else class="space-y-3">
+        <div v-else class="result-grid">
           <div
             v-for="quote in quotes"
             :key="quote.id"

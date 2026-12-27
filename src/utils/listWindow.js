@@ -1,9 +1,13 @@
 /** 偏移量包含行间距。首尾占位用容器 padding，不额外生成 grid 行。 */
-export function rowOffsets(items, heights, estimate, gap) {
+export function rowOffsets(items, heights, estimate, gap, columns = 1) {
   const offsets = [0]
-  for (const item of items) {
-    const height = heights.get(item)
-    offsets.push(offsets.at(-1) + (height > 0 && Number.isFinite(height) ? height : estimate) + gap)
+  for (let start = 0; start < items.length; start += columns) {
+    let rowHeight = 0
+    for (let i = start; i < Math.min(items.length, start + columns); i++) {
+      const height = heights.get(items[i])
+      rowHeight = Math.max(rowHeight, height > 0 && Number.isFinite(height) ? height : estimate)
+    }
+    offsets.push(offsets.at(-1) + rowHeight + gap)
   }
   return offsets
 }
@@ -18,11 +22,11 @@ function rowAt(offsets, y) {
   return lo
 }
 
-export function listWindow(offsets, top, height, enabled = true) {
+export function listWindow(offsets, top, height, enabled = true, itemCount = offsets.length - 1) {
   const count = offsets.length - 1
   const valid = Number.isFinite(top) && Number.isFinite(height) && height > 0
   const first = valid ? rowAt(offsets, top) : 0
-  if (!enabled || !valid || count < 80) return { first, start: 0, end: count, before: 0, after: 0 }
+  if (!enabled || !valid || itemCount < 80) return { first, start: 0, end: count, before: 0, after: 0 }
   const start = Math.max(0, first - 8)
   const end = Math.min(count, rowAt(offsets, top + height) + 9)
   return { first, start, end, before: offsets[start], after: offsets[count] - offsets[end] }

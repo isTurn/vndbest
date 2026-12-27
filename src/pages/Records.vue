@@ -194,7 +194,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
     <AppHeader mode="back" :title="t('report')" :subtitle="t('annual')">
       <template #actions><button :disabled="loading" :title="t('refresh')" @click="refresh"><Icon :icon="loading ? 'eos-icons:loading' : 'lucide:refresh-cw'" class="h-5 w-5" /></button></template>
     </AppHeader>
@@ -227,7 +227,15 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
 </template>
 
 <style scoped>
-.records { display:grid; gap:1rem; min-width:0; }
+.records { display:grid; grid-template-columns: minmax(0, 1fr); gap:1rem; min-width:0; }
+@media (min-width: 46rem) {
+  .records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .records > * { grid-column: 1 / -1; min-width: 0; }
+  .records > section:has(> .bars, > .score-grid) { grid-column: auto; }
+  .records .top-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .records .heat { width: 100%; min-width: 37rem; }
+  .records .heat-col { flex: 1; grid-template-rows: repeat(7, 1rem); }
+}
 .row { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; }
 .report-card { border: 1px solid var(--line); border-radius: 1rem; padding: 1rem; min-width: 0; background: var(--panel); box-shadow: var(--card-shadow); }
 h2,h3 { font-size:1rem; font-weight:700; margin:0; }

@@ -13,6 +13,7 @@
 defineOptions({ name: 'SkeletonCard' })
 
 defineProps({
+  gridStyle: Object,
   layout: {
     type: String,
     default: 'list'
@@ -40,7 +41,7 @@ defineProps({
   </div>
 
   <!-- 纵向网格卡 -->
-  <div v-else-if="layout === 'card'" class="grid grid-cols-3 md:grid-cols-4 gap-3">
+  <div v-else-if="layout === 'card'" class="grid grid-cols-3 gap-3 md:grid-cols-4" :style="gridStyle">
     <div
       v-for="i in count"
       :key="i"
@@ -57,9 +58,10 @@ defineProps({
   <!-- 横向列表卡 -->
   <div
     v-else
-    class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs divide-y divide-neutral-100 dark:divide-neutral-800"
+    class="grid gap-3"
+    :style="gridStyle"
   >
-    <div v-for="i in count" :key="i" class="flex gap-3 p-3">
+    <div v-for="i in count" :key="i" class="panel flex gap-3">
       <div class="sk h-[72px] w-[54px] rounded-lg shrink-0" />
       <div class="flex-1 min-w-0 flex flex-col justify-center gap-2">
         <div class="sk h-3.5 rounded" :style="{ width: `${54 + ((i * 13) % 32)}%` }" />

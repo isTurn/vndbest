@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -193,23 +193,6 @@ const filteredItems = computed(() => {
   })
 })
 
-// ── 瀑布流列数：手机 3 列，平板（>=768px）4 列 ──
-const waterfallColumnCount = ref(typeof window !== 'undefined' && window.innerWidth >= 768 ? 4 : 3)
-function updateWaterfallColumns() {
-  if (typeof window === 'undefined') return
-  waterfallColumnCount.value = window.innerWidth >= 768 ? 4 : 3
-}
-
-// ── 瀑布流分列分配，按列数轮流放入 ──
-const waterfallColumns = computed(() => {
-  const count = waterfallColumnCount.value
-  const cols = Array.from({ length: count }, () => [])
-  filteredItems.value.forEach((item, index) => {
-    cols[index % count].push(item)
-  })
-  return cols
-})
-
 // ── 排序 ──
 const defaultSortOptions = [
   { value: 'released', label: 'vn.releases.date' },
@@ -226,7 +209,7 @@ function toggleReverse() {
   emit('reverseChange', !props.reverse)
 }
 
-const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow({
+const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterfallColumns } = useListWindow({
   items: filteredItems,
   layout: computed(() => isList.value && isCompact.value ? 'list_compact' : layoutMode.value),
   pickCover(item) {
@@ -237,11 +220,6 @@ const { listRoot, sentinel, start, renderedItems, windowStyle } = useListWindow(
   props, loadMore: () => emit('loadMore')
 })
 
-onMounted(() => {
-  updateWaterfallColumns()
-  window.addEventListener('resize', updateWaterfallColumns)
-})
-onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
 </script>
 
 <template>
@@ -301,7 +279,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
     <div ref="listRoot" class="px-0.5" :style="windowStyle">
 
       <!-- ═══════════ 1. 卡片布局 (list) ═══════════ -->
-      <div v-if="filteredItems.length > 0 && isList" class="grid grid-cols-1 gap-3">
+      <div v-if="filteredItems.length > 0 && isList" class="grid gap-3" :style="gridStyle">
         <div
           v-for="(item, index) in renderedItems"
           :key="item.id"
@@ -413,8 +391,8 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
               </div>
 
               <!-- 底部信息 -->
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                   <span
                     v-if="item.released"
                     class="text-neutral-500 dark:text-neutral-400 font-medium truncate shrink-0"
@@ -434,7 +412,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                     <Icon icon="lucide:mic" class="h-2.5 w-2.5 inline-block -mt-px" />
                   </span>
                 </div>
-                <div class="flex gap-1 shrink-0">
+                <div class="flex flex-wrap gap-1">
                   <Icon
                     v-for="plat in (isCompact ? item.platforms?.slice(0, 3) : item.platforms)"
                     :key="plat"
@@ -454,11 +432,11 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
         </div>
       </div>
 
-      <!-- ═══════════ 2. 响应式瀑布流布局：手机 3 列 / 平板 4 列 ═══════════ -->
+      <!-- 2. 响应式瀑布流布局 -->
       <div
         v-else-if="filteredItems.length > 0 && isWaterfall"
         class="grid gap-3 items-start"
-        :class="waterfallColumnCount === 4 ? 'grid-cols-4' : 'grid-cols-3'"
+        :style="gridStyle"
       >
         <div v-for="(col, colIndex) in waterfallColumns" :key="colIndex" class="flex flex-col gap-3">
           <div
@@ -527,7 +505,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                   <span>{{ t(`metadata.lang.${lang.lang}`, lang.lang) }}</span>
                 </span>
               </div>
-              <div class="flex items-center justify-between text-[10px] text-neutral-400 dark:text-neutral-500">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-neutral-400 dark:text-neutral-500">
                 <div class="flex items-center gap-1 min-w-0">
                   <span v-if="item.released" class="truncate">{{ item.released }}</span>
                   <AgeRating
@@ -584,7 +562,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
               <Icon icon="lucide:link" class="h-2.5 w-2.5 inline-block mr-0.5 -mt-px" />
               {{ getVnTitle(item) }}
             </span>
-            <div class="flex items-center gap-1.5 mt-0.5">
+            <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
               <span
                 v-if="item.released"
                 class="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium"
@@ -596,7 +574,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
                 compact
               />
               <span v-if="item.patch" class="text-[9px] px-1 rounded bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/50">{{ t('release.patch') }}</span>
-              <div class="flex gap-1">
+              <div class="flex flex-wrap gap-1">
                 <span v-for="lang in item.languages?.slice(0, 3)" :key="lang.lang" class="inline-flex items-center gap-0.5 text-[9px] text-neutral-400 dark:text-neutral-500">
                   <LanguageFlag :lang="lang.lang" class="h-2.5 w-2.5" />
                   <span>{{ t(`metadata.lang.${lang.lang}`, lang.lang) }}</span>
@@ -621,6 +599,7 @@ onUnmounted(() => window.removeEventListener('resize', updateWaterfallColumns))
     <SkeletonCard
       v-if="items.length === 0 && isLoading"
       :layout="isWaterfall ? 'card' : (isText ? 'text' : 'list')"
+      :grid-style="gridStyle"
       :count="6"
     />
 

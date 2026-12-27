@@ -129,7 +129,7 @@ function goBack() {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-form">
   <AppHeader mode="back" :title="t('login.title')" :subtitle="t('login.description')" :on-back="goBack" />
   <ion-content>
   <div class="page-container space-y-6">

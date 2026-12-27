@@ -443,7 +443,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <ion-page>
+  <ion-page class="page-wide">
   <AppHeader mode="back" :title="t('library.vn')" />
   <ion-content>
   <div class="page-container pb-24">

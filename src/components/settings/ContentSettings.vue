@@ -19,7 +19,7 @@ defineProps([
         <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.card_list') }}</h3>
         <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.card_list_desc') }}</p>
       </div>
-      <div class="space-y-3">
+      <div class="result-grid">
         <div
           v-for="key in ['sexual_vn', 'sexual_release', 'nsfw_cover_vn', 'nsfw_cover_release']"
           :key="'card-' + key"
@@ -47,7 +47,7 @@ defineProps([
         <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.detail_page') }}</h3>
         <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.detail_page_desc') }}</p>
       </div>
-      <div class="space-y-3">
+      <div class="result-grid">
         <div
           v-for="key in ['sexual_vn', 'sexual_release', 'nsfw_cover_vn', 'nsfw_cover_release']"
           :key="'detail-' + key"
@@ -75,7 +75,7 @@ defineProps([
         <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('settings.privacy.screenshots') }}</h3>
         <p class="text-[10px] text-neutral-400 dark:text-neutral-500">{{ t('settings.privacy.screenshots_desc') }}</p>
       </div>
-      <div class="space-y-3">
+      <div class="result-grid">
         <div
           v-for="key in ['sexual_screenshot', 'nsfw_screenshot']"
           :key="'screenshot-' + key"
