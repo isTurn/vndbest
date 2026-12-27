@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { createDetailRequests } from '@/utils/detailRequests'
+import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
@@ -39,6 +39,7 @@ const isCurrentStaffFavorite = computed(() => {
 
 function handleToggleStaffFavorite() {
   if (!staff.value?.id) return
+  const wasFavorite = isCurrentStaffFavorite.value
   const isFav = toggleFavorite({
     id: staff.value.id,
     type: 'staff',
@@ -49,6 +50,7 @@ function handleToggleStaffFavorite() {
       gender: staff.value.gender
     }
   })
+  if (isFav === wasFavorite) return
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
@@ -115,16 +117,10 @@ async function fetchList(reset = true) {
     })
     
     if (!owns()) return
-    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
-    if (res && res.results) {
-      page.value = nextPage
-      if (reset) {
-        items.value = res.results
-      } else {
-        items.value = [...items.value, ...res.results]
-      }
-      hasMore.value = res.more || false
-    }
+    const merged = mergeDetailPage(items.value, res)
+    items.value = merged.rows
+    hasMore.value = merged.more
+    page.value = nextPage
   } catch (err) {
     if (!owns()) return
     listError.value = translateError(err, t, 'list.error_fetching')

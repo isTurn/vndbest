@@ -138,7 +138,8 @@ const normalizeLayout = (layout) => {
   return ['list', 'waterfall', 'compact'].includes(layout) ? layout : 'list'
 }
 
-const savedLayout = localStorage.getItem(props.storageKey)
+let savedLayout
+try { savedLayout = localStorage.getItem(props.storageKey) } catch { /* Use the default layout. */ }
 const layoutMode = ref(normalizeLayout(props.forceLayout || savedLayout || props.defaultLayout))
 
 // 切换布局模式并保存偏好
@@ -146,7 +147,7 @@ function toggleLayout(mode) {
   if (props.forceLayout) return
   const normalizedMode = normalizeLayout(mode)
   layoutMode.value = normalizedMode
-  localStorage.setItem(props.storageKey, normalizedMode)
+  try { localStorage.setItem(props.storageKey, normalizedMode) } catch { /* Keep the layout for this session. */ }
 }
 
 // 隐私过滤

@@ -22,7 +22,12 @@ const route = useRoute()
 const detailActive = ref(true)
 const requests = createDetailRequests(route, 'CharacterDetail', () => detailActive.value)
 onIonViewWillEnter(() => { detailActive.value = true })
-onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onIonViewWillLeave(() => {
+  detailActive.value = false
+  requests.invalidate()
+  closeInfoSheet()
+  showTraitSpoilerConfirm.value = false
+})
 onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
@@ -44,6 +49,7 @@ const showTraitSpoilerConfirm = ref(false)
 // 声优（CV）数据：/character 拿不到 va，只能反查 /vn 的 va[]
 const voiceActors = ref([])
 const vaLoading = ref(false)
+const vaError = ref('')
 
 // 台词数据
 const quotes = ref([])
@@ -65,6 +71,7 @@ const isCurrentCharFavorite = computed(() => {
 
 function handleToggleCharFavorite() {
   if (!character.value?.id) return
+  const wasFavorite = isCurrentCharFavorite.value
   const isFav = toggleFavorite({
     id: character.value.id,
     type: 'character',
@@ -78,6 +85,7 @@ function handleToggleCharFavorite() {
       birthday: character.value.birthday
     }
   })
+  if (isFav === wasFavorite) return
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
@@ -310,6 +318,9 @@ async function fetchCharacterInfo() {
   voiceActors.value = []
   quotesLoading.value = false
   vaLoading.value = false
+  vaError.value = ''
+  quotesError.value = null
+  showTraitSpoilerConfirm.value = false
   resetDescriptionTranslation()
   resetQuoteTranslations()
   traitSpoilerLevel.value = 0
@@ -340,7 +351,7 @@ async function fetchCharacterInfo() {
       // 声优列表（后台加载，失败不影响主内容）
       fetchVoiceActors()
     } else {
-      error.value = t('vn.not_found')
+      error.value = t('character.no_results')
     }
   } catch (err) {
     if (!owns()) return
@@ -362,9 +373,8 @@ async function fetchQuotes() {
   try {
     const res = await getCharacterQuotes(id)
     if (!owns()) return
-    if (res && res.results) {
-      quotes.value = res.results
-    }
+    if (!Array.isArray(res?.results)) throw new Error()
+    quotes.value = res.results
   } catch (err) {
     if (!owns()) return
     console.error('获取角色台词失败:', err)
@@ -382,13 +392,15 @@ async function fetchVoiceActors() {
   const id = characterId.value
   if (!characterId.value) return
   vaLoading.value = true
+  vaError.value = ''
   voiceActors.value = []
   try {
     const res = await getCharacterVoiceActors(id)
     if (!owns()) return
+    if (!Array.isArray(res?.results)) throw new Error()
     const seen = new Set()
     const list = []
-    for (const vn of res?.results || []) {
+    for (const vn of res.results) {
       for (const item of vn?.va || []) {
         if (item?.character?.id !== id) continue
         const staffId = item?.staff?.id
@@ -407,7 +419,7 @@ async function fetchVoiceActors() {
     voiceActors.value = list
   } catch (err) {
     if (!owns()) return
-    console.error('获取角色声优失败:', err)
+    vaError.value = translateError(err, t, 'list.error_fetching')
     voiceActors.value = []
   } finally {
     if (!owns()) return
@@ -543,7 +555,8 @@ watch(locale, () => {
     <!-- 错误处理 -->
     <div v-else-if="error || !character" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-4">
       <Icon icon="lucide:user-x" class="h-12 w-12 opacity-20" />
-      <p class="text-sm font-medium">{{ error || t('vn.not_found') }}</p>
+      <p class="text-sm font-medium">{{ error || t('character.no_results') }}</p>
+      <button type="button" @click="fetchCharacterInfo" class="text-sm font-medium text-[var(--accent-ink)]">{{ t('common.retry') }}</button>
       <button @click="router.back()" class="text-xs text-neutral-900 dark:text-neutral-100 font-bold underline">{{ t('common.go_back') }}</button>
     </div>
 
@@ -597,6 +610,10 @@ watch(locale, () => {
             <div v-else-if="vaLoading" class="mt-1.5 flex items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-500">
               <IonSpinner name="dots" class="h-3 w-3" />
               <span>{{ t('common.loading') }}</span>
+            </div>
+            <div v-else-if="vaError" role="alert" class="mt-1.5 text-xs text-rose-500 wrap-anywhere">
+              {{ t('vn.characters.voiced_by') }} · {{ vaError }}
+              <button type="button" class="underline p-1" @click="fetchVoiceActors">{{ t('common.retry') }}</button>
             </div>
           </div>
           
@@ -889,8 +906,9 @@ watch(locale, () => {
         </div>
 
         <!-- 错误 -->
-        <div v-else-if="quotesError" class="text-center py-6 text-xs text-red-400">
+        <div v-else-if="quotesError" role="alert" class="text-center py-6 text-xs text-red-400 wrap-anywhere">
           {{ quotesError }}
+          <button type="button" class="underline p-1" @click="fetchQuotes">{{ t('common.retry') }}</button>
         </div>
 
         <!-- 空状态 -->

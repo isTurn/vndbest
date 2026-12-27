@@ -63,11 +63,18 @@ const images = useImageLoader()
 const { latestVersion, latestReleaseDate, latestReleaseBody, latestDownloadUrl, ignoredVersion, setIgnoredVersion, checkForUpdate } = useAppUpdate()
 const showUpdate = ref(false)
 const { component: SearchManager, open: manager, loading: managerLoading, failed: managerFailed, show: openManager, close: closeManager } = useLazyEditor(() => import('@/components/HomeSearchManager.vue'))
-onIonViewWillLeave(closeManager)
+const homeVisible = ref(true)
 const layout = ref(readHomeLayout())
 const active = computed(() => layout.value.filter(row => row.enabled && !(row.id === 'recent' && recentEmpty.value)))
 const previews = computed(() => visibleSearches(active.value, searches.value.filter(item => item.showOnHome !== false)))
 const randomLoading = ref(false)
+let randomRequest = 0
+onIonViewWillLeave(() => {
+  homeVisible.value = false
+  randomRequest++
+  randomLoading.value = false
+  closeManager()
+})
 const sections = ref({})
 const cache = { background: true, cache: { persistent: true, ttl: 300000 } }
 const releases = ['released', 'upcoming']
@@ -90,7 +97,10 @@ function syncContext() {
   refreshAlerts()
 }
 syncContext()
-onIonViewWillEnter(syncContext)
+onIonViewWillEnter(() => {
+  homeVisible.value = true
+  syncContext()
+})
 
 // Only enabled rows produce work. The signature changes when conditions or counts change,
 // but moving a row or renaming a search preserves its results.
@@ -244,13 +254,19 @@ function groups(id) {
   return [{ key: id, type: 'releases', title: t(homeModules[id].title), path: id === 'released' ? '/browse/releases?dateTo=today' : '/browse/releases?dateFrom=today&sort=released&reverse=0' }]
 }
 async function randomVn() {
+  if (!homeVisible.value || randomLoading.value) return
+  const ticket = ++randomRequest
   randomLoading.value = true
   try {
     const res = await getRandomVn({ results: 1, maxId: sections.value.stats?.stats?.vn || 45000 })
+    if (disposed || ticket !== randomRequest) return
     if (res.results?.length) router.push(`/vn/${res.results[0].id}`)
     else showToast(t('home.no_results'), 'info')
-  } catch { showToast(label('failed'), 'error') }
-  finally { randomLoading.value = false }
+  } catch {
+    if (!disposed && ticket === randomRequest) showToast(label('failed'), 'error')
+  } finally {
+    if (ticket === randomRequest) randomLoading.value = false
+  }
 }
 onMounted(() => {
   checkForUpdate().then(res => {
@@ -368,7 +384,7 @@ function closeUpdate(options) {
           </template>
         </HomeFeed>
       </div>
-      <UpdateDialog :show="showUpdate" :version="latestVersion" :release-date="latestReleaseDate" :release-body="latestReleaseBody" :download-url="latestDownloadUrl" @confirm="closeUpdate" @cancel="options => { closeUpdate(options); showToast(t('update.manual_check_tip'), 'info', 3000) }" />
+      <UpdateDialog :show="homeVisible && showUpdate" :version="latestVersion" :release-date="latestReleaseDate" :release-body="latestReleaseBody" :download-url="latestDownloadUrl" @confirm="closeUpdate" @cancel="options => { closeUpdate(options); showToast(t('update.manual_check_tip'), 'info', 3000) }" />
     </ion-content>
   </ion-page>
 </template>

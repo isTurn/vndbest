@@ -29,7 +29,7 @@ const emit = defineEmits(['update:modelValue'])
 const isOpen = ref(false)
 const containerRef = ref(null)
 const menuRef = ref(null)
-const menuPosition = ref('left-0 mt-1')
+const menuStyle = ref({})
 const menuDirection = ref('down')
 const scrollThreshold = 24
 let openTriggerRect = null
@@ -56,8 +56,10 @@ function closeMenu() {
 }
 
 async function openMenu() {
+  menuStyle.value = {}
   isOpen.value = true
   await nextTick()
+  if (!isOpen.value || !menuRef.value || !containerRef.value) return
   calculatePosition()
   attachScrollListener()
 }
@@ -72,31 +74,22 @@ async function toggleMenu() {
 }
 
 function calculatePosition() {
-  if (!menuRef.value || !containerRef.value) return
-
-  const menuRect = menuRef.value.getBoundingClientRect()
-  const viewportWidth = window.innerWidth
-  const viewportHeight = window.innerHeight
-
-  let horizontalClass = 'left-0'
-  let verticalClass = 'mt-1'
-  let direction = 'down'
-
-  // 检查右侧溢出
-  if (menuRect.right > viewportWidth - 10) {
-    horizontalClass = 'right-0'
+  // Use the trigger and the unscaled menu, independent of the previous opening.
+  const anchor = containerRef.value.getBoundingClientRect()
+  const menu = menuRef.value
+  const margin = 10
+  const gap = 4
+  const above = anchor.top - margin - gap
+  const below = window.innerHeight - anchor.bottom - margin - gap
+  const up = menu.offsetHeight > below && above > below
+  const rightLimit = window.innerWidth - margin - menu.offsetWidth
+  const left = Math.max(margin, Math.min(anchor.left, rightLimit))
+  menuDirection.value = up ? 'up' : 'down'
+  menuStyle.value = {
+    left: (left - anchor.left) + 'px',
+    [up ? 'bottom' : 'top']: 'calc(100% + ' + gap + 'px)',
+    maxHeight: 'min(40vh, ' + Math.max(0, up ? above : below) + 'px)'
   }
-
-  // 检查底部溢出 (如果需要向上弹出)
-  if (menuRect.bottom > viewportHeight - 10) {
-    // 简单逻辑：如果下方空间不足，则向上弹出
-    // 这里的 'bottom-full mb-1' 需要父容器是 relative
-    verticalClass = 'bottom-full mb-1'
-    direction = 'up'
-  }
-
-  menuDirection.value = direction
-  menuPosition.value = `${horizontalClass} ${verticalClass}`
 }
 
 function handleSelect(value) {
@@ -154,7 +147,7 @@ function attachScrollListener() {
     target.addEventListener('scroll', handleScrollClose, { passive: true })
   })
 
-  window.addEventListener('resize', handleScrollClose, { passive: true })
+  window.addEventListener('resize', closeMenu)
 }
 
 function detachScrollListener() {
@@ -167,7 +160,7 @@ function detachScrollListener() {
     target.removeEventListener('scroll', handleScrollClose)
   })
 
-  window.removeEventListener('resize', handleScrollClose)
+  window.removeEventListener('resize', closeMenu)
   scrollTargets = []
   openTriggerRect = null
 }
@@ -192,12 +185,13 @@ onUnmounted(() => {
   <div class="relative block w-full" ref="containerRef">
     <button
       type="button"
+      :aria-expanded="isOpen"
       @click="toggleMenu"
       class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 cursor-pointer"
     >
       <slot name="prefix"></slot>
       <LanguageFlag v-if="flagOf(currentOption)" :lang="flagOf(currentOption)" class="h-3 w-3" />
-      <span>{{ currentLabel }}</span>
+      <span class="min-w-0 truncate">{{ currentLabel }}</span>
       <Icon 
         icon="lucide:chevron-down" 
         class="h-3 w-3 text-neutral-400 dark:text-neutral-500 transition-transform duration-200"
@@ -210,11 +204,13 @@ onUnmounted(() => {
         v-if="isOpen"
         ref="menuRef"
         class="absolute min-w-[140px] w-max max-w-[220px] z-50 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white/95 dark:bg-neutral-800/95 backdrop-blur-sm p-1 shadow-lg ring-1 ring-black/5 dark:ring-white/5 max-h-[40vh] overflow-y-auto"
-        :class="[menuPosition, menuDirection === 'up' ? 'origin-bottom' : 'origin-top']"
+        :style="menuStyle"
+        :class="menuDirection === 'up' ? 'origin-bottom' : 'origin-top'"
       >
         <button
           v-for="opt in options"
           :key="opt.value"
+          type="button"
           @click="handleSelect(opt.value)"
           class="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium rounded-md transition cursor-pointer"
           :class="modelValue === opt.value ? 'bg-neutral-100 dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-100'"

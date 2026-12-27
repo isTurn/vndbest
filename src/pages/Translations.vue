@@ -17,7 +17,12 @@ const active = ref(false), rows = ref([]), busy = ref(false), error = ref(false)
 const range = ref('all'), upcoming = ref(false), script = ref(''), platform = ref(''), state = ref(''), source = ref('')
 const filtersOpen = ref(false)
 const filterCount = computed(() => [source.value, script.value, platform.value, state.value].filter(Boolean).length)
-const platforms = computed(() => [...new Set(rows.value.flatMap(row => row.platforms || []))].sort())
+const platforms = computed(() => {
+  const codes = new Set(rows.value.flatMap(row => row.platforms || []))
+  // A refresh can temporarily remove the page that introduced this option.
+  if (platform.value) codes.add(platform.value)
+  return [...codes].sort()
+})
 const platformName = code => t('metadata.platform.' + code, code)
 function resetFilters() {
   source.value = script.value = platform.value = state.value = ''
@@ -67,7 +72,7 @@ async function load(reset = true) {
       const data = await translations({ ids: list?.slice(i, i + 40), upcoming: upcoming.value, page, signal: controller.signal })
       if (controller.signal.aborted) return
       for (const row of data.results) all.set(row.id, row)
-      next ||= data.more
+      next ||= !!data.more && data.results.length > 0
     }
     more.value = next
     rows.value = [...all.values()].sort((a,b) => (upcoming.value ? 1 : -1) * (a.released || '').localeCompare(b.released || ''))

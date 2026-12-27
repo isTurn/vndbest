@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { createDetailRequests } from '@/utils/detailRequests'
+import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { CapacitorHttp } from '@capacitor/core'
@@ -96,7 +96,7 @@ async function fetchTrait() {
       trait.value = item
       currentLoadedId.value = traitId.value
     } else {
-      traitError.value = t('vn.not_found')
+      traitError.value = t('trait.no_results')
     }
   } catch (err) {
     if (!owns()) return
@@ -126,11 +126,10 @@ async function fetchChars(reset = true) {
       results: RESULTS_PER_PAGE
     })
     if (!owns()) return
-    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
+    const merged = mergeDetailPage(chars.value, res)
+    chars.value = merged.rows
+    charsHasMore.value = merged.more
     page.value = nextPage
-    const list = res.results
-    chars.value = reset ? list : [...chars.value, ...list]
-    charsHasMore.value = !!res?.more
   } catch (err) {
     if (!owns()) return
     console.error('获取特征角色失败:', err)
@@ -317,7 +316,7 @@ watch(locale, () => {
               v-else-if="chars.length === 0"
               class="py-10 text-center text-xs text-neutral-400 dark:text-neutral-500"
             >
-              {{ t('trait.no_results') }}
+              {{ t('character.no_results') }}
             </div>
 
             <template v-else>

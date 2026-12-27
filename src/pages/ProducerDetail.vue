@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { createDetailRequests } from '@/utils/detailRequests'
+import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
@@ -21,7 +21,11 @@ const route = useRoute()
 const detailActive = ref(true)
 const requests = createDetailRequests(route, 'ProducerDetail', () => detailActive.value)
 onIonViewWillEnter(() => { detailActive.value = true })
-onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
+onIonViewWillLeave(() => {
+  detailActive.value = false
+  requests.invalidate()
+  closeRelationCard()
+})
 onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t } = useI18n()
@@ -40,6 +44,7 @@ const isCurrentProducerFavorite = computed(() => {
 
 function handleToggleProducerFavorite() {
   if (!producer.value?.id) return
+  const wasFavorite = isCurrentProducerFavorite.value
   const isFav = toggleFavorite({
     id: producer.value.id,
     type: 'producer',
@@ -50,6 +55,7 @@ function handleToggleProducerFavorite() {
       lang: producer.value.lang
     }
   })
+  if (isFav === wasFavorite) return
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
@@ -117,16 +123,10 @@ async function fetchList(reset = true) {
     })
 
     if (!owns()) return
-    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
-    if (res && res.results) {
-      page.value = nextPage
-      if (reset) {
-        items.value = res.results
-      } else {
-        items.value = [...items.value, ...res.results]
-      }
-      hasMore.value = res.more || false
-    }
+    const merged = mergeDetailPage(items.value, res)
+    items.value = merged.rows
+    hasMore.value = merged.more
+    page.value = nextPage
   } catch (err) {
     if (!owns()) return
     listError.value = translateError(err, t, 'list.error_fetching')

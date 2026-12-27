@@ -79,7 +79,7 @@ async function load(append = false, forceReload = false) {
       const releases = res.results.map(releaseEvent).filter(e => pending ? !isDay(e.date) : isDay(e.date))
       rows.value = [...new Map([...rows.value, ...releases].map(e => [e.id, e])).values()]
       page.value++
-      more.value = res.more
+      more.value = !!res.more && res.results.length > 0
     } while (more.value && page.value < limit)
   } catch (err) {
     if (id === requestId) error.value = err

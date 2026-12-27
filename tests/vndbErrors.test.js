@@ -16,7 +16,7 @@ function load(path, names, bindings = {}) {
     .replace(/^export default .*$/gm, '')
     .replace(/^export /gm, '')
   const context = vm.createContext({
-    console: { warn() {}, error() {} }, AbortController, Date: FixedDate,
+    console: { warn() {}, error() {} }, AbortController, URLSearchParams, Date: FixedDate,
     setTimeout: () => 1, clearTimeout() {}, ...bindings,
   })
   vm.runInContext(`${code}\nglobalThis.result = { ${names.join(', ')} }`, context, { filename: path })
@@ -31,7 +31,7 @@ function harness(platform, transport, extraBindings = {}) {
   const invoke = async (...args) => { calls.push(args); return transport(...args) }
   const localStorage = { getItem: key => key === 'vndb_api_token' ? ' test-token ' : null }
   const settings = load('src/utils/persistedSettings.js', ['requireApiEnvironment'])
-  const api = load('src/api/vndb.js', ['request', 'getUserList', 'getVnListItem', 'getUserListTotal'], {
+  const api = load('src/api/vndb.js', ['request', 'getUserList', 'getVnListItem', 'getUserListTotal', 'getUserListLabels'], {
     requireApiEnvironment: () => settings.requireApiEnvironment(localStorage),
     cacheManager: manager, CACHE_TTL: { SHORT: 300000, LONG: 86400000 },
     Capacitor: { isNativePlatform: () => platform === 'native' },
@@ -81,11 +81,16 @@ for (const platform of ['web', 'native']) {
     const h = harness(platform, async (request, options) => {
       const url = options ? request : request.url
       if (url.endsWith('/authinfo')) return reply(platform, { status: 200, body: { id: 'u123' } })
+      if (url.includes('/ulist_labels')) {
+        assert.equal(new URL(url).searchParams.get('user'), 'u123')
+        assert.equal(new URL(url).searchParams.get('fields'), 'count')
+        return reply(platform, { status: 200, body: { labels: [] } })
+      }
       assert.equal((options ? JSON.parse(options.body) : request.data).user, 'u123')
       return reply(platform, { status: 200, body: { results: [], more: false } })
     }, { ...scopes, localStorage })
-    await Promise.all([h.getUserList(), h.getVnListItem('v1')])
-    assert.equal(h.calls.length, 3)
+    await Promise.all([h.getUserList(), h.getVnListItem('v1'), h.getUserListLabels(null, { counts: true })])
+    assert.equal(h.calls.length, 4)
     assert.equal(storage.get('vndb_user_id'), 'u123')
   })
 

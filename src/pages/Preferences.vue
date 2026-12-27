@@ -34,21 +34,31 @@ const groups = computed(() => [
     ['offlineAuto',w('Wi-Fi 更新过期资料','Refresh stale copies on Wi-Fi','Wi-Fi 自動更新')],['characters',w('下载角色','Characters','キャラ')],['releases',w('下载发行版本','Releases','発売情報')],['covers',w('下载封面','Covers','表紙')]
   ]]
 ].map(([title,rows]) => [title,rows.filter(([,label]) => (title+label).toLowerCase().includes(query.value.toLowerCase()))]).filter(([,rows])=>rows.length))
-async function update(key,value,event) {
+const requestingPermission = ref(new Set())
+async function update(key, value, event) {
   try {
     if (key === 'journalPrivate' && timer.value) throw new Error()
-    if (value && ['alerts','timerNotice'].includes(key) && (await LocalNotifications.requestPermissions()).display !== 'granted') throw new Error()
+    if (value && ['alerts', 'timerNotice'].includes(key)) {
+      requestingPermission.value.add(key)
+      if ((await LocalNotifications.requestPermissions()).display !== 'granted') throw new Error()
+    }
     setOption(key,value)
     if (key === 'journalPrivate') reload()
     if (key === 'cache') size.value = await trimCovers()
     if (key === 'alerts' && value) window.dispatchEvent(new Event('focus'))
   } catch {
-    if (event) event.target.checked = options[key]
+    if (event?.target.type === 'checkbox') event.target.checked = options[key]
+    else if (event) event.target.value = options[key]
     showToast(w('请检查通知权限、计时状态或存储','Check permissions, timer or storage','権限・タイマー・容量を確認'), 'error')
+  } finally {
+    requestingPermission.value.delete(key)
   }
 }
 onMounted(async () => { size.value = await trimCovers().catch(()=> '—') })
-async function clear() { size.value = await clearCovers() }
+async function clear() {
+  try { size.value = await clearCovers() }
+  catch { showToast(w('清理图片缓存失败', 'Could not clear covers', '画像キャッシュの削除に失敗しました'), 'error') }
+}
 </script>
 <template>
   <ion-page><AppHeader mode="back" :title="w('偏好与数据','Preferences & data','設定とデータ')" />
@@ -60,11 +70,11 @@ async function clear() { size.value = await clearCovers() }
           <strong>{{ title }}</strong>
           <div class="line my-2" v-for="[key,label,min,max,step] in rows" :key="key">
             <label :for="key" class="flex-1">{{ label }}</label>
-            <input v-if="typeof defaults[key] === 'boolean'" :id="key" type="checkbox" :checked="options[key]" @change="update(key,$event.target.checked,$event)" />
-            <input v-else-if="key==='accent'" :id="key" type="color" :value="options[key]" @input="update(key,$event.target.value)" />
-            <select v-else-if="typeof min==='object'" :id="key" :value="options[key]" @change="update(key,$event.target.value)"><option v-for="(name,id) in min" :key="id" :value="id">{{ name }}</option></select>
-            <template v-else><input class="w-24" :id="key" type="range" :min="min" :max="max" :step="step" :value="options[key]" @change="update(key,Number($event.target.value))" />{{ options[key] }}</template>
-            <button :aria-label="label+' ↺'" @click="update(key,defaults[key])">↺</button>
+            <input v-if="typeof defaults[key] === 'boolean'" :id="key" type="checkbox" :disabled="requestingPermission.has(key)" :checked="options[key]" @change="update(key,$event.target.checked,$event)" />
+            <input v-else-if="key==='accent'" :id="key" type="color" :value="options[key]" @input="update(key,$event.target.value,$event)" />
+            <select v-else-if="typeof min==='object'" :id="key" :value="options[key]" @change="update(key,$event.target.value,$event)"><option v-for="(name,id) in min" :key="id" :value="id">{{ name }}</option></select>
+            <template v-else><input class="w-24" :id="key" type="range" :min="min" :max="max" :step="step" :value="options[key]" @change="update(key,Number($event.target.value),$event)" />{{ options[key] }}</template>
+            <button :disabled="requestingPermission.has(key)" :aria-label="label+' ↺'" @click="update(key,defaults[key])">↺</button>
           </div>
         </section>
       </div>

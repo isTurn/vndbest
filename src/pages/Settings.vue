@@ -134,7 +134,6 @@ function readUsername() {
 const username = ref(readUsername())
 const apiEnvironment = ref(readApiEnvironment())
 const isRecoveringEnvironment = ref(false)
-const currentLang = ref(locale.value)
 
 async function handleRecoverEnvironment(sandbox) {
   if (isRecoveringEnvironment.value || !apiEnvironment.value.error || typeof sandbox !== 'boolean') return
@@ -364,10 +363,14 @@ const screenshotOptions = [
   { value: 2, label: 'settings.privacy.option_hide_screenshot' }
 ]
 
-watch(currentLang, (newLang) => {
-  locale.value = newLang
-  localStorage.setItem('vndb_lang', newLang)
-})
+function changeLanguage(newLang) {
+  try {
+    localStorage.setItem('vndb_lang', newLang)
+    locale.value = newLang
+  } catch {
+    showToast(t('settings.recovery.failed'), 'error')
+  }
+}
 
 // ====== 外链跳转方式（内置浏览器 / 系统浏览器）======
 // 只有两项独立设置：跨站搜索、版本外链。两者都默认系统浏览器。
@@ -645,8 +648,8 @@ const themeOptions = [
                 <button
                   v-for="opt in languageOptions"
                   :key="opt.value"
-                  @click="currentLang = opt.value"
-                  :aria-pressed="currentLang === opt.value"
+                  @click="changeLanguage(opt.value)"
+                  :aria-pressed="locale === opt.value"
                 >
                   <LanguageFlag :lang="opt.flag" class="h-3.5 w-3.5" />
                   <span>{{ opt.label }}</span>

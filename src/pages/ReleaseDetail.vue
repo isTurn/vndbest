@@ -73,12 +73,12 @@ const fetchReleaseDetail = async () => {
         image: getReleaseImageUrl(release.value) || ''
       })
     } else {
-      error.value = t('vn.not_found')
+      error.value = t('vn.releases.empty')
     }
   } catch (err) {
     if (!owns()) return
     console.error('Failed to fetch release detail:', err)
-    error.value = translateError(err, t, 'vn.not_found')
+    error.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (!owns()) return
     loading.value = false
@@ -126,6 +126,7 @@ const isCurrentReleaseFavorite = computed(() => {
 
 function handleToggleReleaseFavorite() {
   if (!release.value?.id) return
+  const wasFavorite = isCurrentReleaseFavorite.value
   const isFav = toggleFavorite({
     id: release.value.id,
     type: 'release',
@@ -137,6 +138,7 @@ function handleToggleReleaseFavorite() {
       released: release.value.released
     }
   })
+  if (isFav === wasFavorite) return
   showToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
@@ -225,7 +227,7 @@ watch(
 
     <!-- 错误处理 -->
     <div v-else-if="error || !release" class="text-center py-12 text-sm text-neutral-400 dark:text-neutral-500">
-      {{ error || t('vn.not_found') }}
+      {{ error || t('vn.releases.empty') }}
       <div class="mt-4">
         <button @click="fetchReleaseDetail" class="rounded-lg bg-neutral-900 px-4 py-2 text-white text-xs font-bold dark:bg-neutral-100 dark:text-neutral-900 active:scale-95 transition">
           {{ t('common.retry') }}

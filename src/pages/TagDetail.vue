@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { createDetailRequests } from '@/utils/detailRequests'
+import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { CapacitorHttp } from '@capacitor/core'
@@ -99,7 +99,7 @@ async function fetchTag() {
       tag.value = item
       currentLoadedId.value = tagId.value
     } else {
-      tagError.value = t('vn.not_found')
+      tagError.value = t('tag.no_results')
     }
   } catch (err) {
     if (!owns()) return
@@ -131,11 +131,10 @@ async function fetchVns(reset = true) {
       reverse: reverse.value
     })
     if (!owns()) return
-    if (!Array.isArray(res?.results)) throw new Error('Invalid list response')
+    const merged = mergeDetailPage(vns.value, res)
+    vns.value = merged.rows
+    vnsHasMore.value = merged.more
     page.value = nextPage
-    const list = res.results
-    vns.value = reset ? list : [...vns.value, ...list]
-    vnsHasMore.value = !!res?.more
   } catch (err) {
     if (!owns()) return
     console.error('获取标签作品失败:', err)
@@ -330,7 +329,7 @@ watch(locale, () => {
               v-else-if="vns.length === 0"
               class="py-10 text-center text-xs text-neutral-400 dark:text-neutral-500"
             >
-              {{ t('tag.no_results') }}
+              {{ t('vn.relations_empty_title') }}
             </div>
             <VnList
               v-else

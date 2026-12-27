@@ -188,9 +188,14 @@ async function load(append = false, refresh = false, retryOnly = false) {
     if (run !== generation) return
     const previous = append ? items.value : []
     const seen = new Set(previous.map(v => v.id))
-    const next = res.results.map((vn, i) => ({ ...vn, rank: page * params.results + i + 1 })).filter(v => !seen.has(v.id))
+    const next = []
+    for (const [i, vn] of res.results.entries()) {
+      if (seen.has(vn.id)) continue
+      seen.add(vn.id)
+      next.push({ ...vn, rank: page * params.results + i + 1 })
+    }
     items.value = [...previous, ...next]
-    more.value = !!res.more
+    more.value = !!res.more && res.results.length > 0
     page++
   } catch (err) {
     if (run === generation) error.value = translateError(err, t)
@@ -219,7 +224,8 @@ watch([tab, year], () => load())
 onIonViewWillEnter(() => {
   active = true
   loggedIn.value = !!localStorage.getItem('vndb_api_token')?.trim()
-  if (personal.value || !items.value.length) load()
+  // A refresh interrupted by navigation can leave old rows visible with no committed page.
+  if (personal.value || !items.value.length || page === 0) load()
 })
 onIonViewWillLeave(() => {
   active = false

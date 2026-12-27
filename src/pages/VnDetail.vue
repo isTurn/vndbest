@@ -23,6 +23,7 @@ import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import ErrorState from '@/components/ErrorState.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
 import OfflineButton from '@/components/OfflineButton.vue'
@@ -73,6 +74,10 @@ onIonViewWillLeave(() => {
   requests.invalidate()
   if (showImageLightbox.value) closeLightbox(true)
   showEditModal.value = false
+  showStatusActionSheet.value = false
+  showLengthVote.value = false
+  showSpoilerConfirm.value = false
+  showTraitSpoilerConfirm.value = false
   document.body.style.overflow = ''
 })
 onUnmounted(requests.invalidate)
@@ -94,6 +99,8 @@ const quotes = ref([])
 const loading = ref(true)
 const charactersLoading = ref(true)
 const quotesLoading = ref(true)
+const charactersError = ref('')
+const quotesError = ref('')
 const error = ref(null)
 const quoteTranslations = ref({})
 
@@ -106,6 +113,7 @@ const isCurrentVnFavorite = computed(() => {
 
 function handleToggleVnFavorite() {
   if (!vn.value?.id) return
+  const wasFavorite = isCurrentVnFavorite.value
   const isFav = toggleFavorite({
     id: vn.value.id,
     type: 'vn',
@@ -124,6 +132,7 @@ function handleToggleVnFavorite() {
       }
     }
   })
+  if (isFav === wasFavorite) return
   showGlobalToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
 }
 
@@ -852,6 +861,7 @@ const confirmSpoilerLevel = () => {
 
 // 点开大图查看器
 const openLightbox = (index, imagesArray) => {
+  if (showImageLightbox.value) return
   const selected = imagesArray[index]
   const allowed = imagesArray.filter(img => getLightboxImageAction(img) !== 'hide')
   const selectedIndex = allowed.indexOf(selected)
@@ -866,6 +876,7 @@ const openLightbox = (index, imagesArray) => {
   document.body.style.overflow = 'hidden'
   // Ionic 的实际滚动容器在 ion-content 内部，需要单独禁用
   nextTick(() => {
+    if (!showImageLightbox.value) return
     const ionContent = ionContentRef.value?.$el || ionContentRef.value
     if (ionContent) {
       ionContent.style.setProperty('--overflow', 'hidden')
@@ -895,6 +906,7 @@ const closeLightbox = (fromPopState = false) => {
   }
 
   showImageLightbox.value = false
+  cancelAnimationFrame(pendingScrollRaf)
   revealedLightboxKey.value = ''
   // 恢复背景滚动
   document.body.style.overflow = ''
@@ -1364,8 +1376,20 @@ const loadVnDetail = async (id) => {
   if (requests.activeId() !== id) return
   requests.invalidate()
   const owns = requests.begin('detail')
+  if (vn.value?.id !== id) {
+    setCrossSearchMode('title')
+    showCrossSearch.value = route.query?.cross === '1'
+    traitSpoilerLevel.value = 0
+    showTraitSexual.value = false
+    expandedCharIds.value.clear()
+    notesExpanded.value = false
+    isDescriptionExpanded.value = false
+    descriptionSectionOpen.value = false
+  }
   currentLoadedId.value = null
   vn.value = null
+  charactersError.value = quotesError.value = ''
+  charactersLoading.value = quotesLoading.value = true
   characters.value = []
   quotes.value = []
   collectionEntry.value = null
@@ -1431,7 +1455,7 @@ const loadVnDetail = async (id) => {
   } catch (err) {
     if (!owns()) return
     console.error('获取VN详情失败:', err)
-    error.value = translateError(err, t, 'vn.not_found')
+    error.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (owns()) loading.value = false
   }
@@ -1526,21 +1550,17 @@ const loadCharacters = async (id) => {
   if (!requests.activeId() || (id && requests.activeId() !== id)) return
   const owns = requests.begin('characters')
   charactersLoading.value = true
+  charactersError.value = ''
   try {
     const data = await getVnCharacters(id)
     if (!owns()) return
-    if (data && data.results) {
-      // 按照重要程度排序: main -> primary -> side -> appears
-      const roleWeight = { 'main': 4, 'primary': 3, 'side': 2, 'appears': 1 }
-      characters.value = data.results.sort((a, b) => {
-        const roleA = a.vns?.find(v => v.id === id || v.id === vn.value?.id)?.role || 'appears'
-        const roleB = b.vns?.find(v => v.id === id || v.id === vn.value?.id)?.role || 'appears'
-        return (roleWeight[roleB] || 0) - (roleWeight[roleA] || 0)
-      })
-    }
+    if (!Array.isArray(data?.results)) throw new Error()
+    const roleWeight = { main: 4, primary: 3, side: 2, appears: 1 }
+    const weight = character => roleWeight[character.vns?.find(v => v.id === id)?.role] || 1
+    characters.value = [...data.results].sort((a, b) => weight(b) - weight(a))
   } catch (err) {
     if (!owns()) return
-    console.error('获取Characters失败:', err)
+    charactersError.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (!owns()) return
     charactersLoading.value = false
@@ -1552,15 +1572,15 @@ const loadQuotes = async (id) => {
   if (!requests.activeId() || (id && requests.activeId() !== id)) return
   const owns = requests.begin('quotes')
   quotesLoading.value = true
+  quotesError.value = ''
   try {
     const data = await getVnQuotes(id)
     if (!owns()) return
-    if (data && data.results) {
-      quotes.value = data.results
-    }
+    if (!Array.isArray(data?.results)) throw new Error()
+    quotes.value = data.results
   } catch (err) {
     if (!owns()) return
-    console.error('获取Quotes失败:', err)
+    quotesError.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (!owns()) return
     quotesLoading.value = false
@@ -2011,6 +2031,7 @@ onUnmounted(stopAccountScope)
           :allReleasePages="allReleasePages" :releases="releases" :allCovers="allCovers"
           :filteredCovers="filteredCovers" :openLightbox="openLightbox" />
         <!-- 3. 关联角色 Tab (展示更饱满的角色背景、属性三围，采用 Notion 网格卡片) -->
+        <ErrorState v-else-if="activeTab === 'characters' && charactersError" compact :message="charactersError" @retry="loadCharacters(vn.id)" />
         <CharacterTab v-else-if="activeTab === 'characters'"
           :charactersLoading="charactersLoading" :characters="characters"
           :handleSelectTraitSpoiler="handleSelectTraitSpoiler" :traitSpoilerLevel="traitSpoilerLevel"
@@ -2031,6 +2052,7 @@ onUnmounted(stopAccountScope)
         <ScreenshotTab v-else-if="activeTab === 'screenshots'"
           :vn="vn" :openLightbox="openLightbox" />
         <!-- 7. 精选摘录 Tab (Quotes) -->
+        <ErrorState v-else-if="activeTab === 'quotes' && quotesError" compact :message="quotesError" @retry="loadQuotes(vn.id)" />
         <QuoteTab v-else-if="activeTab === 'quotes'"
           :quotesLoading="quotesLoading" :quotes="quotes" :copyQuote="copyQuote"
           :quoteTranslations="quoteTranslations" :translateQuote="translateQuote" :copiedQuoteId="copiedQuoteId" />

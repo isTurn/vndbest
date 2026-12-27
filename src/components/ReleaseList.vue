@@ -93,7 +93,8 @@ const normalizeLayout = (layout) => {
   return ['list', 'list_compact', 'waterfall', 'text'].includes(layout) ? layout : 'list'
 }
 
-const savedLayout = localStorage.getItem(props.storageKey)
+let savedLayout
+try { savedLayout = localStorage.getItem(props.storageKey) } catch { /* Use the default layout. */ }
 const layoutMode = ref(normalizeLayout(props.forceLayout || savedLayout || props.defaultLayout))
 
 // 从 layoutMode 派生布局状态
@@ -115,7 +116,7 @@ function setMainLayout(mode) {
   } else {
     layoutMode.value = mode
   }
-  localStorage.setItem(props.storageKey, layoutMode.value)
+  try { localStorage.setItem(props.storageKey, layoutMode.value) } catch { /* Keep the layout for this session. */ }
 }
 
 // ── 数据处理 ──

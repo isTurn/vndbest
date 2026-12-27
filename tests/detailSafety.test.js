@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as vue from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import { createDetailRequests } from '../src/utils/detailRequests.js'
+import { createDetailRequests, mergeDetailPage } from '../src/utils/detailRequests.js'
 import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
@@ -25,7 +25,7 @@ function mount(name, expose, overrides = {}) {
   const empty = async () => ({ results: [], more: false })
   const mocks = {
     ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
-    createDetailRequests, manualLabelIds, labelSelectionPatch, useVnReleases,
+    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),
     useI18n: () => ({ t: key => key, locale }),
     useTranslation: () => ({}), useImageLoader: () => ({}),
@@ -152,6 +152,56 @@ for (const [name, fn, rows] of [['Producer', 'fetchList', 'items'], ['Staff', 'f
   assert.deepEqual(component.state[rows].value.map(r => r.id), ['sorted'])
   assert.equal(component.state.page.value, 1)
   component.dispose()
+})
+
+test('overlapping detail pages keep one row per ID and an empty page stops loading', () => {
+  const merged = mergeDetailPage([{ id: 'v1' }, { id: 'v2' }], {
+    results: [{ id: 'v2', title: 'updated' }, { id: 'v3' }, { id: 'v3' }], more: true
+  })
+  assert.deepEqual(merged.rows, [{ id: 'v1' }, { id: 'v2', title: 'updated' }, { id: 'v3' }])
+  assert.equal(merged.more, true)
+  assert.equal(mergeDetailPage(merged.rows, { results: [], more: true }).more, false)
+  assert.throws(() => mergeDetailPage(merged.rows, { results: [null] }))
+})
+
+test('VN character and quote failures retry independently and switching works clears filters', async () => {
+  let fail = true
+  const component = mount('Vn', [
+    'charactersError', 'quotesError', 'loadCharacters', 'loadQuotes', 'characters', 'quotes',
+    'crossSearchPickedTitle', 'traitSpoilerLevel', 'expandedCharIds'
+  ], {
+    getVnDetail: async id => ({ results: [{ id }] }),
+    getVnCharacters: async () => {
+      if (fail) throw new Error('characters offline')
+      return { results: [{ id: 'c1' }] }
+    },
+    getVnQuotes: async () => {
+      if (fail) throw new Error('quotes offline')
+      return { results: [{ id: 'q1' }] }
+    }
+  })
+  try {
+    await flush()
+    const { state } = component
+    assert.equal(state.charactersError.value, 'characters offline')
+    assert.equal(state.quotesError.value, 'quotes offline')
+    fail = false
+    await state.loadCharacters('v1')
+    assert.equal(state.charactersError.value, '')
+    assert.equal(state.characters.value[0].id, 'c1')
+    assert.equal(state.quotesError.value, 'quotes offline')
+    await state.loadQuotes('v1')
+    assert.equal(state.quotesError.value, '')
+    assert.equal(state.quotes.value[0].id, 'q1')
+    state.crossSearchPickedTitle.value = 'First title'
+    state.traitSpoilerLevel.value = 2
+    state.expandedCharIds.value.add('c1')
+    component.route.params.id = 'v2'
+    await flush()
+    assert.equal(state.crossSearchPickedTitle.value, '')
+    assert.equal(state.traitSpoilerLevel.value, 0)
+    assert.equal(state.expandedCharIds.value.size, 0)
+  } finally { component.dispose() }
 })
 
 for (const name of ['Vn', 'Character', 'Tag', 'Trait']) test(`${name} translation rejects locale round trips and releases its spinner`, async () => {

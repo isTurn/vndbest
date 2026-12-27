@@ -69,6 +69,7 @@ const folderCovers = computed(() => {
 const folderName = ref('')
 const folderId = ref(null)
 const folderError = ref('')
+const folderRevision = ref(0)
 const active = ref(false)
 const dirty = ref(false)
 let account, labelRequest = 0, operationId = 0
@@ -94,8 +95,12 @@ const searchHint = computed(() => cloud.value
 const canUndo = ref(false)
 const dragged = ref(null)
 function undo() {
-  if (!undoLocal()) showToast(w('列表已变化','List changed','リストが変更されました'),'error')
-  canUndo.value = false
+  try {
+    if (!undoLocal()) showToast(w('列表已变化','List changed','リストが変更されました'),'error')
+    canUndo.value = false
+  } catch {
+    // replaceFavorites reports the write failure. Keep the undo available for retry.
+  }
 }
 function parentOptions(folder) {
   const blocked = new Set([folder.id])
@@ -280,8 +285,10 @@ function changeQuery(id, sort = sortBy.value, desc = reverse.value) {
   activeLabel.value = id
   sortBy.value = sort
   reverse.value = desc
-  localStorage.setItem('vndb_list_sort', sort)
-  localStorage.setItem('vndb_list_reverse', String(desc))
+  try {
+    localStorage.setItem('vndb_list_sort', sort)
+    localStorage.setItem('vndb_list_reverse', String(desc))
+  } catch { /* Keep the current view usable when preferences cannot be saved. */ }
   dirty.value = false
   endSelection()
   if (cloud.value && loggedIn.value) fetchPage(true)
@@ -307,6 +314,17 @@ function editFolder(folder) {
   folderName.value = folder?.label || ''
   folderError.value = ''
 }
+function updateFolder(id, patch, position) {
+  if (busy.value || cloud.value || syncAccount()) return
+  try {
+    moveFolder(id, patch, position)
+    folderError.value = ''
+  } catch {
+    // Restore native input values from the last saved folder after a failed edit.
+    folderRevision.value++
+    folderError.value = c('storageError')
+  }
+}
 function commitFolder() {
   if (syncAccount() || cloud.value || busy.value) return
   try {
@@ -324,13 +342,28 @@ function removeFolder(id) {
   } catch { folderError.value = c('storageError') }
 }
 
-async function downloadSelected() {
-  if (busy.value || !selectedItems.value.length || syncAccount()) return
+function downloadSelected() {
+  return download(selectedItems.value)
+}
+function downloadFolder(id) {
+  const rows = localItems.value.filter(row => row.labels.some(label => label.id === id))
+  return download(rows, true)
+}
+async function download(rows, openQueue = false) {
+  if (busy.value || !active.value || syncAccount()) return
+  if (!rows.length) return showToast(t('list.empty_title'), 'info')
+  const ticket = ++operationId
+  busy.value = true
   try {
-    const count = await enqueueOffline(selectedItems.value.map(row => row.id))
+    const count = await enqueueOffline(rows.map(row => row.id))
+    if (ticket !== operationId || account !== session()) return
+    if (openQueue) return router.push('/offline')
     showToast(count ? w(`已加入离线队列：${count} 部`, `Queued offline: ${count}`, `オフラインに追加：${count}`) : w('所选作品已在队列中', 'Selected titles are already queued', '選択した作品は追加済みです'), 'success')
   } catch {
+    if (ticket !== operationId || account !== session()) return
     showToast(w('无法加入离线队列，请检查账号和存储空间', 'Could not queue offline downloads. Check account and storage.', 'オフラインに追加できません。アカウントと空き容量を確認してください。'), 'error')
+  } finally {
+    if (ticket === operationId) busy.value = false
   }
 }
 async function exportSelected() {
@@ -481,17 +514,17 @@ async function perform(action) {
               <button v-if="folderId" type="button" class="control" @click="editFolder()">{{ t('common.cancel') }}</button>
             </form>
             <p v-if="folderError" role="alert" class="text-xs text-red-500">{{ folderError }}</p>
-            <div v-for="(f,index) in folders" :key="f.id" class="flex flex-wrap items-center gap-2" draggable="true" @dragstart="dragged = f.id" @dragover.prevent @drop.prevent="moveFolder(dragged,{},index)">
-              <button :disabled="!index" @click="moveFolder(f.id,{},index-1)">↑</button>
-              <input type="color" class="w-7" :value="f.color || '#0d9488'" @change="moveFolder(f.id,{ color:$event.target.value })" />
-              <input class="w-12" maxlength="4" :value="f.icon" placeholder="★" @change="moveFolder(f.id,{ icon:$event.target.value })" />
-              <select v-if="folderCovers.has(f.id) || f.cover" class="max-w-28 dark:bg-neutral-800" :value="f.cover || ''" @change="moveFolder(f.id,{ cover:$event.target.value })">
+            <div v-for="(f,index) in folders" :key="f.id + ':' + folderRevision" class="flex flex-wrap items-center gap-2" draggable="true" @dragstart="dragged = f.id" @dragend="dragged = null" @dragover.prevent @drop.prevent="updateFolder(dragged,{},index)">
+              <button :disabled="!index" @click="updateFolder(f.id,{},index-1)">↑</button>
+              <input type="color" class="w-7" :value="f.color || '#0d9488'" @change="updateFolder(f.id,{ color:$event.target.value })" />
+              <input class="w-12" maxlength="4" :value="f.icon" placeholder="★" @change="updateFolder(f.id,{ icon:$event.target.value })" />
+              <select v-if="folderCovers.has(f.id) || f.cover" class="max-w-28 dark:bg-neutral-800" :value="f.cover || ''" @change="updateFolder(f.id,{ cover:$event.target.value })">
                 <option value="">{{ w('选择封面','Choose cover','表紙を選択') }}</option>
                 <option v-for="vn in folderCovers.get(f.id)" :key="vn.id" :value="vn.id">{{ vn.title }}</option>
               </select>
               <span class="min-w-0 flex-1 truncate">{{ f.label }}</span>
-              <select class="max-w-28 dark:bg-neutral-800" :value="f.parent || ''" @change="moveFolder(f.id,{ parent:Number($event.target.value) })"><option value="">/</option><option v-for="p in parentOptions(f)" :key="p.id" :value="p.id">{{ p.label }}</option></select>
-              <button class="control" @click="enqueueOffline(localItems.filter(r=>r.labels.some(l=>l.id===f.id)).map(r=>r.id)).then(()=>router.push('/offline'))">↓</button>
+              <select class="max-w-28 dark:bg-neutral-800" :value="f.parent || ''" @change="updateFolder(f.id,{ parent:Number($event.target.value) })"><option value="">/</option><option v-for="p in parentOptions(f)" :key="p.id" :value="p.id">{{ p.label }}</option></select>
+              <button class="control" :disabled="busy" :aria-label="w('离线下载', 'Download offline', 'オフライン保存')" @click="downloadFolder(f.id)">↓</button>
               <button class="control" @click="editFolder(f)">{{ c('rename') }}</button>
               <button class="control text-red-500" @click="removeFolder(f.id)">{{ t('common.remove') }}</button>
             </div>

@@ -39,7 +39,7 @@ export function useVnReleases(getReleaseList) {
           seen.add(row.id)
         }
       }
-      page.more = !!data.more
+      page.more = !!data.more && data.results.length > 0
       page.next++
     } catch (err) {
       page.error = err

@@ -792,12 +792,14 @@ export async function getUserListTotal(hint, valid) {
  * GET /ulist_labels
  */
 export async function getUserListLabels(userId = null, { counts = false } = {}) {
-  const currentUserId = userId || localStorage.getItem('vndb_user_id')
-  const query = new URLSearchParams()
-  if (currentUserId) query.set('user', currentUserId)
+  if (!userId) {
+    const scope = await resolveListUser()
+    if (!isCurrentAccountScope(scope)) throw new Error('Account changed')
+    userId = scope.account
+  }
+  const query = new URLSearchParams({ user: userId })
   if (counts) query.set('fields', 'count')
-  const path = '/ulist_labels' + (query.toString() ? '?' + query : '')
-  return request(path, {
+  return request('/ulist_labels?' + query, {
     method: 'GET'
   })
 }

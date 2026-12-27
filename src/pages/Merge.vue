@@ -17,8 +17,15 @@ function choose(side) {
   }
 }
 function toggleAuto(event) {
-  auto.value = event.target.checked
-  localStorage.setItem(accountStorageKey('vndbest_auto_merge'), auto.value ? '1':'0')
+  const checked = event.target.checked
+  try {
+    localStorage.setItem(accountStorageKey('vndbest_auto_merge'), checked ? '1' : '0')
+    auto.value = checked
+    message.value = ''
+  } catch {
+    event.target.checked = auto.value
+    message.value = w('自动同步设置保存失败', 'Could not save the auto-sync setting', '自動同期の設定を保存できませんでした')
+  }
 }
 async function run(apply = false) {
   if (busy.value || (apply && !confirm(w('按选择写入本地和云端？','Write selected changes?','選択した変更を書き込みますか？')))) return
@@ -52,6 +59,7 @@ async function run(apply = false) {
   } finally { if (active()) busy.value = false }
 }
 onIonViewWillEnter(() => {
+  message.value = ''
   history.value = log(captureAccountScope())
   auto.value = localStorage.getItem(accountStorageKey('vndbest_auto_merge')) === '1'
 })

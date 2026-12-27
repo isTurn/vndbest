@@ -13,6 +13,10 @@ export function readJson<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback }
   catch { return fallback }
 }
+const numericRanges: Partial<Record<keyof Options, [number, number]>> = {
+  size: [13, 23], weight: [300, 700], spacing: [1, 2.5],
+  opacity: [20, 100], shade: [0, 90], cache: [0, 1024]
+}
 const deviceKey = 'vndbest_options_v1'
 const displayKey = 'vndbest_display_v1'
 const localOnly = new Set(['offlineAuto', 'journalPrivate', 'timerNotice', 'alerts', 'characters', 'releases', 'covers', 'hdWifi', 'cache'])
@@ -21,7 +25,10 @@ const display = readJson<Partial<Options>>(displayKey, {})
 export const options = reactive({ ...defaults })
 export function setOption<K extends keyof Options>(name: K, value: Options[K], persist = true) {
   if (typeof value !== typeof defaults[name]) return
-  if (typeof value === 'number' && (!Number.isFinite(value) || value < 0 || value > 1024)) return
+  if (typeof value === 'number') {
+    const range = numericRanges[name]
+    if (!range || !Number.isFinite(value) || value < range[0] || value > range[1]) return
+  }
   if (name === 'accent' && !/^#[a-f0-9]{6}$/i.test(String(value))) return
   if (name === 'tab' && !['/list','/records','/translations','/discover'].includes(String(value))) return
   if (name === 'dashboard' && !['browse','minimal','collect','play'].includes(String(value))) return
