@@ -202,10 +202,10 @@ test('first mount open=true initializes draft; reorder and presets save normaliz
   assert.equal(s.draft.value.length, 6)
   let completed
   c.find('ion-reorder-group').props.onIonReorderEnd({ detail: { from: 0, to: 2, complete: value => { completed = value } } })
-  assert.equal(s.draft.value[2].id, 'stats')
+  assert.equal(s.draft.value[2].id, 'recent')
   assert.equal(completed, false)
   s.move(2, 0)
-  assert.equal(s.draft.value[0].id, 'stats')
+  assert.equal(s.draft.value[0].id, 'recent')
   s.draft.value = layout.presetLayout('compact')
   s.draft.value[0].count = 999
   const expected = layout.normalizeLayout(s.draft.value)

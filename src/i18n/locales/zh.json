@@ -31,7 +31,7 @@
   "settings": {
     "preferences": "偏好与数据",
     "sync_center": "同步中心",
-    "search_sections": "搜索设置分类",
+    "search_sections": "搜索设置和偏好",
     "title": "设置",
     "description": "配置 VNDB 客户端设置",
     "account_sync": "账户与同步",

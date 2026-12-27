@@ -10,6 +10,9 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import SettingMatches from '@/components/SettingMatches.vue'
+import SettingsNav from '@/components/SettingsNav.vue'
+import AppearanceSample from '@/components/AppearanceSample.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -463,7 +466,7 @@ function goToLogin() {
 }
 
 // ====== 本地收藏管理 ======
-const { favorites: favList, counts: favCounts, removeFavorite: removeFav, clearFavorites: clearFavs } = useFavorites()
+const { favorites: favList, counts: favCounts, removalUndo, removeFavorite: removeFav, clearFavorites: clearFavs } = useFavorites()
 const favActiveType = ref('all')
 const favFilterTypes = computed(() => [
   { key: 'all', label: `${t('favorites.all')} (${favCounts.value.all})` },
@@ -499,12 +502,14 @@ function handleNavigateFavorite(item) {
 
 function handleRemoveFavorite(id, event) {
   event?.stopPropagation?.()
-  if (removeFav(id)) showToast(t('common.favorite_removed'), 'info')
+  const undo = removalUndo(new Set([id]))
+  if (removeFav(id)) showToast(t('common.favorite_removed'), 'info', 4500, undo)
 }
 
 function handleClearAllFavorites() {
   if (confirm(t('favorites.clear_confirm_message'))) {
-    if (clearFavs('all')) showToast(t('favorites.empty'), 'info')
+    const undo = removalUndo(new Set(favList.value.map(row => row.id)))
+    if (clearFavs('all')) showToast(t('favorites.empty'), 'info', 4500, undo)
   }
 }
 
@@ -526,6 +531,8 @@ const themeOptions = [
       :on-back="activeSection !== 'root' ? goBackToRoot : undefined"
     />
     <ion-content>
+      <div class="settings-frame">
+      <SettingsNav />
       <div
         class="page-container space-y-4"
         :class="activeSection === 'root' ? 'pb-24' : 'pb-8'"
@@ -559,6 +566,7 @@ const themeOptions = [
         </div>
 
         <template v-if="activeSection === 'root'">
+          <SettingMatches v-if="settingsQuery.trim()" :query="settingsQuery" :other-results="!!(filteredSections.length || showAccount || settingsShortcuts.length)" />
           <div v-if="settingsShortcuts.length" class="grid grid-cols-2 gap-3">
             <button v-for="shortcut in settingsShortcuts" :key="shortcut.path" @click="router.push(shortcut.path)"
               class="flex items-center justify-center gap-2 rounded-2xl py-3 px-2 text-sm font-semibold bg-[var(--accent-soft)] text-[var(--accent-ink)] active:opacity-75">
@@ -626,6 +634,8 @@ const themeOptions = [
         </template>
 
         <template v-else-if="activeSection === 'appearance'">
+          <AppearanceSample />
+          <button class="text-sm font-semibold text-[var(--accent-ink)]" @click="router.push('/preferences')">{{ t('settings.preferences') }} ›</button>
           <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-xs space-y-4">
             <h2 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200 border-b border-neutral-100 dark:border-neutral-700/50 pb-2">{{ t('settings.system_preferences') }}</h2>
 
@@ -931,6 +941,7 @@ const themeOptions = [
           :MAINTAINERS="MAINTAINERS" :REPO_URL="REPO_URL" :REPO_LABEL="REPO_LABEL"
           :UPSTREAM_REPO_URL="UPSTREAM_REPO_URL" :UPSTREAM_REPO_LABEL="UPSTREAM_REPO_LABEL"
           :THIRD_PARTY_CREDITS="THIRD_PARTY_CREDITS" />
+      </div>
       </div>
     </ion-content>
 

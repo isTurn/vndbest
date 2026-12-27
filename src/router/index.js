@@ -269,6 +269,8 @@ router.afterEach((to, from, failure) => {
   // 新页面首次加载已经在顶部，延迟重置会打断用户刚开始的滚动。
   if (failure || from === START_LOCATION) return
   const navigation = scrollNavigation
+  // Opening a side pane keeps the master list and its virtual scroll anchor alive.
+  if (to.path === from.path && to.query?.preview !== from.query?.preview) return
   const hasSavedPos = scrollPositions.has(to.fullPath)
   const applyScroll = () => {
     // A path check alone cannot distinguish A -> B -> A from the first A.

@@ -96,7 +96,12 @@ const clean = text => (text || '').replace(/\[spoiler\][\s\S]*?(?:\[\/spoiler\]|
         <p class="text-xs text-neutral-500 my-2">{{ w('资料在本机同环境的账号间共享，下载队列按账号保存。', 'Copies are shared on this device within each environment. Queues are account-specific.', '保存データは端末内の同じ環境で共有され、キューはアカウント別です。') }}</p>
         <button v-if="error" @click="reload++" class="py-6 text-rose-500">{{ w('存储出错，点击重试', 'Storage error · Retry', '保存エラー・再試行') }}</button>
         <p v-else-if="loading" class="py-8 text-center">…</p>
-        <p v-else-if="!visible.length" class="py-12 text-center text-neutral-500">{{ rows.length ? w('没有匹配项', 'No matches', '該当なし') : w('在作品详情点「保存离线资料」，即可在这里离线阅读。', 'Select Save offline on a novel page to read it here.', '作品ページでオフライン保存してください。') }}</p>
+        <div v-else-if="!visible.length" class="empty-view">
+          <Icon icon="lucide:download" />
+          <p>{{ rows.length ? w('没有匹配项', 'No matches', '該当なし') : w('在作品详情点「保存离线资料」，即可在这里离线阅读。', 'Select Save offline on a novel page to read it here.', '作品ページでオフライン保存してください。') }}</p>
+          <button v-if="query" class="action" @click="query = ''">{{ $t('common.clear') }}</button>
+          <router-link v-else class="action" to="/library">{{ $t('nav.library') }}</router-link>
+        </div>
         <div v-else class="flex flex-wrap items-center gap-x-4 text-xs text-teal-700 dark:text-teal-300">
           <button class="py-2" @click="selected = selected.length ? [] : visible.map(b => b.id)">{{ selected.length ? w('取消选择', 'Clear selection', '選択解除') : w('全选结果', 'Select results', '結果をすべて選択') }}</button>
           <template v-if="selected.length">

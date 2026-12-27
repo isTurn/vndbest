@@ -31,7 +31,7 @@
   "settings": {
     "preferences": "Preferences & data",
     "sync_center": "Sync center",
-    "search_sections": "Search settings categories",
+    "search_sections": "Search settings and preferences",
     "title": "Settings",
     "description": "Configure VNDB client settings",
     "account_sync": "Account & Sync",

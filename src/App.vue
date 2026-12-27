@@ -1,12 +1,14 @@
 <script setup>
+import { previewSources } from '@/utils/preview'
 import { options } from './utils/options'
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { defineAsyncComponent, computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { documents } from '@/utils/saveFile'
 import { vndbPaths } from '@/utils/vndbLink'
 import { useWords } from '@/composables/useWords'
 import { useFollowing } from '@/composables/useFollowing'
 import { autoBackup } from '@/utils/localArchive'
+import ScrollTop from '@/components/ScrollTop.vue'
 import GlobalPlayTimer from '@/components/GlobalPlayTimer.vue'
 import { usePlayLog } from '@/composables/usePlayLog'
 
@@ -53,10 +55,17 @@ import { useToast } from '@/composables/useToast'
 
 installTheme()
 const { hasCustomBackground, backgroundLayerStyle } = useBackground()
-const { toastVisible, toastMessage, toastType } = useToast()
+const { toastVisible, toastMessage, toastType, toastAction, runToastAction } = useToast()
 
 const route = useRoute()
 const router = useRouter()
+const DetailPane = defineAsyncComponent(() => import('./components/DetailPane.vue'))
+const narrowScreen = window.matchMedia('(max-width: 63.99rem), (max-height: 32rem)')
+const narrow = ref(narrowScreen.matches)
+function resized() { narrow.value = narrowScreen.matches }
+narrowScreen.addEventListener('change', resized)
+onBeforeUnmount(() => narrowScreen.removeEventListener('change', resized))
+const preview = computed(() => typeof route.query.preview === 'string' && /^v[1-9]\d*$/.test(route.query.preview) && previewSources.has(route.path) ? route.query.preview : '')
 const { t } = useI18n()
 
 const toastIcon = computed(() => {
@@ -92,7 +101,7 @@ function navigate(path) {
 </script>
 
 <template>
-  <ion-app class="font-sans antialiased" :class="{ 'has-play-timer': timer, 'has-tabs': showTabBar }">
+  <ion-app class="font-sans antialiased" :class="{ 'has-play-timer': timer, 'has-tabs': showTabBar, 'has-preview': preview }">
     <!-- 全局自定义背景：始终 object-cover，可调透明度 + 高斯模糊 -->
     <div
       v-if="hasCustomBackground"
@@ -102,7 +111,9 @@ function navigate(path) {
       <div class="app-custom-bg__image" :style="backgroundLayerStyle" />
     </div>
 
-    <ion-router-outlet :animated="true" />
+    <ion-router-outlet :animated="true" :inert="preview && narrow ? true : undefined" />
+    <DetailPane v-if="preview" :key="preview" :id="preview" />
+    <ScrollTop :key="route.fullPath" :preview="!!preview" />
     <GlobalPlayTimer :above-tabs="showTabBar" />
 
     <div v-if="shared.length" class="fixed inset-0 z-[5000] flex items-end justify-center bg-black/50" @click.self="shared = []">
@@ -116,19 +127,20 @@ function navigate(path) {
       <Transition name="app-toast">
         <div
           v-if="toastVisible"
-          class="app-toast-box fixed z-[9999] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium pointer-events-none"
+          class="app-toast-box fixed z-[100000] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium pointer-events-none"
           :role="toastType === 'error' ? 'alert' : 'status'"
           :data-type="toastType"
         >
           <Icon :icon="toastIcon" class="size-5 shrink-0" />
-          {{ toastMessage }}
+          <span>{{ toastMessage }}</span>
+          <button v-if="toastAction" class="pointer-events-auto shrink-0 p-1 font-semibold text-[var(--accent-ink)]" @click="runToastAction">{{ w('撤销','Undo','元に戻す') }}</button>
         </div>
       </Transition>
     </Teleport>
 
     <!-- 底栏独立合成，避免跟随内容区的弹性滚动。 -->
     <nav
-      v-if="showTabBar"
+      v-if="showTabBar && !(preview && narrow)"
       class="app-tab-bar fixed bottom-0 left-0 right-0 z-50"
     >
       <div class="mx-auto max-w-3xl flex items-center px-2">
@@ -213,5 +225,26 @@ ion-app { --tab-height: 3.5rem; }
 .app-toast-leave-to {
   opacity: 0;
   transform: translateX(-50%) translateY(-8px);
+}
+.detail-pane { position: absolute; inset: 0; z-index: 30; background: var(--canvas); }
+@media (min-width: 64rem) and (min-height: 32.01rem) {
+  ion-app { --rail: 0px; --pane: min(44%, 32rem); }
+  ion-app.has-tabs { --rail: calc(5.1rem + var(--safe-left)); --tab-height: 0px; }
+  ion-app.has-tabs ion-router-outlet { left: var(--rail); width: auto; }
+  ion-app.has-tabs .app-tab-bar { top: 0; right: auto; width: var(--rail); border: 0; border-right: 1px solid var(--line); padding-right: 0; padding-top: var(--safe-area-inset-top, 0px); }
+  .app-tab-bar > div { flex-direction: column; height: 100%; gap: 1rem; justify-content: center; }
+  .app-tab-bar .app-tab { flex: none; flex-direction: column; height: auto; width: 100%; gap: .35rem; }
+  .app-tab .app-tab-icon { width: 3.2rem; height: 2.25rem; }
+  .app-tab-bar .app-tab > span:last-child { font-size: .75rem; }
+  ion-app.has-tabs .page-container { padding-bottom: 2rem; }
+  ion-app.has-preview ion-router-outlet { width: calc(var(--pane) - var(--rail)); right: auto; }
+  .has-preview .detail-pane { left: var(--pane); border-left: 1px solid var(--line); }
+  .has-preview .detail-pane .detail-columns { grid-template-columns: minmax(0, 1fr); gap: var(--space); }
+  .has-preview ion-router-outlet { --page-gutter: .875rem; }
+  .has-preview ion-router-outlet :is(.home-feed,.feed,.search-page.paired,.category-grid) { grid-template-columns: minmax(0,1fr); }
+  .has-preview ion-router-outlet .category-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .has-preview ion-router-outlet .feature-grid:not(.single) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .has-preview ion-router-outlet .dashboard { display: block; }
+  .has-preview ion-router-outlet .choice-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 </style>

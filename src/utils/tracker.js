@@ -20,6 +20,9 @@ export function mark(keyName, id) {
   if (!ids.delete(id)) ids.add(id)
   save({ ...tracking.value, [keyName]: [...ids] })
 }
+export function markRead(ids) {
+  save({ ...tracking.value, read: [...new Set([...tracking.value.read, ...ids])] })
+}
 function save(next) {
   writeAccountStorage(key, JSON.stringify(next))
   tracking.value = next

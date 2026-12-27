@@ -3,6 +3,8 @@ import { openDB } from 'idb'
 
 export const defaults = {
   size: 16, weight: 400, spacing: 1.5, accent: '#0d9488', opacity: 100, shade: 0,
+  density: 'standard', coverTint: true, coverSize: 100, columns: 0, tabletColumns: 0,
+  subtitles: true, personalRating: true, splitView: true,
   black: false, reduce: false, haptic: false, cache: 100, hdWifi: true,
   rating: true, date: true, length: true, badges: true, offlineAuto: false,
   characters: true, releases: true, covers: true, journalPrivate: false,
@@ -15,6 +17,7 @@ export function readJson<T>(key: string, fallback: T): T {
 }
 const numericRanges: Partial<Record<keyof Options, [number, number]>> = {
   size: [13, 23], weight: [300, 700], spacing: [1, 2.5],
+  coverSize: [75, 125], columns: [0, 6], tabletColumns: [0, 10],
   opacity: [20, 100], shade: [0, 90], cache: [0, 1024]
 }
 const deviceKey = 'vndbest_options_v1'
@@ -29,6 +32,8 @@ export function setOption<K extends keyof Options>(name: K, value: Options[K], p
     const range = numericRanges[name]
     if (!range || !Number.isFinite(value) || value < range[0] || value > range[1]) return
   }
+  if ((name === 'columns' || name === 'tabletColumns') && (!Number.isInteger(value) || value === 1)) return
+  if (name === 'density' && !['compact', 'standard', 'comfortable'].includes(String(value))) return
   if (name === 'accent' && !/^#[a-f0-9]{6}$/i.test(String(value))) return
   if (name === 'tab' && !['/list','/records','/translations','/discover'].includes(String(value))) return
   if (name === 'dashboard' && !['browse','minimal','collect','play'].includes(String(value))) return

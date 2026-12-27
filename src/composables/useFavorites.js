@@ -97,6 +97,17 @@ export function useFavorites() {
     try { commit(next); return true } catch { return false }
   }
 
+  function removalUndo(ids) {
+    const scope = captureAccountScope()
+    const removed = favorites.value.filter(item => ids.has(item.id))
+    return () => {
+      const list = favorites.value
+      const restore = removed.filter(item => !list.some(row => row.id === item.id))
+      if (!restore.length) return
+      try { commit([...restore, ...list], scope) } catch { /* commit reports the error */ }
+    }
+  }
+
   /**
    * 移除指定 ID 的收藏
    * @param {string} id
@@ -174,6 +185,7 @@ export function useFavorites() {
     counts,
     isFavorite,
     addFavorite,
+    removalUndo,
     removeFavorite,
     toggleFavorite,
     getByType,

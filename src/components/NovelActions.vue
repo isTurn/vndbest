@@ -1,4 +1,5 @@
 <script setup>
+import { IonModal, IonContent, onIonViewWillLeave } from '@ionic/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -24,6 +25,22 @@ const tracked = computed(() => tracking.value.watch.includes(props.vn.id))
 const w = useWords()
 const busy = ref(false)
 const expanded = ref(false)
+onIonViewWillLeave(() => { expanded.value = false })
+function toggleHidden() {
+  const before = picks.value
+  const id = props.vn.id
+  run(() => {
+    pick('skip', id)
+    const after = picks.value
+    if (!before.skip.includes(id)) {
+      expanded.value = false
+      showToast(w('已隐藏推荐','Recommendation hidden','非表示にしました'), 'info', 4500, () => {
+        if (picks.value !== after) return
+        run(() => pick('skip', id))
+      })
+    }
+  })
+}
 async function run(operation, success) {
   if (busy.value) return
   try {
@@ -58,6 +75,12 @@ async function copyTitle() {
 </script>
 <template>
   <div class="novel-actions text-xs" :class="{ compact: !quick }">
+    <button v-if="!quick" class="more-actions" :aria-expanded="expanded" @click="expanded = true">
+      {{ w('更多操作', 'More', 'その他') }} <Icon icon="lucide:chevron-down" />
+    </button>
+    <component :is="quick ? 'div' : IonModal" :is-open="expanded" class="novel-sheet" @willDismiss="expanded = false">
+    <component :is="quick ? 'div' : IonContent">
+    <div class="sheet-body" :class="{ compact: !quick }" @click="$event.target.closest('a') && (expanded = false)">
     <div class="comparison-row">
       <button class="compare-toggle" :aria-pressed="compared" :disabled="busy" @click="toggleCompare">
         <Icon :icon="compared ? 'lucide:check-circle' : 'lucide:layers'" />
@@ -67,10 +90,7 @@ async function copyTitle() {
       <router-link to="/compare" @click="emit('close')">
         {{ w('查看对比','View comparison','比較を見る') }}<Icon icon="lucide:chevron-right" />
       </router-link>
-      <button v-if="!quick" :aria-expanded="expanded" @click="expanded = !expanded">
-        {{ w('更多操作', 'More', 'その他') }}
-        <Icon :icon="expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'" />
-      </button>
+      <button v-if="!quick" :aria-label="t('common.cancel')" @click="expanded = false"><Icon icon="lucide:x" /></button>
     </div>
     <div v-show="quick || expanded" class="action-grid">
       <button v-if="quick" :disabled="busy || isFavorite(vn.id)" @click="run(save, t('common.favorite_added'))">
@@ -85,13 +105,16 @@ async function copyTitle() {
       <button :aria-pressed="liked" :disabled="busy" @click="run(() => pick('like',vn.id))">
         <Icon icon="lucide:heart" :class="{ 'fill-current': liked }" />{{ liked ? w('已喜欢','Liked','いいね済み') : w('喜欢','Like','好き') }}
       </button>
-      <button :aria-pressed="skipped" :disabled="busy" @click="run(() => pick('skip',vn.id))">
+      <button :aria-pressed="skipped" :disabled="busy" @click="toggleHidden">
         <Icon :icon="skipped ? 'lucide:eye' : 'lucide:eye-off'" />{{ skipped ? w('恢复推荐','Unhide','再表示') : w('不感兴趣','Hide','興味なし') }}
       </button>
       <button :disabled="busy" @click="copyTitle"><Icon icon="lucide:copy" />{{ w('复制标题','Copy title','タイトルをコピー') }}</button>
       <button :disabled="busy" @click="run(() => shareCard(vn))"><Icon icon="lucide:share-2" />{{ w('分享卡片','Save card','カード保存') }}</button>
     </div>
     <slot v-if="expanded" />
+    </div>
+    </component>
+    </component>
   </div>
 </template>
 
@@ -116,17 +139,22 @@ async function copyTitle() {
 .comparison-row :deep(svg), .action-grid :deep(svg) { flex: none; width: 1.1rem; height: 1.1rem; }
 .action-grid :is(button,a) { flex-direction: column; font-size: .68rem; padding-inline: .1rem; }
 .action-grid :deep(svg) { color: var(--muted); }
-.novel-actions button:disabled { opacity: .55; }
-.compact { padding: .2rem; background: var(--panel); border: 1px solid var(--line); border-radius: .875rem; }
+.sheet-body button:disabled { opacity: .55; }
+.compact { padding: 0; container-type: normal; }
+.more-actions { display: flex; align-items: center; gap: .3rem; min-height: 2.35rem; justify-content: center; width: 100%; border-radius: .75rem; font-weight: 600; background: var(--accent-soft); color: var(--accent-ink); }
+ion-modal.novel-sheet { --width: min(100%, 36rem); --height: min(70dvh, 32rem); --border-radius: 1.35rem 1.35rem 0 0; align-items: flex-end; }
+ion-modal .sheet-body { color: var(--ink); container-type: inline-size; padding: 1rem 1rem calc(1rem + var(--safe-area-inset-bottom, 0px)); font-size: .875rem; }
+.sheet-body :deep(.summary-list) { margin-top: .6rem; }
+.sheet-body > :deep(button) { margin-top: .6rem; width: 100%; justify-content: center; }
 .compact .comparison-row { padding: 0; border: 0; gap: .125rem; }
 .compact .comparison-row :is(button, a) { flex: 1 0 auto; max-width: 100%; gap: .25rem; padding: .25rem .375rem; }
 .compact .comparison-row :deep(svg) { width: .95rem; height: .95rem; }
 .compact .compare-toggle { background: transparent; }
 .compact .action-grid { margin: .25rem; padding-top: .25rem; border-top: 1px solid var(--line); }
-.novel-actions :is(button,a):active, .novel-actions [aria-pressed=true], .compact [aria-expanded=true] {
+.sheet-body :is(button,a):active, .sheet-body [aria-pressed=true], .compact [aria-expanded=true] {
   color: var(--accent-ink);
   background: var(--accent-soft);
 }
-.novel-actions [aria-pressed=true] :deep(svg) { color: inherit; }
+.sheet-body [aria-pressed=true] :deep(svg) { color: inherit; }
 @container (max-width: 17rem) { .action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 </style>

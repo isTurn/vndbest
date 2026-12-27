@@ -32,6 +32,26 @@ test('backup is a versioned allowlist, includes offline play log but excludes cr
   assert.equal(inspectBackup(result).rows.length, 2)
 })
 
+test('display preferences, shortcuts and independent layouts survive backup and restore', async () => {
+  const storage = new Storage()
+  const display = {
+    density: 'comfortable', coverSize: 115, columns: 0, tabletColumns: 7,
+    coverTint: true, splitView: false, subtitles: true, personalRating: false
+  }
+  const shortcuts = { order: ['/compare', '/discover'], enabled: ['/compare'], single: true }
+  storage.setItem('vndbest_display_v1', JSON.stringify(display))
+  storage.setItem('vndbest_shortcuts', JSON.stringify(shortcuts))
+  storage.setItem('vndb_list_layout', 'list')
+  storage.setItem('vndb_list_layout_phone', 'covers')
+  storage.setItem('vndb_list_layout_tablet', 'waterfall')
+  const target = new Storage()
+  await restore(capture(storage), 'merge', target, async () => {})
+  assert.deepEqual(target.data, storage.data)
+  for (const invalid of [{ columns: 1 }, { tabletColumns: 11 }, { coverSize: 50 }, { density: 'invalid' }]) {
+    assert.throws(() => inspectBackup(backup({ vndbest_display_v1: invalid })))
+  }
+})
+
 test('legacy comparison lists merge with expanded lists and round-trip their new limit', async () => {
   const storage = new Storage()
   const key = 'vndbest_picks:scope:production:device'

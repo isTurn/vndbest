@@ -72,9 +72,31 @@ const partial = ref(false)
 const w = useWords()
 const { books } = usePlayLog()
 const mode = ref('')
+const modes = computed(() => ({
+  '': w('全部偏好','All preferences','すべて'),
+  'short': w('今晚玩什么','Tonight','今夜'),
+  'weekend': w('周末推荐','Weekend','週末'),
+  'long': w('长篇沉浸','Long reads','長編'),
+  'new': w('换换口味','Explore','新発見'),
+  'stock': w('清理库存','Wishlist','積みゲー')
+}))
+const filterSummary = computed(() => {
+  const labels = [modes.value[mode.value]]
+  if (mode.value !== 'stock') {
+    if (length.value) labels.push(t('metadata.length.' + length.value))
+    if (preferChinese.value) labels.push(text('prefer'))
+  }
+  return labels.join(' · ')
+})
+const filtersOpen = ref(false)
+const offset = ref(0)
+watch([tab, mode, preferences], () => { offset.value = 0 })
 const displayed = computed(() => {
   if (personal.value && mode.value === 'stock') return localItems.value.filter(row => row.labels.some(l=>l.id === 5) && !picks.value.skip.includes(row.id))
-  return items.value.filter(row => !picks.value.skip.includes(row.id))
+  const rows = items.value.filter(row => !picks.value.skip.includes(row.id))
+  if (!personal.value || rows.length <= 8) return rows
+  const first = offset.value % rows.length
+  return [...rows.slice(first), ...rows.slice(0, first)]
 })
 watch([mode, () => picks.value.like, () => picks.value.avoid], () => { if (personal.value) load() })
 let sources = createSourceLoader()
@@ -243,31 +265,32 @@ onIonViewWillLeave(() => {
     </AppHeader>
     <ion-content :data-pull="personal && mode === 'stock' ? null : true" @pullrefresh="!loading && load(false, true)">
       <div class="page-container space-y-4">
-        <nav class="flex flex-wrap gap-1.5" :aria-label="text('title')">
+        <nav class="flex gap-1.5 overflow-x-auto whitespace-nowrap" :aria-label="text('title')">
           <button v-for="key in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key"
-            class="rounded-full px-3 py-2 text-xs font-semibold"
+            class="shrink-0 rounded-full px-3 py-2 text-xs font-semibold"
             :class="tab === key ? 'bg-[var(--accent-ink)] text-[var(--surface)]' : 'bg-[var(--surface)] text-[var(--muted)]'">
             {{ text(key) }}
           </button>
         </nav>
         <section class="panel space-y-2 text-xs">
           <template v-if="personal">
-            <select v-model="mode" class="rounded-lg p-2 bg-neutral-100 dark:bg-neutral-800">
-              <option value="">{{ text('personal') }}</option>
-              <option value="short">{{ w('今晚玩什么','Tonight','今夜') }}</option>
-              <option value="weekend">{{ w('周末推荐','Weekend','週末') }}</option>
-              <option value="long">{{ w('长篇沉浸','Long reads','長編') }}</option>
-              <option value="new">{{ w('换换口味','Explore','新発見') }}</option>
-              <option value="stock">{{ w('清理库存','Wishlist','積みゲー') }}</option>
-            </select>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="flex flex-wrap items-center gap-2">{{ t('vn.length') }}
-                <select v-model="length" class="rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800">
-                  <option :value="0">{{ text('auto') }}</option>
-                  <option v-for="n in 5" :value="n" :key="n">{{ t(`metadata.length.${n}`) }}</option>
-                </select>
-              </label>
-              <label class="flex items-center gap-2 py-2"><input v-model="preferChinese" type="checkbox">{{ text('prefer') }}</label>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[var(--accent-ink)] font-semibold">
+              <button class="py-2" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">{{ t('search.filter') }} {{ filtersOpen ? '−' : '+' }}<span v-if="!filtersOpen" class="ml-2 font-normal text-[var(--muted)]">{{ filterSummary }}</span></button>
+              <button v-if="mode !== 'stock' && displayed.length > 8" class="py-2" @click="offset = (offset + 8) % displayed.length">{{ w('换一批','Shuffle','次の候補') }}</button>
+            </div>
+            <div v-if="filtersOpen" class="filters grid gap-2">
+              <select v-model="mode" class="rounded-lg p-2 bg-neutral-100 dark:bg-neutral-800" :aria-label="t('search.filter')">
+                <option v-for="(label, key) in modes" :key="key" :value="key">{{ label }}</option>
+              </select>
+              <div v-if="mode !== 'stock'" class="flex flex-wrap items-center justify-between gap-2">
+                <label class="flex flex-wrap items-center gap-2">{{ t('vn.length') }}
+                  <select v-model="length" class="rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800">
+                    <option :value="0">{{ text('auto') }}</option>
+                    <option v-for="n in 5" :value="n" :key="n">{{ t(`metadata.length.${n}`) }}</option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-2 py-2"><input v-model="preferChinese" type="checkbox">{{ text('prefer') }}</label>
+              </div>
             </div>
             <p class="leading-relaxed text-neutral-500 dark:text-neutral-400" aria-live="polite">
               {{ loggedIn ? '' : text('local') }}
@@ -290,10 +313,11 @@ onIonViewWillLeave(() => {
         <VnList :items="displayed" :is-loading="loading" :show-sort="false" :has-more="more && !error"
           :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
           @load-more="load(true)" @retry="load(more, true, personal)">
+          <template #emptyAction><button v-if="personal" class="action" @click="filtersOpen = true">{{ t('search.filter') }}</button></template>
           <template #reason="{ item }">
-            <div class="mt-1 text-[11px] leading-relaxed whitespace-normal break-words text-teal-700 dark:text-teal-300">
+            <div v-if="item.rank || mode !== 'stock'" class="mt-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent-ink)] text-xs px-2 py-1 leading-relaxed whitespace-normal break-words">
               <template v-if="item.rank">#{{ item.rank }} · {{ text('count', { n: item.votecount }) }}</template>
-              <template v-else-if="mode !== 'stock'">{{ reasons(item) }}</template>
+              <template v-else>{{ reasons(item) }}</template>
             </div>
           </template>
         </VnList>

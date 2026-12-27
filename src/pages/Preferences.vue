@@ -3,6 +3,11 @@ import { computed, ref } from 'vue'
 import { IonContent, IonPage, onIonViewWillEnter } from '@ionic/vue'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Icon } from '@iconify/vue'
+import { useRoute } from 'vue-router'
+import { preferenceGroups } from '@/utils/preferenceGroups'
+import AppearanceSample from '@/components/AppearanceSample.vue'
+import SettingsNav from '@/components/SettingsNav.vue'
+import { useTheme } from '@/composables/useTheme'
 import AppHeader from '@/components/AppHeader.vue'
 import SiteEditor from '@/components/SiteEditor.vue'
 import Profiles from '@/components/Profiles.vue'
@@ -14,6 +19,8 @@ import { useToast } from '@/composables/useToast'
 import { picks, pick } from '@/utils/picks'
 const w = useWords(), { showToast } = useToast()
 const { timer, reload } = usePlayLog()
+const route = useRoute()
+const { themeMode } = useTheme()
 const size = ref(null)
 const query = ref('')
 const changedOnly = ref(false)
@@ -30,32 +37,17 @@ const tools = computed(() => {
     list: matches(w('收藏列表', 'Collection', 'リスト'))
   }
 })
-const colors = ['#0d9488', '#2563eb', '#7c3aed', '#db2777', '#d97706']
-const units = { size: ' px', opacity: '%', shade: '%', cache: ' MB' }
+const colors = computed(() => [
+  ['#0d9488', w('青绿','Teal','青緑')], ['#db567f', w('樱花粉','Sakura','桜')],
+  ['#815ac6', w('鸢尾紫','Iris','菖蒲')], ['#2186cc', w('天空蓝','Sky','空色')],
+  ['#d97706', w('暖杏橙','Apricot','杏')], ['#64748b', w('石墨灰','Graphite','黒鉛')]
+])
+const units = { size: ' px', coverSize: '%', opacity: '%', shade: '%', cache: ' MB' }
 function resetSearch() {
   changedOnly.value = false
   query.value = ''
 }
-const groups = computed(() => [
-  ['lucide:book-open', w('阅读与显示','Display','表示'), [
-    ['size',w('字号','Font size','文字サイズ'),13,23,1],['weight',w('字重','Weight','太さ'),300,700,100],['spacing',w('行距','Spacing','行間'),1,2.5,0.1],
-    ['accent',w('强调色','Accent','色')], ['opacity',w('卡片不透明度','Card opacity','透明度'),20,100,5],['shade',w('背景遮罩','Overlay','背景の暗さ'),0,90,5],
-    ['black',w('OLED 纯黑背景','OLED black background','OLED 黒背景')],['reduce',w('减少动画','Reduce motion','視差効果を減らす')],['haptic',w('触感反馈','Haptics','振動')]
-  ]],
-  ['lucide:layout-grid', w('卡片字段','List details','表示項目'),[['rating',w('评分','Rating','評価')],['date',w('发售日','Date','発売日')],['length',w('时长','Length','時間')],['badges',w('收藏状态','Status','状態')]]],
-  ['lucide:compass', w('导航与首页','Navigation','ナビ'),[
-    ['tab',w('第三个标签','Third tab','第3タブ'),{'/list':w('列表','List','リスト'),'/translations':w('汉化','Chinese','中国語'),'/records':w('记录','Records','記録'),'/discover':w('发现','Discover','発見')}],
-    ['dashboard',w('首页预设','Home preset','プリセット'),{browse:w('浏览','Browse','閲覧'),collect:w('收藏','Collection','コレクション'),play:w('记录','Play','プレイ'),minimal:w('极简','Minimal','簡易')}]
-  ]],
-  ['lucide:shield', w('隐私与提醒','Privacy and alerts','プライバシーと通知'),[
-    ['journalPrivate',w('分账号使用独立日志（切回可看共享日志）','Use separate journals per account','個別のプレイ記録')],
-    ['timerNotice',w('通知栏计时控制','Timer controls','タイマー通知')],['alerts',w('收藏与追踪作品的汉化提醒','Chinese release alerts','中国語版の通知')]
-  ]],
-  ['lucide:download', w('网络与离线','Network & offline','通信と保存'),[
-    ['cache',w('图片缓存上限','Image cache limit','画像キャッシュ上限'),0,1024,4],['hdWifi',w('仅 Wi-Fi 缓存高清图','Cache HD on Wi-Fi only','高画質はWi-Fiのみ')],
-    ['offlineAuto',w('Wi-Fi 更新过期资料','Refresh stale copies on Wi-Fi','Wi-Fi 自動更新')],['characters',w('下载角色','Characters','キャラ')],['releases',w('下载发行版本','Releases','発売情報')],['covers',w('下载封面','Covers','表紙')]
-  ]]
-].map(([icon, title, rows]) => ({
+const groups = computed(() => preferenceGroups(w).map(([icon, title, rows]) => ({
   icon, title,
   rows: rows.filter(([key, label, choices]) => {
     if (changedOnly.value && !modified.value.includes(key)) return false
@@ -76,7 +68,10 @@ async function refreshSize(clear = false) {
     busy.value = false
   }
 }
-onIonViewWillEnter(() => { if (!busy.value) refreshSize() })
+onIonViewWillEnter(() => {
+  if (!busy.value) refreshSize()
+  if (route.query.focus) resetSearch()
+})
 function unhide(id) {
   try { pick('skip', id) }
   catch { showToast(w('恢复失败，请检查存储空间', 'Check storage and try again', '空き容量を確認してください'), 'error') }
@@ -89,7 +84,9 @@ async function update(key, value, event) {
       requestingPermission.value.add(key)
       if ((await LocalNotifications.requestPermissions()).display !== 'granted') throw new Error()
     }
+    if (typeof defaults[key] === 'number') value = Number(value)
     setOption(key,value)
+    if (key === 'black' && value) themeMode.value = 'dark'
     if (key === 'journalPrivate') reload()
     if (key === 'cache') await refreshSize()
     if (key === 'alerts' && value) window.dispatchEvent(new Event('focus'))
@@ -106,6 +103,8 @@ async function update(key, value, event) {
   <ion-page class="page-wide">
     <AppHeader mode="back" :title="w('偏好与数据','Preferences & data','設定とデータ')" />
     <ion-content>
+      <div class="settings-frame">
+      <SettingsNav />
       <main class="page-container tools preferences pb-24">
         <div class="toolbar">
           <label class="relative flex-1 min-w-0">
@@ -120,11 +119,12 @@ async function update(key, value, event) {
           {{ w('没有符合条件的设置','No matching settings','該当する設定はありません') }}
           <button @click="resetSearch">{{ w('显示全部','Show all','すべて表示') }}</button>
         </div>
-        <Profiles v-show="tools.accounts" />
+        <Profiles v-show="tools.accounts" id="accounts" />
+        <AppearanceSample v-if="groups.some(group => ['lucide:book-open','lucide:layout-grid'].includes(group.icon))" />
         <div v-if="groups.length" class="settings-grid">
           <section v-for="{ icon, title, rows } in groups" :key="icon" class="tool-panel">
             <h2><Icon :icon="icon" />{{ title }}</h2>
-            <div v-for="[key, label, min, max, step] in rows" :key="key" class="setting">
+            <div v-for="[key, label, min, max, step] in rows" :key="key" class="setting" :data-setting="key">
               <div class="row-head">
                 <label :for="key">{{ label }}</label>
                 <button v-if="modified.includes(key)" class="reset" :disabled="requestingPermission.has(key) || (key === 'cache' && busy)"
@@ -139,18 +139,20 @@ async function update(key, value, event) {
                 <output v-else :for="key">{{ options[key] }}{{ units[key] }}</output>
               </div>
               <div v-if="key === 'accent'" class="colors">
-                <button v-for="color in colors" :key="color" :aria-label="label + ' ' + color" :style="{ background: color }"
+                <button v-for="[color, name] in colors" :key="color" :title="name" :aria-label="name" :style="{ background: color }"
                   :aria-pressed="options.accent === color" @click="update(key, color)">
                   <Icon v-if="options.accent === color" icon="lucide:check" />
                 </button>
                 <input :id="key" type="color" :value="options[key]" @change="update(key, $event.target.value, $event)" />
+                <button class="system" :aria-pressed="themeMode === 'system'" @click="themeMode = 'system'">{{ w('跟随系统','System','システム') }}</button>
               </div>
               <input v-else-if="typeof min === 'number'" :id="key" type="range" :min="min" :max="max" :step="step"
-                :disabled="key === 'cache' && busy" :value="options[key]" @change="update(key, Number($event.target.value), $event)" />
+                :disabled="key === 'cache' && busy" :value="options[key]" @input="key !== 'cache' && update(key, Number($event.target.value), $event)"
+                @change="key === 'cache' && update(key, Number($event.target.value), $event)" />
             </div>
           </section>
         </div>
-        <div v-if="tools.cache" class="tool-panel cache">
+        <div v-if="tools.cache" id="cover-cache" class="tool-panel cache">
           <div class="row-head">
             <strong>{{ w('图片缓存','Image cache','画像キャッシュ') }}</strong>
             <output>{{ size ?? '—' }} / {{ options.cache }} MB</output>
@@ -158,14 +160,15 @@ async function update(key, value, event) {
           </div>
           <progress v-if="options.cache && size !== null" :value="size" :max="options.cache" :aria-label="w('已使用','Used','使用済み')" />
         </div>
-        <SiteEditor v-show="tools.sites" />
-        <details v-show="tools.hidden">
+        <SiteEditor v-show="tools.sites" id="sites" />
+        <details v-show="tools.hidden" id="hidden">
           <summary>{{ w('恢复隐藏推荐','Unhide recommendations','おすすめを戻す') }} · {{ picks.skip.length }}</summary>
           <p v-if="!picks.skip.length">{{ w('暂无隐藏的作品','No hidden titles','非表示の作品はありません') }}</p>
           <button v-for="id in picks.skip" :key="id" @click="unhide(id)">{{ id }} ×</button>
         </details>
         <router-link v-if="tools.list" to="/list">{{ w('收藏列表','Collection','リスト') }}</router-link>
       </main>
+      </div>
     </ion-content>
   </ion-page>
 </template>
@@ -193,7 +196,8 @@ input[role=switch]::before { content: ''; display: block; width: 1.12rem; height
 input[role=switch]:checked { background: var(--accent-ink); }
 input[role=switch]:checked::before { margin-left: auto; }
 .colors { flex-wrap: wrap; padding-block: .3rem; }
-.colors button { display: grid; place-items: center; border-radius: 50%; width: 2rem; height: 2rem; color: white; }
+.colors .system { background: var(--canvas); font-size: .75rem; border-radius: .6rem; }
+.colors button:not(.system) { display: grid; place-items: center; border-radius: 50%; width: 2rem; height: 2rem; color: white; }
 .colors button[aria-pressed=true] { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .colors input { margin-left: auto; }
 </style>

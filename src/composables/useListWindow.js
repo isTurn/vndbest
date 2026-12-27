@@ -3,7 +3,7 @@ import { cancelPrefetch, prefetchFromItems } from '../utils/imagePrefetch.js'
 import { listWindow, nearbyItems, rowOffsets, waterfallStarts } from '../utils/listWindow.js'
 
 /** 路由负责页面间的滚动恢复，列表只在当前页面重排时定位。 */
-export function useListWindow({ items, layout, pickCover, props, loadMore }) {
+export function useListWindow({ items, layout, pickCover, props, loadMore, preferredColumns, coverScale }) {
   const listRoot = ref(null)
   const sentinel = ref(null)
   const active = ref(false)
@@ -15,8 +15,9 @@ export function useListWindow({ items, layout, pickCover, props, loadMore }) {
   const availableRem = ref(22)
   const columnCount = computed(() => {
     if (waterfall.value) {
+      if (preferredColumns?.value) return Math.min(preferredColumns.value, Math.max(2, Math.floor(availableRem.value / 5.25)))
       if (availableRem.value < 19) return 2
-      return Math.min(7, Math.max(3, Math.floor(availableRem.value / 9)))
+      return Math.min(7, Math.max(3, Math.floor(availableRem.value / (9 * (coverScale?.value || 1)))))
     }
     if (!hasCovers.value) return 1
     return Math.min(3, Math.max(1, Math.floor(availableRem.value / 21)))

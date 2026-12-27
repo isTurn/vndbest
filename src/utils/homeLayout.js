@@ -1,12 +1,12 @@
 export const HOME_LAYOUT_KEY = 'vndb_home_layout'
 
 export const homeModules = {
-  stats: { title: 'home.stats_short' },
   recent: { title: 'home.recent_views', count: 30, max: 30 },
-  birthday: { title: 'home.birthday', count: 10, max: 50 },
+  saved: { title: 'home.saved_searches', count: 5, max: 25 },
   released: { title: 'home.just_released', count: 5, max: 25 },
   upcoming: { title: 'home.upcoming_releases', count: 5, max: 25 },
-  saved: { title: 'home.saved_searches', count: 5, max: 25 }
+  birthday: { title: 'home.birthday', count: 10, max: 50 },
+  stats: { title: 'home.stats_short' }
 }
 
 function bounded(value, fallback, min, max) {

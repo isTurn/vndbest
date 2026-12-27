@@ -31,7 +31,7 @@
   "settings": {
     "preferences": "設定とデータ",
     "sync_center": "同期センター",
-    "search_sections": "設定カテゴリを検索",
+    "search_sections": "設定項目を検索",
     "title": "設定",
     "description": "VNDB クライアントの設定を構成します",
     "account_sync": "アカウントと同期",

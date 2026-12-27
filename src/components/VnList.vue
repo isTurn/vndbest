@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import NovelActions from './NovelActions.vue'
+import { usePlayLog, totalTime } from '@/composables/usePlayLog'
 import { options } from '@/utils/options'
 import { preferredTitle } from '@/utils/persistedSettings'
 import BaseSelect from './BaseSelect.vue'
@@ -129,25 +130,33 @@ watch([() => props.items, () => privacySettings], () => { revealedCovers.value =
 
 const emit = defineEmits(['loadMore', 'sortChange', 'reverseChange', 'retry', 'edit', 'toggle'])
 
+const { books } = usePlayLog()
 const router = useRouter()
 const { t, te } = useI18n()
 
 // 布局状态：'list', 'waterfall', 'compact'；'text' 会规范化为 'compact'
 const normalizeLayout = (layout) => {
   if (layout === 'text') return 'compact'
-  return ['list', 'waterfall', 'compact'].includes(layout) ? layout : 'list'
+  return ['list', 'waterfall', 'compact', 'covers'].includes(layout) ? layout : 'list'
 }
 
-let savedLayout
-try { savedLayout = localStorage.getItem(props.storageKey) } catch { /* Use the default layout. */ }
-const layoutMode = ref(normalizeLayout(props.forceLayout || savedLayout || props.defaultLayout))
-
-// 切换布局模式并保存偏好
+const wide = window.matchMedia('(min-width: 48rem)')
+const tablet = ref(wide.matches)
+const layoutKey = computed(() => props.storageKey + (tablet.value ? '_tablet' : '_phone'))
+function readLayout() {
+  let saved
+  try { saved = localStorage.getItem(layoutKey.value) || localStorage.getItem(props.storageKey) } catch { /* default layout */ }
+  return normalizeLayout(props.forceLayout || saved || props.defaultLayout)
+}
+const layoutMode = ref(readLayout())
+function resizeLayout() { tablet.value = wide.matches }
+wide.addEventListener('change', resizeLayout)
+onUnmounted(() => wide.removeEventListener('change', resizeLayout))
+watch([layoutKey, () => props.forceLayout], () => { layoutMode.value = readLayout() })
 function toggleLayout(mode) {
   if (props.forceLayout) return
-  const normalizedMode = normalizeLayout(mode)
-  layoutMode.value = normalizedMode
-  try { localStorage.setItem(props.storageKey, normalizedMode) } catch { /* Keep the layout for this session. */ }
+  layoutMode.value = normalizeLayout(mode)
+  try { localStorage.setItem(layoutKey.value, layoutMode.value) } catch { /* session only */ }
 }
 
 // 隐私过滤
@@ -239,7 +248,11 @@ function movePress(event) {
 }
 function itemBindings(item) {
   return {
-    class: ['select-none', props.selectedIds?.has(item.id) && 'ring-2 ring-inset ring-sky-500'],
+    class: [
+      'select-none',
+      props.selectedIds?.has(item.id) && 'ring-2 ring-inset ring-sky-500',
+      router.currentRoute.value.query.preview === (item.vn?.id || item.id) && 'preview-selected'
+    ],
     onPointerdown: e => startPress(e, item), onPointermove: movePress,
     onPointerup: stopPress, onPointerleave: stopPress, onPointercancel: stopPress,
     onContextmenu: e => e.preventDefault(), onDragstart: e => e.preventDefault()
@@ -277,6 +290,7 @@ function getTitle(item) {
 }
 
 function getAltTitle(item) {
+  if (!options.subtitles) return null
   const vn = item.vn || item
   if (!vn) return ''
 
@@ -309,7 +323,10 @@ function getReleased(item) {
 
 const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterfallColumns } = useListWindow({
   items: displayItems,
+  preferredColumns: computed(() => tablet.value ? options.tabletColumns : options.columns),
+  coverScale: computed(() => options.coverSize / 100),
   layout: computed(() => {
+    if (layoutMode.value === 'covers') return 'waterfall'
     if (layoutMode.value === 'compact') return 'text'
     return layoutMode.value === 'list' && props.compact ? 'list_compact' : layoutMode.value
   }),
@@ -327,6 +344,7 @@ function getRating(item) {
 }
 // 自己的评分：收藏列表条目自带 vote；其它列表从收藏状态缓存里取（登录后自动批量拉取）
 function getUserVote(item) {
+  if (!options.personalRating) return null
   if (item.vote || Array.isArray(item.labels)) return item.vote ?? null
   return getStatusVote(item?.id || item?.vn?.id)
 }
@@ -343,6 +361,9 @@ function getPlayTime(item) {
   void lengthVoteRevision.value
   const id = getVnIdOf(item)
   if (!id) return ''
+  const book = books.value[id]
+  const minutes = book ? Math.round(totalTime(book) / 60000) : 0
+  if (minutes) return formatPlayTime(minutes)
   const entry = getLengthVote(id)
   if (!entry || !entry.minutes) return ''
   return formatPlayTime(entry.minutes)
@@ -495,7 +516,7 @@ function toggleReverse() {
           <Icon :icon="reverse ? 'lucide:sort-desc' : 'lucide:sort-asc'" class="h-4 w-4" />
         </button>
       </div>
-      <div v-else></div>
+      <div v-else class="text-xs text-[var(--muted)]"><slot name="count" /></div>
 
       <!-- 右侧：布局切换 -->
       <div v-if="!forceLayout" class="layout-toggle flex items-center shrink-0">
@@ -513,6 +534,9 @@ function toggleReverse() {
         >
           <Icon icon="lucide:layout-grid" class="h-4 w-4" />
         </button>
+        <button @click="toggleLayout('covers')" :aria-pressed="layoutMode === 'covers'" :title="t('vn.tabs.covers')">
+          <Icon icon="lucide:image" class="h-4 w-4" />
+        </button>
         <button
           @click="toggleLayout('compact')"
           :aria-pressed="layoutMode === 'compact'"
@@ -524,9 +548,9 @@ function toggleReverse() {
     </div>
 
     <!-- 列表容器 -->
-    <div ref="listRoot" class="px-0.5" :style="windowStyle">
+    <div ref="listRoot" :class="{ posters: layoutMode === 'covers' }" class="px-0.5 novel-list" :style="windowStyle">
       <!-- 1. 列表布局 -->
-      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid gap-3.5" :style="gridStyle">
+      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid cards layout-enter" :style="gridStyle">
         <div
           v-for="(item, index) in renderedItems"
           :key="item.id"
@@ -538,7 +562,7 @@ function toggleReverse() {
           <!-- 封面：比卡片小一圈，四周留出白，四角保持圆角 -->
           <div
             class="relative shrink-0 overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-800"
-            :class="[compact ? 'h-20 w-14' : 'h-28 w-20']"
+            :style="{ width: 'min(32%, calc(' + (compact ? 3.75 : 5.25) + 'rem * var(--cover-scale)))', aspectRatio: '3/4', alignSelf: 'start' }"
           >
             <template v-if="isIconPlaceholder(item)">
               <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
@@ -573,6 +597,7 @@ function toggleReverse() {
                 </button>
               </div>
             </template>
+            <span v-if="!shouldBlurCard(item) && getStatusLabel(item)" class="status-pill" :class="statusStyle(item)">{{ labelText(getStatusLabel(item)) }}</span>
           </div>
           <!-- 整卡模糊遮罩 -->
           <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
@@ -594,7 +619,7 @@ function toggleReverse() {
                   <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
                 </button>
               </div>
-              <div v-if="getBadge(item) || isDoujinRelation(item) || getStatusLabel(item) || item.lastmod" class="flex flex-wrap items-center gap-1">
+              <div v-if="getBadge(item) || isDoujinRelation(item) || item.lastmod" class="flex flex-wrap items-center gap-1">
                 <span
                   v-if="getBadge(item)"
                   class="text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0"
@@ -611,14 +636,6 @@ function toggleReverse() {
                   class="text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0 border bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-amber-900/50"
                 >
                   {{ t('vn.show_doujin') }}
-                </span>
-                <span
-                  v-if="getStatusLabel(item)"
-                  class="inline-flex items-center gap-1 text-[.65rem] px-1.5 py-0.5 rounded-full flex-shrink-0 border"
-                  :class="statusStyle(item)"
-                >
-                  <Icon v-if="statusIcon(item)" :icon="statusIcon(item)" class="h-2.5 w-2.5 shrink-0" :class="statusIconColor(item)" />
-                  {{ labelText(getStatusLabel(item)) }}
                 </span>
                 <span v-if="item.lastmod" class="ml-auto text-[.67rem] text-neutral-500">{{ formatDate(item.lastmod) }}</span>
               </div>
@@ -643,7 +660,7 @@ function toggleReverse() {
             </div>
 
             <div class="overflow-x-auto pb-1 -mb-1 scroll-smooth no-scrollbar">
-              <div class="flex gap-1.5 items-center shrink-0 whitespace-nowrap">
+              <div class="flex flex-wrap gap-1.5 items-center whitespace-nowrap">
                 <!-- 评分显示 -->
                 <span
                   v-if="getUserVote(item)"
@@ -654,11 +671,12 @@ function toggleReverse() {
                   {{ formatRating(getUserVote(item)) }}
                 </span>
                 <span
-                  v-else-if="getRating(item)"
+                  v-if="getRating(item)"
                   class="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-medium border bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700"
                 >
                   <Icon icon="lucide:star" class="h-3 w-3 fill-neutral-400 stroke-neutral-400" />
                   {{ formatRating(getRating(item)) }}
+                  <span v-if="item.vn?.votecount || item.votecount">· {{ item.vn?.votecount || item.votecount }}</span>
                 </span>
 
                 <span
@@ -685,8 +703,8 @@ function toggleReverse() {
 
       <!-- 2. 响应式瀑布流布局 -->
       <div
-        v-else-if="displayItems.length > 0 && layoutMode === 'waterfall'"
-        class="grid gap-3 items-start"
+        v-else-if="displayItems.length > 0 && (layoutMode === 'waterfall' || layoutMode === 'covers')"
+        class="grid gap-3 items-start layout-enter"
         :style="gridStyle"
       >
         <div v-for="(col, colIndex) in waterfallColumns" :key="colIndex" class="flex flex-col gap-3">
@@ -733,13 +751,17 @@ function toggleReverse() {
                   </button>
                 </div>
               </template>
-              <!-- 瀑布流中的评分浮层 (可选) -->
-              <div v-if="!shouldBlurCard(item) && (getRating(item) || getUserVote(item))" class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-0.5">
+              <span v-if="layoutMode === 'covers' && (!coverSource(item) || !imageLoader.isSuccess('card-' + colIndex + '-' + item.id)) && !shouldBlurCard(item)" class="poster-label">{{ getTitle(item) }}</span>
+              <div v-if="layoutMode !== 'covers' && !shouldBlurCard(item) && (getRating(item) || getUserVote(item))" class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold backdrop-blur-xs flex items-center gap-0.5">
                 <Icon icon="lucide:star" class="h-2.5 w-2.5 fill-yellow-400 stroke-yellow-400" />
                 {{ formatRating(getUserVote(item) || getRating(item)) }}
               </div>
             </div>
-            <div class="p-3 space-y-1.5">
+            <button v-if="layoutMode === 'covers' && editable" type="button" class="poster-edit" @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)"
+              :aria-label="t('vn.status.edit') + ' ' + getTitle(item)">
+              <Icon v-if="!selecting" icon="lucide:pencil" /><span v-else>{{ selectedIds.has(item.id) ? '✓' : '□' }}</span>
+            </button>
+            <div v-if="layoutMode !== 'covers'" class="p-3 space-y-1.5">
               <span class="text-xs font-semibold text-neutral-900 dark:text-neutral-100 block line-clamp-2 leading-tight">{{ getTitle(item) }}</span>
               <slot name="reason" :item="item" />
               <span v-if="getAltTitle(item)" class="text-[10px] text-neutral-400 dark:text-neutral-500 block line-clamp-1 leading-tight">{{ getAltTitle(item) }}</span>
@@ -881,7 +903,7 @@ function toggleReverse() {
     <!-- 加载中骨架屏（列表为空时） -->
     <SkeletonCard
       v-if="items.length === 0 && isLoading"
-      :layout="layoutMode === 'waterfall' ? 'card' : (layoutMode === 'compact' ? 'text' : 'list')"
+      :layout="['waterfall', 'covers'].includes(layoutMode) ? 'card' : (layoutMode === 'compact' ? 'text' : 'list')"
       :grid-style="gridStyle"
       :count="6"
     />
@@ -918,21 +940,29 @@ function toggleReverse() {
       </div>
     </Teleport>
     <!-- 空状态 -->
-    <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-12 text-center shadow-xs space-y-3">
-      <div class="mx-auto grid h-12 w-12 place-items-center rounded-full bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700">
-        <Icon icon="lucide:file" class="h-5 w-5 text-neutral-400" />
-      </div>
+    <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view">
+      <Icon icon="lucide:bookmark" />
       <div class="space-y-1">
         <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ emptyTitle || t('list.empty_title') }}</h3>
         <p class="text-xs text-neutral-400 dark:text-neutral-500 max-w-xs mx-auto">
           {{ emptyDesc || t('list.empty_desc') }}
         </p>
       </div>
+      <slot name="emptyAction" />
     </div>
   </div>
 </template>
 
 <style scoped>
+.preview-selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cards { gap: var(--space); }
+.cards > div { background: var(--panel); border-color: var(--line); padding: calc(.66 * var(--card-pad)); border-radius: 1rem; gap: calc(.8 * var(--space)); }
+.status-pill, .poster-edit, .poster-label { position: absolute; font-size: .72rem; font-weight: 600; }
+.status-pill { left: .25rem; bottom: .25rem; border-radius: .5rem; padding: .2rem .4rem; max-width: calc(100% - .5rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster-edit { right: .25rem; top: .25rem; background: var(--surface); color: var(--accent-ink); padding: .55rem; border-radius: .55rem; }
+.poster-label { bottom: 0; left: 0; right: 0; padding: .5rem; background: var(--surface); color: var(--ink); overflow-wrap: anywhere; pointer-events: none; }
+.posters .grid { gap: .5rem; }
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 </style>

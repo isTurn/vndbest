@@ -28,9 +28,24 @@ const interval = setInterval(() => { if (!document.hidden) refresh() }, 60000)
 onBeforeUnmount(() => clearInterval(interval))
 const pendingCount = computed(() => pending.value + jobs.value.filter(job => job.status !== 'done').length)
 const month = computed(()=>day.value.slice(0,7))
-const hours = computed(()=>Object.values(books.value).reduce((sum,b)=>sum+Object.entries(b.days).filter(([d])=>d.startsWith(month.value)).reduce((n,[,entry])=>n+entry.ms,0),0)/3600000)
+const totals = computed(() => {
+  const now = new Date(day.value + 'T12:00:00')
+  const previous = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 7)
+  const days = Array(now.getDate()).fill(0)
+  let last = 0
+  for (const book of Object.values(books.value)) {
+    for (const [date, entry] of Object.entries(book.days)) {
+      if (date.startsWith(previous)) last += entry.ms
+      if (date.startsWith(month.value) && date <= day.value) days[Number(date.slice(8)) - 1] += entry.ms
+    }
+  }
+  const peak = Math.max(1, ...days)
+  const hours = days.reduce((sum, ms) => sum + ms, 0) / 3600000
+  const change = hours - last / 3600000
+  const points = days.map((ms, i) => (i * 100 / Math.max(1, days.length - 1)) + ',' + (24 - ms * 22 / peak)).join(' ')
+  return { hours, points, change, last }
+})
 const done = computed(()=>Object.values(books.value).filter(b=>b.finished?.startsWith(month.value)).length)
-const current = computed(()=>Object.entries(books.value).filter(([,b])=>!b.finished).sort((a,b)=>b[1].updated-a[1].updated)[0])
 const lists = computed(()=>{
   const saved = localItems.value.filter(row=>['show','blur'].includes(getImageAction(row.vn.image)))
   const daily = saved.length && saved[Number(day.value.replaceAll('-','')) % saved.length]
@@ -46,14 +61,14 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
 </script>
 <template>
   <section v-if="options.dashboard !== 'minimal'" class="dashboard">
-    <div class="overview">
+    <div class="overview" :class="{ quiet: !totals.hours && !totals.last }">
       <router-link to="/records" class="month">
         <Icon icon="lucide:calendar-days" /> {{ month }}
         <Icon icon="lucide:chevron-right" />
       </router-link>
       <div class="metrics">
         <router-link to="/records">
-          <strong>{{ hours.toFixed(1) }}<small> h</small></strong>
+          <strong>{{ totals.hours.toFixed(1) }}<small> h</small></strong>
           {{ w('游玩时长', 'Play time', 'プレイ時間') }}
         </router-link>
         <router-link to="/records">
@@ -65,11 +80,12 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
           {{ w('待同步', 'Pending', '同期待ち') }}
         </router-link>
       </div>
-      <router-link v-if="current" :to="'/vn/' + current[0]" class="resume">
-        <Icon icon="lucide:play" class="shrink-0" />
-        <span class="truncate">{{ current[1].title || current[0] }}</span>
-        <Icon icon="lucide:chevron-right" class="ml-auto shrink-0" />
-      </router-link>
+      <div v-if="totals.hours || totals.last" class="trend">
+        <svg viewBox="0 0 100 26" preserveAspectRatio="none" role="img" :aria-label="w('本月每日游玩时长','Daily play time','毎日のプレイ時間')">
+          <polyline :points="totals.points" fill="none" stroke="currentColor" stroke-width="1.8" vector-effect="non-scaling-stroke" />
+        </svg>
+        <span>{{ w('较上月','vs last month','前月比') }} {{ totals.change > 0 ? '+' : '' }}{{ totals.change.toFixed(1) }} h</span>
+      </div>
     </div>
     <div v-if="options.dashboard !== 'play' && (lists.length || birthdays.length)" class="shelves">
       <div v-for="[title,rows] in lists" :key="title" class="shrink-0 max-w-56">
@@ -111,9 +127,13 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
   background: #ffffff0c;
   box-shadow: 0 0 0 1.65rem #ffffff09, 0 0 0 3.3rem #ffffff08, 0 0 0 5rem #ffffff06;
 }
-.month, .resume { display: flex; align-items: center; gap: .45rem; font-weight: 600; }
+.month { display: flex; align-items: center; gap: .45rem; font-weight: 600; }
 .month { width: fit-content; font-variant-numeric: tabular-nums; }
-.resume { margin-top: .8rem; padding-top: .75rem; border-top: 1px solid #ffffff35; }
+.trend { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; color: #ffffffdd; font-size: .75rem; }
+.trend svg { height: 1.7rem; width: 45%; }
+.overview.quiet { padding-block: .65rem; }
+.quiet .metrics { margin-top: .35rem; }
+.quiet .metrics strong { font-size: 1.17rem; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .7rem; }
 .metrics a { font-size: .75rem; color: #ffffffdf; overflow-wrap: anywhere; }
 .metrics a + a { border-left: 1px solid #ffffff38; padding-left: clamp(.55rem, 4vw, 1.65rem); }

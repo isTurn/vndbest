@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, IonImg, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import ContinuePlaying from '@/components/ContinuePlaying.vue'
 import Dashboard from '@/components/Dashboard.vue'
 import FeatureNav from '@/components/FeatureNav.vue'
 import HomeLayout from '@/components/HomeLayout.vue'
@@ -285,10 +286,13 @@ function closeUpdate(options) {
     <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
         <Dashboard />
-        <FeatureNav />
+        <FeatureNav ref="shortcuts" />
         <div class="home-actions flex flex-wrap items-center justify-between gap-2">
           <button class="flex items-center gap-1.5 py-2 text-xs font-medium disabled:opacity-50" :disabled="managerLoading" :aria-busy="managerLoading" @click="openManager">
             <Icon :icon="managerLoading ? 'eos-icons:loading' : 'lucide:bookmark'" class="size-4" />{{ label('manage') }} ({{ searches.length }})
+          </button>
+          <button class="flex items-center gap-1 text-xs py-2" @click="$refs.shortcuts.configure()">
+            <Icon icon="lucide:layout-grid" />{{ w('快捷入口','Shortcuts','ショートカット') }}
           </button>
           <HomeLayout v-model="layout" />
         </div>
@@ -297,6 +301,7 @@ function closeUpdate(options) {
         </p>
         <component :is="SearchManager" v-if="SearchManager" :open="manager" @close="closeManager" />
         <p v-if="!active.length" class="text-sm text-neutral-500">{{ label('noLayout') }}</p>
+        <ContinuePlaying />
         <HomeFeed :layout="active">
           <template #stats>
             <div class="panel">

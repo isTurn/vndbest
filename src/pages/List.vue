@@ -118,6 +118,11 @@ const items = computed(() => {
 })
 const resultCount = computed(() => list.value?.displayItems?.length ?? items.value.length)
 const filtering = computed(() => !!(searchText.value || smartRule.value))
+const displayedCount = computed(() => {
+  if (!cloud.value || filtering.value) return resultCount.value
+  if (activeLabel.value == null) return remoteTotal.value ?? resultCount.value
+  return remoteLabels.value.find(label => label.id === activeLabel.value)?.count ?? resultCount.value
+})
 const toolsLabel = computed(() => w('智能收藏夹与随机抽取', 'Smart folders and random pick', 'スマートフォルダーとランダム抽選'))
 const resetLabel = computed(() => w('清除筛选', 'Clear filters', '絞り込みを解除'))
 function resetFilters() {
@@ -497,13 +502,18 @@ async function perform(action) {
               <Icon icon="lucide:sliders-horizontal" class="size-5" />
             </button>
           </div>
+          <div v-if="toolsOpen" class="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+            <select class="control" :value="sortBy" :disabled="busy" :aria-label="w('排序','Sort','並び順')" @change="changeQuery(activeLabel, $event.target.value)">
+              <option v-for="key in ['lastmod','added','started','finished','vote','title']" :key="key" :value="key">{{ t('list.sort.' + key) }}</option>
+            </select>
+            <button class="control" :disabled="busy" @click="changeQuery(activeLabel, sortBy, !reverse)">{{ t(reverse ? 'list.descending' : 'list.ascending') }}</button>
+          </div>
           <SmartFolders v-show="toolsOpen" :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy || !active || !toolsOpen" :labels="labels"
             :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
             :search-text="searchText" @apply="applyRule" />
           <div v-if="filtering || canUndo || selecting" class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
             <span v-if="selecting" role="status">{{ c('selected', { n: selectedItems.length }) }}</span>
             <span v-if="smartRule" class="max-w-full truncate font-medium text-[var(--accent-ink)]">{{ smartRule.name }}</span>
-            <span v-if="filtering && !error" role="status">{{ t('common.count_vn', { count: resultCount }) }}</span>
             <button v-if="filtering" class="ml-auto py-1 font-medium text-[var(--accent-ink)]" :disabled="busy" @click="resetFilters">{{ resetLabel }}</button>
             <button v-if="canUndo && !cloud" class="control ml-auto" @click="undo">↶ {{ w('撤销','Undo','元に戻す') }}</button>
           </div>
@@ -559,11 +569,17 @@ async function perform(action) {
             <small v-if="!options.length">{{ c(cloud ? 'noLabels' : 'noFolders') }}</small>
           </fieldset>
           <VnList ref="list" :items="items" :is-loading="loading" :has-more="hasMore" :show-footer-status="showFooterStatus"
-            :sort-by="sortBy" :reverse="reverse" :error-msg="error" :editable="true" :selecting="selecting" :selected-ids="selected"
+            :show-sort="false" :error-msg="error" :editable="true" :selecting="selecting" :selected-ids="selected"
             :empty-title="filtering ? w('没有匹配的作品', 'No matching titles', '該当する作品がありません') : null"
             :empty-desc="filtering ? w('试试其他关键词，或清除筛选。', 'Try another keyword or clear filters.', 'キーワードを変えるか絞り込みを解除してください。') : !cloud && !localItems.length ? c('localHint') : null" @edit="openEditor" @toggle="toggle"
             :retry-disabled="!paginationReady || loading" @load-more="loadMore" @retry="retryPage"
-            @sort-change="changeQuery(activeLabel, $event)" @reverse-change="changeQuery(activeLabel, sortBy, $event)" />
+          >
+            <template #count>{{ t('common.count_vn', { count: displayedCount }) }}</template>
+            <template #emptyAction>
+              <button v-if="filtering || activeLabel != null" class="action" @click="resetFilters">{{ resetLabel }}</button>
+              <router-link v-else class="action" to="/discover">{{ w('去发现作品','Discover novels','作品を探す') }}</router-link>
+            </template>
+          </VnList>
           <button v-if="canLoad" class="control w-full" @click="loadMore">{{ c('more') }}</button>
           <ListEditor v-if="editor" :item="editor" :labels="labels" :busy="busy" :error="editorError" @close="closeEditor" @save="perform" />
         </template>

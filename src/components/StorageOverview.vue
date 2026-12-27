@@ -59,7 +59,7 @@ onMounted(refresh)
 onIonViewWillEnter(() => { if (!loading.value) refresh() })
 </script>
 <template>
-  <section class="space-y-3 text-sm">
+  <section data-setting="settings.storage.cache_stats" class="space-y-3 text-sm">
     <div v-for="[label, value, link] in items" :key="label" class="flex items-center justify-between gap-2 border-b border-neutral-200 py-2 dark:border-neutral-700">
       <span>{{ label }}</span>
       <button v-if="link" class="shrink-0 font-medium text-teal-600" @click="router.push(link)">{{ value ?? '—' }} · {{ w('管理','Manage','管理') }} ›</button>
@@ -68,7 +68,7 @@ onIonViewWillEnter(() => { if (!loading.value) refresh() })
     <p class="text-xs text-neutral-500">{{ w('总量由系统估算，可能延迟更新。仅清除接口缓存，保留离线资料、快照和个人数据。','System estimates may lag. Clearing API cache preserves offline works, snapshots and personal data.','推定値の反映には時間がかかります。API キャッシュのみ削除し、オフライン資料、スナップショット、個人データは残します。') }}</p>
     <div class="flex justify-between gap-2">
       <button @click="refresh" class="rounded-lg border p-2">{{ w('重新统计','Refresh','再集計') }}</button>
-      <button :disabled="clearing" @click="clearCache" class="rounded-lg border border-red-300 p-2 text-red-600 disabled:opacity-50">{{ clearing ? t('settings.storage.clearing') : w('清除接口缓存','Clear API cache','API キャッシュを削除') }}</button>
+      <button data-setting="settings.storage.clear_cache" :disabled="clearing" @click="clearCache" class="rounded-lg border border-red-300 p-2 text-red-600 disabled:opacity-50">{{ clearing ? t('settings.storage.clearing') : w('清除接口缓存','Clear API cache','API キャッシュを削除') }}</button>
     </div>
   </section>
 </template>

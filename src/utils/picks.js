@@ -24,6 +24,15 @@ export function setCompareLimit(limit) {
   if (!validCompareLimit(limit) || limit < picks.value.compare.length) return false
   return save({ ...picks.value, compareLimit: limit })
 }
+export function moveComparison(id, target) {
+  const compare = [...picks.value.compare]
+  const from = compare.indexOf(id)
+  const to = compare.indexOf(target)
+  if (from < 0 || to < 0 || from === to) return false
+  compare.splice(from, 1)
+  compare.splice(to, 0, id)
+  return save({ ...picks.value, compare })
+}
 export function clearComparison() {
   return save({ ...picks.value, compare: [] })
 }

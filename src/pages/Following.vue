@@ -57,7 +57,8 @@ function describe(link) {
             <label class="flex min-h-9 items-center gap-2"><input v-model="unreadOnly" type="checkbox" class="accent-violet-600" />{{ t('unread') }}</label>
             <button type="button" class="min-h-9 text-violet-700 disabled:opacity-40 dark:text-violet-300" :disabled="!unreadCount" @click="markRead()">{{ t('readAll') }}</button>
           </div>
-          <div v-if="!visible.length" class="space-y-3 rounded-2xl bg-neutral-50 px-4 py-8 text-center text-sm dark:bg-neutral-800">
+          <div v-if="!visible.length" class="empty-view">
+            <Icon icon="lucide:star" />
             <p class="font-bold">{{ t('empty') }}</p>
             <p class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t(state.targets.length ? 'hint' : 'start') }}</p>
             <button type="button" class="font-bold text-violet-700 dark:text-violet-300" @click="tab = 'manage'">{{ t('manage') }}</button>
@@ -103,7 +104,10 @@ function describe(link) {
             </div>
             <p class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t('hint') }}</p>
           </section>
-          <p v-if="!state.targets.length" class="text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t('start') }}</p>
+          <div v-if="!state.targets.length" class="empty-view">
+            <Icon icon="lucide:star" /><p>{{ t('start') }}</p>
+            <router-link class="action" to="/library">{{ globalT('nav.library') }}</router-link>
+          </div>
           <div class="flex flex-wrap gap-2 text-xs font-semibold">
             <button v-for="(path, key) in { vn: '/browse/vn', producer: '/browse/producers', staff: '/browse/staff' }" :key="key" type="button"
               class="flex min-h-9 items-center gap-1 rounded-xl bg-neutral-100 px-3 dark:bg-neutral-800" @click="router.push(path)">

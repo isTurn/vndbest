@@ -7,7 +7,8 @@ import AppHeader from '@/components/AppHeader.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { getCachedVnDetail, getVnList } from '@/api/vndb'
-import { clearComparison, picks, pick, setCompareLimit } from '@/utils/picks'
+import { useRecentViews } from '@/composables/useRecentViews'
+import { moveComparison, clearComparison, picks, pick, setCompareLimit } from '@/utils/picks'
 import { comparisonId, MAX_COMPARE_LIMIT, sharedEntries } from '@/utils/comparison'
 import { matchesCollectionText } from '@/utils/collection'
 import { preferredTitle } from '@/utils/persistedSettings'
@@ -22,6 +23,9 @@ const { translateTagName } = useTranslation()
 const { showToast } = useToast()
 const { localItems, getLocalItem } = useLocalCollection()
 const w = useWords()
+const { list: recent } = useRecentViews()
+const differences = ref(false)
+const dragging = ref('')
 const input = ref('')
 const matrix = ref(null)
 const active = ref(false)
@@ -41,6 +45,23 @@ const suggestions = computed(() => {
     !['hide', 'blur_card'].includes(getImageAction(row.vn.image)) &&
     matchesCollectionText(row, text, false)).slice(0, 5)
 })
+const recentSuggestions = computed(() => {
+  if (full.value || ids.value.length >= 2 || input.value.trim()) return []
+  return recent.value.filter(row => row.type === 'vn' && !ids.value.includes(row.id) && !suggestions.value.some(item => item.id === row.id)
+    && !['hide','blur_card'].includes(getImageAction({ thumbnail: row.image, sexual: row.sexual }))).slice(0, 5)
+})
+function move(id, target) {
+  try { moveComparison(id, target) } catch { saveFailure() }
+}
+function beginDrag(event, id) {
+  event.currentTarget.setPointerCapture(event.pointerId)
+  dragging.value = id
+}
+function endDrag(event) {
+  const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-work]')
+  if (cell && dragging.value) move(dragging.value, cell.dataset.work)
+  dragging.value = ''
+}
 const title = vn => preferredTitle(vn) || vn.id
 const hint = computed(() => w('编号、链接或收藏标题', 'VN ID, link or saved title', '番号・URL・お気に入り'))
 
@@ -128,11 +149,17 @@ function localStatus(vn) {
   if (!row) return null
   return row.labels.map(l => getLabelName(l.id, l.label, t)).join(' · ') || w('已收藏', 'Saved', '登録済み')
 }
+function chineseSupport(vn) {
+  if (!vn.languages?.length) return null
+  const languages = vn.languages.filter(lang => lang.startsWith('zh'))
+  if (!languages.length) return w('无中文', 'None', '中国語なし')
+  return languages.map(lang => t('metadata.lang.' + lang, lang)).join(' · ')
+}
 const fields = computed(() => [
   [w('评分 / 票数','Rating / votes','評価 / 投票'), 'star', 'rating'],
   [w('时长', 'Length', '時間'), 'clock', vn => vn.length_minutes ? (vn.length_minutes / 60).toFixed(1) + ' h' : null],
   [w('发售日期', 'Released', '発売日'), 'calendar', vn => vn.released],
-  [w('中文支持', 'Chinese', '中国語'), 'languages', vn => vn.languages?.filter(lang => lang.startsWith('zh')).map(lang => t('metadata.lang.' + lang, lang)).join(' · ')],
+  [w('中文支持', 'Chinese', '中国語'), 'languages', chineseSupport],
   [w('会社', 'Studios', '会社'), 'building-2', vn => vn.developers?.map(d => d.name).join(' · ')],
   [w('本地收藏', 'Local favorites', 'お気に入り'), 'bookmark', localStatus],
   [w('本地评分', 'Local rating', 'ローカル評価'), 'award', vn => {
@@ -140,7 +167,21 @@ const fields = computed(() => [
     return vote ? (vote / 10).toFixed(1) : null
   }],
   [w('差异标签','Other tags','相違タグ'), 'tags', 'tags']
-].filter(([, , format]) => format !== 'tags' || ready.value))
+].filter(([, , format]) => {
+  if (format === 'tags') return ready.value && (!differences.value || differentTags.value.some(group => group.length))
+  if (!differences.value || !ready.value) return true
+  const values = loaded.value.map(vn => format === 'rating' ? [vn.rating, vn.votecount].join(':') : format(vn) || '')
+  return new Set(values).size > 1
+}))
+function highest(field) {
+  const values = loaded.value.map(vn => vn[field]).filter(Number.isFinite)
+  return new Set(values).size > 1 ? Math.max(...values) : null
+}
+const best = computed(() => ({ rating: highest('rating'), votes: highest('votecount') }))
+const unique = computed(() => loaded.value.map((vn, index) => {
+  const others = new Set(loaded.value.flatMap((other, i) => i === index ? [] : tags(other).map(tag => tag.id)))
+  return new Set(tags(vn).filter(tag => !others.has(tag.id)).map(tag => tag.id))
+}))
 </script>
 
 <template>
@@ -184,6 +225,12 @@ const fields = computed(() => [
               <Icon icon="lucide:plus" class="ml-auto size-4 shrink-0 text-[var(--accent-ink)]" />
             </button>
           </div>
+          <div v-if="recentSuggestions.length" class="space-y-1">
+            <h3 class="text-xs text-[var(--muted)]">{{ t('home.recent_views') }}</h3>
+            <button v-for="item in recentSuggestions" :key="item.id" class="suggestion flex w-full items-center gap-2 py-2 text-left text-xs" @click="toggle(item.id)">
+              <span class="truncate">{{ item.title || item.id }}</span><Icon icon="lucide:plus" class="ml-auto size-4 shrink-0" />
+            </button>
+          </div>
         </section>
         <section v-if="!ids.length" class="flex flex-col items-center gap-3 px-5 py-10 text-center">
           <div class="empty-icon"><Icon icon="lucide:layers" class="size-7" /></div>
@@ -191,11 +238,20 @@ const fields = computed(() => [
           <p class="text-xs text-[var(--muted)]">{{ w('也可以在作品详情页或长按作品时加入对比。','You can also add titles from their details or by long pressing a title.','作品詳細や長押しからも追加できます。') }}</p>
         </section>
         <template v-else>
+          <div v-if="ids.length > 1" class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <label><input type="checkbox" v-model="differences" :disabled="!ready" /> {{ w('只看差异','Differences only','差分のみ') }}</label>
+            <span class="text-[var(--muted)]">{{ w('左右滑动 · 拖动表头调整顺序','Swipe across · Drag headers to reorder','横スクロール・見出しをドラッグして並べ替え') }}</span>
+          </div>
           <section ref="matrix" class="matrix panel" tabindex="0" :aria-label="w('作品对比','Compare novels','作品比較')">
             <div class="columns" :style="{ '--count': ids.length }">
-              <div v-for="id in ids" :key="id" class="cover-cell">
+              <div class="corner">{{ t('library.vn') }}</div>
+              <div v-for="(id, i) in ids" :key="id" :data-work="id" class="cover-cell" :class="{ dragging: dragging === id }">
                 <div class="flex items-center justify-between pl-3 text-xs font-medium text-[var(--muted)]">
-                  {{ id }}
+                  <button class="handle" :aria-label="id + ' ' + w('调整顺序','Reorder','並べ替え')"
+                    @pointerdown="beginDrag($event, id)" @pointerup="endDrag" @pointercancel="dragging = ''"
+                    @keydown.left.prevent="move(id, ids[i - 1])" @keydown.right.prevent="move(id, ids[i + 1])">
+                    <Icon icon="lucide:menu" /> {{ id }}
+                  </button>
                   <button class="grid size-10 place-items-center" :aria-label="t('common.remove') + ' ' + id" @click="toggle(id)"><Icon icon="lucide:x" class="size-4" /></button>
                 </div>
                 <template v-if="details.has(id)">
@@ -213,12 +269,12 @@ const fields = computed(() => [
                   <div v-for="(vn, i) in works" :key="ids[i]" class="cell">
                     <span v-if="!vn" class="text-[var(--muted)]">—</span>
                     <template v-else-if="format === 'rating'">
-                      <strong class="text-lg text-[var(--accent-ink)]">{{ vn.rating ? (vn.rating / 10).toFixed(2) : '—' }}</strong>
-                      <span class="ml-1.5 text-xs text-[var(--muted)]">({{ vn.votecount ?? 0 }})</span>
+                      <strong class="text-base" :class="{ best: ready && vn.rating && vn.rating === best.rating }">{{ vn.rating ? (vn.rating / 10).toFixed(2) : '—' }}</strong>
+                      <span class="block text-xs text-[var(--muted)]" :class="{ best: ready && vn.votecount && vn.votecount === best.votes }">({{ vn.votecount ?? 0 }})</span>
                       <div class="mt-1 h-1 rounded-full bg-[var(--line)]"><div class="h-full rounded-full bg-[var(--accent)]" :style="{ width: (vn.rating || 0) + '%' }"></div></div>
                     </template>
                     <div v-else-if="format === 'tags'" class="flex flex-wrap gap-1">
-                      <span v-for="tag in expanded ? differentTags[i] : differentTags[i].slice(0, 5)" :key="tag.id" class="chip">{{ translateTagName(tag.name) }}</span>
+                      <span v-for="tag in expanded ? differentTags[i] : differentTags[i].slice(0, 5)" :key="tag.id" class="chip" :class="{ exclusive: unique[i].has(tag.id) }">{{ translateTagName(tag.name) }}</span>
                       <span v-if="!differentTags[i].length">—</span>
                     </div>
                     <template v-else>{{ format(vn) || '—' }}</template>
@@ -227,12 +283,14 @@ const fields = computed(() => [
               </template>
             </div>
           </section>
+          <p v-if="ready && !fields.length" class="empty-view">{{ w('所选字段没有差异','No differences in these fields','表示項目に差はありません') }}</p>
+          <p v-if="ready && unique.some(tags => tags.size)" class="text-xs text-[var(--accent-ink)]">{{ w('高亮标签仅此作拥有','Highlighted tags belong to only one title','強調されたタグはその作品のみ') }}</p>
           <p v-if="ids.length === 1" class="text-center text-xs text-[var(--muted)]">{{ w('再添加一部作品即可对比','Add one more title to compare','もう1作品追加してください') }}</p>
           <template v-if="ready">
             <button v-if="differentTags.some(group => group.length > 5)" class="w-full py-1 text-xs font-semibold text-[var(--accent-ink)]" @click="expanded = !expanded">
               {{ expanded ? t('list.collapse') : w('展开全部差异标签','Show all differences','相違タグをすべて表示') }}
             </button>
-            <section class="panel space-y-4">
+            <section v-if="!differences" class="panel space-y-4">
               <div v-for="[name, entries] in shared" :key="name">
                 <h3 class="mb-2 font-semibold">{{ name }}</h3>
                 <div class="flex flex-wrap gap-1.5">
@@ -255,14 +313,26 @@ const fields = computed(() => [
 .empty-icon { padding: 1rem; border-radius: 1.25rem; color: var(--accent-ink); background: var(--accent-soft); }
 .suggestion { border-bottom: 1px solid var(--line); }
 .suggestion:last-child { border: 0; }
-.matrix { padding: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
-.columns { display: grid; grid-template-columns: repeat(var(--count), minmax(min(9.25rem, 50%), 1fr)); }
-.columns h3 { grid-column: 1 / -1; background: var(--accent-soft); padding: .45rem .85rem; font-size: .75rem; font-weight: 600; color: var(--accent-ink); }
-.columns h3 span { position: sticky; left: .85rem; display: inline-flex; align-items: center; gap: .4rem; }
-.cover-cell, .cell { border-inline-end: 1px solid var(--line); overflow-wrap: anywhere; }
-.cover-cell { padding-bottom: 1rem; text-align: center; scroll-snap-align: start; }
-.cover { width: min(72%, 7rem); aspect-ratio: 3 / 4; border-radius: .75rem; box-shadow: var(--card-shadow); }
-.cell { padding: .7rem .85rem; font-variant-numeric: tabular-nums; }
+.compare .matrix { padding: 0; max-height: 74dvh; overflow: auto; overscroll-behavior-x: contain; }
+.columns {
+  --label: clamp(4.4rem, 14vw, 8rem);
+  display: grid;
+  min-width: calc(var(--label) + var(--count) * 7.5rem);
+  grid-template-columns: var(--label) repeat(var(--count), minmax(0, 1fr));
+}
+.columns h3, .corner { position: sticky; left: 0; background: var(--accent-soft); padding: .6rem; font-size: .75rem; font-weight: 600; color: var(--accent-ink); z-index: 1; overflow-wrap: anywhere; }
+.columns h3 span { display: grid; gap: .35rem; }
+.corner, .cover-cell { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.corner { z-index: 3; display: grid; place-items: center; }
+.columns > * { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cover-cell { padding-bottom: .5rem; text-align: center; }
+.cover-cell a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .8rem; }
+.handle { display: flex; align-items: center; gap: .35rem; touch-action: none; cursor: grab; user-select: none; flex: 1; height: 2.5rem; }
+.dragging { background: var(--accent-soft); }
+.cover { width: min(68%, 6rem, 12vh); aspect-ratio: 3 / 4; border-radius: .75rem; box-shadow: var(--card-shadow); }
+.cell { padding: .65rem; font-size: .825rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cell .best, .cell .exclusive { color: var(--accent-ink); font-weight: 700; background: var(--accent-soft); border-radius: .45rem; padding-inline: .25rem; }
+@media (max-height: 32rem) { .cover { display: none; } .compare .matrix { max-height: 65dvh; } }
 .chip { padding: .25rem .5rem; border-radius: .5rem; font-size: .75rem; background: var(--accent-soft); color: var(--accent-ink); overflow-wrap: anywhere; }
 .cell .chip { background: var(--canvas); color: var(--muted); }
 </style>

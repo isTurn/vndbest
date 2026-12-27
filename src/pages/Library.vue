@@ -5,6 +5,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import LibraryHistory from '@/components/LibraryHistory.vue'
 import LocalSearch from '@/components/LocalSearch.vue'
 import NovelActions from '@/components/NovelActions.vue'
 import { readJson } from '@/utils/options'
@@ -342,16 +343,6 @@ onUnmounted(() => {
 
     <!-- 以图搜作品：直接在本页选图，选完跳二级页看大图和识别结果 -->
     <input ref="imageInput" type="file" accept="image/*" class="sr-only" @change="onImagePicked" />
-    <button
-      v-if="!hasSearched"
-      @click="pickImage"
-      class="flex w-full items-center gap-2 rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] px-4 py-3 text-sm font-medium active:opacity-75"
-    >
-      <Icon icon="lucide:image-plus" class="h-4 w-4" />
-      {{ t('image_search.entry') }}
-      <Icon icon="lucide:chevron-right" class="ml-auto size-4" />
-    </button>
-
     <LocalSearch v-if="visible && query.trim()" :query="query" :history="searchHistory" @select="pickHistory" />
     <div v-if="!hasSearched && pins.length" class="flex flex-wrap gap-2">
       <span v-for="term in pins" :key="term" class="flex items-center max-w-full rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-xs">
@@ -492,7 +483,12 @@ onUnmounted(() => {
           </div>
           <h3 class="text-sm font-semibold wrap-anywhere">{{ item.title }}</h3>
         </button>
+        <button @click="pickImage" class="panel flex items-center gap-3 text-left">
+          <div class="shortcut-icon grid size-10 shrink-0 place-items-center"><Icon icon="lucide:image-plus" class="size-5" /></div>
+          <h3 class="text-sm font-semibold wrap-anywhere">{{ t('image_search.entry') }}</h3>
+        </button>
       </div>
+      <LibraryHistory />
     </template>
   </div>
   </ion-content>
@@ -500,14 +496,15 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.category-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 23rem) { .category-grid button { flex-direction: column; } }
 .category-grid button { padding: .9rem .8rem; }
 @media (min-width: 40rem) {
   .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .category-grid button { padding: 1.15rem; }
 }
 @media (min-width: 70rem) {
-  .category-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .category-grid button { flex-direction: column; text-align: center; }
 }
 </style>

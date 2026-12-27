@@ -13,20 +13,23 @@ export function backupBytes(data) {
   return bytes
 }
 
+const novelLayouts = [
+  'vndb_list_layout','vndb_discover_layout','vndb_search_vn_layout','vndb_vn_relations_layout_v2',
+  'vndb_char_vn_layout','vndb_producer_layout','vndb_staff_works_layout','vndb_tag_vn_layout','vndb_vn_similar_layout'
+]
 // Preserve raw Web Storage strings, including 0/1 preferences, without adding JSON quotes.
 export const TEXT_KEYS = new Set([
   'vndb_theme','vndb_lang','vndb_recent_views_enabled','vndb_latest_chinese_enabled',
   'vndb_list_sort','vndb_list_reverse','vndbest_auto_backup','vndb_image_search_source',
   'vndb_translator_enabled','vndb_link_browser_cross','vndb_link_browser_release','vndb_touchgal_inapp',
-  'vndb_custom_browser_pkg','vndb_list_layout','vndb_discover_layout','vndb_search_vn_layout','vndb_vn_relations_layout_v2',
-  'vndb_release_list_layout','vndb_char_vn_layout','vndb_producer_layout','vndb_staff_works_layout',
-  'vndb_tag_vn_layout','vndb_vn_similar_layout'
+  'vndb_custom_browser_pkg','vndb_release_list_layout',
+  ...novelLayouts.flatMap(key => [key, key + '_phone', key + '_tablet'])
 ])
 const text = TEXT_KEYS
 const jsonScalars = new Set(['vndb_use_sandbox'])
 const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_views','vndb_search_history','vndbest_pinned_terms',
   'vndb_saved_searches','vndb_title_lang_priority','vndb_home_layout','vndbest_calendar_reminders'])
-export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg','vndbest_display_v1',
+export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg','vndbest_display_v1','vndbest_shortcuts',
   'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',
   'vndbest_journal','vndbest_translations','vndbest_picks','vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
@@ -192,9 +195,16 @@ function validate(storageKey, value) {
     const max = key === 'vndb_privacy_card_list' ? 3 : key === 'vndb_privacy_detail' ? 1 : 2
     if (!fields.includes(field) || !Number.isInteger(setting) || setting < 0 || setting > max) invalid()
   }
+  if (key === 'vndbest_shortcuts') {
+    if (!strings(value.order) || !strings(value.enabled) || !boolean(value.single)) invalid()
+  }
   if (key === 'vndbest_display_v1') {
     const range = (min, max) => n => finite(n) && n >= min && n <= max
+    const columns = max => n => Number.isInteger(n) && (n === 0 || n >= 2 && n <= max)
     const fields = {
+      density: name => ['compact','standard','comfortable'].includes(name),
+      coverSize:range(75,125), columns:columns(6), tabletColumns:columns(10),
+      coverTint:boolean, splitView:boolean, subtitles:boolean, personalRating:boolean,
       size:range(13,23), weight:range(300,700), spacing:range(1,2.5), opacity:range(20,100), shade:range(0,90),
       accent: color => string(color) && /^#[a-f0-9]{6}$/i.test(color),
       black:boolean, reduce:boolean, haptic:boolean, rating:boolean, date:boolean, length:boolean, badges:boolean,

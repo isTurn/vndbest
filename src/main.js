@@ -7,6 +7,7 @@ import { privacySettings } from './composables/usePrivacy'
 import { clearCovers } from './utils/coverCache'
 import App from './App.vue'
 import router from './router'
+import { previewSources } from './utils/preview'
 import i18n from './i18n'
 import { IonicVue, createAnimation } from '@ionic/vue'
 import { registerAppIcons } from './icons/register-icons'
@@ -21,6 +22,13 @@ import { installSharedImageWatcher } from './utils/sharedImage'
 import './style.css'
 
 import { loadDictionaries } from './composables/useTranslation'
+router.beforeEach((to, from) => {
+  if (options.splitView && to.name === 'VnDetail' && from.matched.length && previewSources.has(from.path)
+      && !Object.keys(to.query).length && /^v[1-9]\d*$/.test(to.params.id)
+      && window.matchMedia('(min-width: 64rem) and (min-height: 32.01rem)').matches) {
+    return { path: from.path, query: { ...from.query, preview: to.params.id }, replace: !!from.query.preview }
+  }
+})
 router.beforeEach(to => {
   if (i18n.global.locale.value !== 'zh') return
   if (['TagSearch', 'TraitSearch', 'VnSearch', 'CharacterSearch'].includes(to.name)) return loadDictionaries()
@@ -35,6 +43,8 @@ watchEffect(() => {
   root.classList.toggle('oled', options.black)
   root.classList.toggle('reduced', options.reduce)
   root.style.fontSize = Math.min(23, Math.max(13, options.size)) + 'px'
+  root.dataset.density = options.density
+  root.style.setProperty('--cover-scale', String(options.coverSize / 100))
   root.style.setProperty('--accent', options.accent)
   root.style.setProperty('--text-space', options.spacing)
   root.style.setProperty('--text-weight', options.weight)

@@ -6,7 +6,8 @@ import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@io
 import AppHeader from '@/components/AppHeader.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
-import { tracking, mark, translations, trackedIds } from '@/utils/tracker'
+import { tracking, mark, markRead, translations, trackedIds } from '@/utils/tracker'
+import { localDay } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 const w = useWords()
@@ -43,23 +44,57 @@ const visible = computed(() => rows.value.filter(row => {
   if (state.value === 'unread' && tracking.value.read.includes(row.id)) return false
   return tracking.value.ignore.includes(row.id) === (state.value === 'ignored')
 }))
+const today = ref(localDay())
+function period(date) {
+  if (!date || date.length !== 10) return date || '—'
+  if (date === today.value) return w('今天','Today','今日')
+  const reference = new Date(today.value + 'T12:00:00')
+  reference.setDate(reference.getDate() - 1)
+  if (date === localDay(reference)) return w('昨天','Yesterday','昨日')
+  const monday = new Date(today.value + 'T12:00:00')
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7)
+  const sunday = new Date(monday)
+  sunday.setDate(sunday.getDate() + 6)
+  if (date >= localDay(monday) && date <= localDay(sunday)) return w('本周','This week','今週')
+  if (date.slice(0, 7) === today.value.slice(0, 7)) return w('本月','This month','今月')
+  return date.slice(0, 7)
+}
 const byDate = computed(() => {
   const groups = new Map()
   for (const release of visible.value) {
-    const date = release.released || ''
-    if (!groups.has(date)) groups.set(date, [])
-    groups.get(date).push(release)
+    const key = period(release.released)
+    if (!groups.has(key)) groups.set(key, new Map())
+    const works = groups.get(key)
+    const id = release.vns?.length === 1 ? release.vns[0].id : release.id
+    if (!works.has(id)) works.set(id, [])
+    works.get(id).push(release)
   }
-  return groups
+  return [...groups].map(([date, works]) => {
+    const editions = [...works.values()]
+    const unread = editions.flat().filter(row => !tracking.value.read.includes(row.id)).map(row => row.id)
+    return { date, editions, unread }
+  })
 })
 let request, page = 1
 const more = ref(false)
+function saveFailed() { showToast(w('保存失败','Save failed','保存失敗'), 'error') }
+function readGroup(ids) {
+  try { markRead(ids) } catch { saveFailed() }
+}
 function toggle(kind, id) {
-  try { mark(kind, id) } catch { showToast(w('保存失败','Save failed','保存失敗'), 'error') }
+  try {
+    mark(kind, id)
+    const saved = tracking.value
+    if (kind === 'ignore' && saved.ignore.includes(id)) {
+      showToast(w('已忽略','Ignored','非表示にしました'), 'info', 4500, () => {
+        if (tracking.value === saved) toggle('ignore', id)
+      })
+    }
+  } catch { saveFailed() }
 }
 async function load(reset = true) {
   request?.abort()
-  if (reset) { rows.value = []; page = 1; more.value = false }
+  if (reset) { today.value = localDay(); rows.value = []; page = 1; more.value = false }
   if (!active.value) return
   const controller = request = new AbortController()
   busy.value = true
@@ -138,36 +173,28 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
           </select>
           <button v-if="filterCount" class="col-span-full py-1.5 text-[var(--accent-ink)]" @click="resetFilters">{{ w('重置筛选','Reset filters','絞り込みを解除') }}</button>
         </section>
-        <section v-for="[date, editions] in byDate" :key="date" class="release-group">
+        <section v-for="{ date, editions, unread } in byDate" :key="date" class="release-group">
           <h2 class="date">
             <Icon icon="lucide:calendar-days" class="size-4 text-[var(--accent-ink)]" />{{ date || '—' }}
+            <button v-if="unread.length" class="mark-group" @click="readGroup(unread)">{{ w('全部已读','Mark all read','すべて既読') }} · {{ unread.length }}</button>
           </h2>
           <div class="result-grid release-grid">
-          <article v-for="r in editions" :key="r.id" class="panel release">
+          <article v-for="group in editions" :key="group[0].id" class="panel release">
+            <div v-for="r in group" :key="r.id" class="edition" :class="{ read: tracking.read.includes(r.id) }">
             <div class="flex gap-3">
-              <PrivacyImage class="cover" type="release" :image="r.vns?.[0]?.image" />
+              <PrivacyImage v-if="r === group[0]" class="cover" type="release" :image="r.vns?.[0]?.image" />
               <div class="min-w-0 flex-1">
+                <div class="date-label"><i v-if="!tracking.read.includes(r.id)" />{{ r.released }}</div>
                 <router-link class="block font-semibold wrap-anywhere" :to="'/release/' + r.id" @click="!tracking.read.includes(r.id) && toggle('read', r.id)">
                   {{ r.alttitle || r.title || r.id }}
                 </router-link>
                 <div class="mt-2 flex flex-wrap gap-1">
                   <span class="badge" :class="r.official ? 'official' : 'fan'">{{ r.official ? w('官方','Official','公式') : w('民间','Fan','非公式') }}</span>
                   <span v-if="r.patch" class="badge">{{ w('补丁','Patch','パッチ') }}</span>
-                  <span v-for="lang in scripts(r)" :key="lang" class="badge">{{ t('metadata.lang.' + lang, lang) }}</span>
+                  <span v-for="lang in scripts(r)" :key="lang" class="badge" :class="lang">{{ t('metadata.lang.' + lang, lang) }}</span>
                 </div>
                 <p v-if="r.platforms?.length" class="mt-2 text-xs text-[var(--muted)] wrap-anywhere">{{ r.platforms.map(platformName).join(' · ') }}</p>
               </div>
-            </div>
-            <div v-for="v in r.vns" :key="v.id" class="mt-2 flex items-center justify-between gap-2 text-xs">
-              <router-link :to="'/vn/' + v.id" class="flex min-w-0 items-center gap-1.5 py-2 text-[var(--muted)]">
-                <Icon icon="lucide:book-open" class="size-3.5 shrink-0" />
-                <span class="truncate">{{ v.alttitle || v.title || v.id }}</span>
-                <Icon icon="lucide:chevron-right" class="size-3 shrink-0" />
-              </router-link>
-              <button class="track shrink-0" :aria-pressed="tracking.watch.includes(v.id)" @click="toggle('watch', v.id)">
-                <Icon icon="lucide:star" class="size-3.5" :class="{ 'fill-current': tracking.watch.includes(v.id) }" />
-                {{ tracking.watch.includes(v.id) ? w('已追踪','Tracking','追跡中') : w('追踪','Track','追跡') }}
-              </button>
             </div>
             <footer class="mt-2 flex justify-between gap-2 border-t border-[var(--line)] pt-1 text-xs text-[var(--muted)]">
               <button :class="{ unread: !tracking.read.includes(r.id) }" @click="toggle('read', r.id)">
@@ -179,6 +206,18 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
                 {{ state === 'ignored' ? w('恢复','Restore','戻す') : w('忽略','Ignore','非表示') }}
               </button>
             </footer>
+            </div>
+            <div v-for="v in group[0].vns" :key="v.id" class="mt-2 flex items-center justify-between gap-2 text-xs">
+              <router-link :to="'/vn/' + v.id" class="flex min-w-0 items-center gap-1.5 py-2 text-[var(--muted)]">
+                <Icon icon="lucide:book-open" class="size-3.5 shrink-0" />
+                <span class="truncate">{{ v.alttitle || v.title || v.id }}</span>
+                <Icon icon="lucide:chevron-right" class="size-3 shrink-0" />
+              </router-link>
+              <button class="track shrink-0" :aria-pressed="tracking.watch.includes(v.id)" @click="toggle('watch', v.id)">
+                <Icon icon="lucide:star" class="size-3.5" :class="{ 'fill-current': tracking.watch.includes(v.id) }" />
+                {{ tracking.watch.includes(v.id) ? w('已追踪','Tracking','追跡中') : w('追踪','Track','追跡') }}
+              </button>
+            </div>
           </article>
           </div>
         </section>
@@ -189,6 +228,7 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
             <template v-if="!visible.length">
               <Icon icon="lucide:search-x" class="mt-8 size-8" />
               <p>{{ w('当前结果无匹配','No matches','該当なし') }}</p>
+              <button v-if="filterCount || range !== 'all'" class="filter-button" @click="resetFilters(); range = 'all'">{{ w('重置筛选','Reset filters','絞り込みを解除') }}</button>
             </template>
             <button v-if="more" class="filter-button w-full" @click="load(false)">{{ w('加载更多','Load more','もっと見る') }}</button>
           </template>
@@ -218,12 +258,18 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 .date { display: flex; align-items: center; gap: .5rem; margin-top: 1.35rem; font-size: .8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .date::after { content: ''; height: 1px; background: var(--line); flex: 1; }
 .release { display: flex; flex-direction: column; padding: .9rem .9rem .25rem; }
-.release > div:first-child { flex: 1; }
-@media (min-width: 40rem) {
-  .release-grid > article:only-of-type { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1rem; align-items: center; }
-  .release-grid > article:only-of-type > div:not(:first-child) { grid-column: 2; margin: 0; }
-  .release-grid > article:only-of-type > footer { grid-column: 1 / -1; }
-}
+.date .mark-group { order: 1; color: var(--accent-ink); }
+.edition { padding-block: .5rem; }
+.edition + .edition { border-top: 1px solid var(--line); }
+.edition.read { color: var(--muted); }
+.edition.read .cover { opacity: .76; }
+.date-label { display: flex; align-items: center; gap: .5rem; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.date-label i { background: var(--accent); width: .45rem; height: .45rem; border-radius: 50%; }
+.edition footer { border: 0; margin-top: .2rem; padding: 0; }
+.edition footer button { min-height: 2rem; }
+.release > div:last-child { margin-top: auto; border-top: 1px solid var(--line); padding-block: .3rem; }
+.badge.zh-Hans { color: var(--accent-ink); background: var(--accent-soft); }
+.badge.zh-Hant { color: #9a5314; background: #fff0db; }
 .cover { width: 4.25rem; aspect-ratio: 3 / 4; align-self: flex-start; flex-shrink: 0; border-radius: .65rem; }
 .badge { font-size: .7rem; line-height: 1.15rem; border-radius: .4rem; padding: .05rem .4rem; color: var(--muted); background: var(--canvas); }
 .official, .track, .unread { color: var(--accent-ink); font-weight: 600; }

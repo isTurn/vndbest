@@ -80,6 +80,8 @@ for (const name of ['VnList', 'ReleaseList']) {
     const prefetched = [], events = []
     const noop = () => {}
     const env = { ref, computed, watch, usePrivacy, defineProps: () => props, defineEmits: () => event => events.push(event), defineExpose: noop, useRouter: () => ({}), useI18n: () => ({ t: x => x }), useImageLoader: () => ({}), useUlistStatus: () => ({ preloadStatuses: noop }), prefetchFromItems: (items, getUrl) => prefetched.push(...items.map(getUrl)), onMounted: noop, onUnmounted: noop, getReleaseImage: item => item.image, localStorage,
+      usePlayLog: () => ({ books: ref({}) }),
+      window: { matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }) },
       useListWindow({ items, pickCover, props, loadMore }) {
         const run = () => {
           prefetched.push(...items.value.map(pickCover).filter(Boolean))

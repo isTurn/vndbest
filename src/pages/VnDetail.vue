@@ -1,4 +1,5 @@
 <script setup>
+import { vCoverTint } from '@/utils/coverTint'
 import SiteSearch from '@/components/detail/SiteSearch.vue'
 import RelatedNovels from '@/components/detail/RelatedNovels.vue'
 import NovelDescription from '@/components/detail/NovelDescription.vue'
@@ -66,6 +67,14 @@ const { showToast: showGlobalToast } = useToast()
 const { setStatusLabels } = useUlistStatus()
 
 const route = useRoute()
+function goBack() {
+  const current = router.currentRoute.value
+  if (current.query.preview === route.params.id && !window.history.state?.back) {
+    router.replace({ path: current.path, query: { ...current.query, preview: undefined } })
+    return
+  }
+  router.back()
+}
 const detailActive = ref(true)
 const requests = createDetailRequests(route, 'VnDetail', () => detailActive.value)
 onIonViewWillEnter(() => { detailActive.value = true })
@@ -104,7 +113,7 @@ const quotesError = ref('')
 const error = ref(null)
 const quoteTranslations = ref({})
 
-const { isFavorite, toggleFavorite } = useFavorites()
+const { isFavorite, toggleFavorite, removalUndo } = useFavorites()
 const { record: recordRecent } = useRecentViews()
 
 const isCurrentVnFavorite = computed(() => {
@@ -114,6 +123,7 @@ const isCurrentVnFavorite = computed(() => {
 function handleToggleVnFavorite() {
   if (!vn.value?.id) return
   const wasFavorite = isCurrentVnFavorite.value
+  const undo = wasFavorite ? removalUndo(new Set([vn.value.id])) : null
   const isFav = toggleFavorite({
     id: vn.value.id,
     type: 'vn',
@@ -133,7 +143,7 @@ function handleToggleVnFavorite() {
     }
   })
   if (isFav === wasFavorite) return
-  showGlobalToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info')
+  showGlobalToast(isFav ? t('common.favorite_added') : t('common.favorite_removed'), isFav ? 'success' : 'info', isFav ? 2000 : 4500, undo)
 }
 
 // 详情页中的 Tab 切换选项，默认设置为 'releases' (版本发行)
@@ -1881,7 +1891,7 @@ onUnmounted(stopAccountScope)
 
 <template>
   <ion-page class="novel-page">
-  <AppHeader mode="center" :title="t('vn.details')">
+  <AppHeader mode="center" :title="t('vn.details')" :on-back="goBack">
     <template #actions>
       <button
         v-if="vn"
@@ -1893,7 +1903,7 @@ onUnmounted(stopAccountScope)
         <Icon
           :icon="isCurrentVnFavorite ? 'lucide:heart' : 'lucide:heart'"
           class="h-4 w-4 transition"
-          :class="isCurrentVnFavorite ? 'fill-red-500 text-red-500' : 'text-neutral-500 dark:text-neutral-400'"
+          :class="isCurrentVnFavorite ? 'fill-red-500 text-red-500 favorite-on' : 'text-neutral-500 dark:text-neutral-400'"
         />
       </button>
     </template>
@@ -1926,7 +1936,7 @@ onUnmounted(stopAccountScope)
     <!-- 详情内容 (Notion Style Layout) -->
     <div v-else class="detail-columns">
       <section class="novel-overview min-w-0 space-y-3">
-      <div class="novel-header" :class="{ 'search-open': showCrossSearch }">
+      <div :key="vn.id + ':' + (vn.image?.thumbnail || vn.image?.url || '')" v-cover-tint="vn.image" class="novel-header" :class="{ 'search-open': showCrossSearch }">
         <div
           class="novel-cover self-start overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm"
           :class="vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'aspect-[4/3]' : 'aspect-[3/4]'"
@@ -1947,6 +1957,16 @@ onUnmounted(stopAccountScope)
             >{{ getAltTitle(vn) }}</p>
           </div>
 
+          <div class="headline-facts">
+            <button v-if="vn.rating" class="rating-link" @click="selectTab('stats')" :title="t('vn.tabs.stats')">
+              <strong>{{ (vn.rating / 10).toFixed(2) }}</strong>
+              <span class="stars" :style="{ '--score': vn.rating + '%' }" aria-hidden="true">★★★★★</span>
+              <span v-if="vn.votecount != null">{{ t('vn.votes', { count: vn.votecount }) }}</span>
+            </button>
+            <span v-if="formattedVote != null" class="personal-score">{{ t('list.sort.vote') }} {{ formattedVote.toFixed(1) }}</span>
+            <time v-if="vn.released">{{ vn.released }}</time>
+            <router-link v-for="d in vn.developers?.filter(row => row.id)" :key="d.id" :to="'/producer/' + d.id">{{ d.name }}</router-link>
+          </div>
           <LinkedWorks v-if="vn?.id" :vn-id="vn.id" />
         </div>
         <SiteSearch class="novel-search min-w-0 self-start"
@@ -1958,7 +1978,7 @@ onUnmounted(stopAccountScope)
         <div class="panel novel-info text-xs text-neutral-600 dark:text-neutral-400 wrap-anywhere">
           <div class="novel-facts">
             <NovelBasics
-              :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
+              @copy="copyTitleText" :vn="vn" :getPlatformIcon="getPlatformIcon" :openLengthVote="openLengthVote"
               :lengthDisplay="lengthDisplay" :localLengthVote="localLengthVote" :hasCommunityLength="hasCommunityLength"
               :communityLengthText="communityLengthText" />
           </div>
@@ -1972,14 +1992,14 @@ onUnmounted(stopAccountScope)
 
         <div class="primary-actions flex flex-wrap gap-1.5">
           <FollowButton v-if="vn?.id" type="vn" :item="vn" />
-          <OfflineButton :vn="vn" />
           <PlayLog v-if="vn?.id" :key="vn.id" :vn="vn" />
+          <NovelActions :key="vn.id" :vn="vn">
+            <OfflineButton :vn="vn" />
+            <ReleaseSummary :vn="vn" :releases="releases" :more="allReleasePages.more" @copy="copyTitleText" />
+          </NovelActions>
         </div>
       </div>
 
-      <NovelActions :vn="vn">
-        <ReleaseSummary :vn="vn" :releases="releases" :more="allReleasePages.more" @copy="copyTitleText" />
-      </NovelActions>
       <NovelDescription
         :vn="vn" :translateDescription="translateDescription" :translationLoading="translationLoading"
         :translatedDescription="translatedDescription" :translationError="translationError"
@@ -2208,6 +2228,11 @@ onUnmounted(stopAccountScope)
 .detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; --detail-tabs-height: 3rem; }
 .novel-overview { container: overview / inline-size; }
 .novel-header {
+  padding: var(--card-pad);
+  background: var(--panel);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--cover-tint, var(--accent)) 16%, transparent), transparent 72%), var(--panel);
+  border-radius: 1.1rem;
+  border: 1px solid var(--line);
   display: grid;
   grid-template-columns: min(30%, 8rem) minmax(0, 1fr);
   grid-template-areas: 'cover title' 'cover search' 'info info' 'actions actions';
@@ -2219,7 +2244,10 @@ onUnmounted(stopAccountScope)
 .novel-search { grid-area: search; }
 .novel-info {
   grid-area: info;
-  padding: .75rem;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
   --field-label: minmax(4rem, 22%);
   --field-gap: .375rem .5rem;
 }
@@ -2229,7 +2257,12 @@ onUnmounted(stopAccountScope)
   align-items: start;
   gap: var(--field-gap);
 }
-.primary-actions { grid-area: actions; }
+.headline-facts, .rating-link { display: flex; align-items: center; gap: .25rem .6rem; flex-wrap: wrap; color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.rating-link strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; color: var(--ink); }
+.stars { background: linear-gradient(to right, #e49716 var(--score), var(--line) var(--score)); background-clip: text; color: transparent; font-size: .95rem; }
+.headline-facts a, .personal-score { color: var(--accent-ink); font-weight: 600; }
+.primary-actions { grid-area: actions; border-top: 1px solid var(--line); padding-top: .5rem; }
+.primary-actions > :deep(.novel-actions) { display: flex; flex: auto; align-items: center; justify-content: center; }
 .primary-actions > :deep(button) {
   flex: 1 0 auto;
   max-width: 100%;
@@ -2250,7 +2283,7 @@ onUnmounted(stopAccountScope)
   .novel-title h1 { font-size: 1.375rem; }
   .novel-title p { font-size: .875rem; }
   .primary-actions { align-self: start; gap: .625rem; }
-  .novel-info { padding: 1rem; --field-label: 4rem; --field-gap: .625rem .75rem; }
+  .novel-info { padding: 0; --field-label: 4rem; --field-gap: .625rem .75rem; }
   .novel-facts { grid-template-columns: repeat(2, var(--field-label) minmax(0, 1fr)); }
 }
 /* 异步模块载入期间也留出一屏高度，切换标签时滚动位置才不会被截短。 */
