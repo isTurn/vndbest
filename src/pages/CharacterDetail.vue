@@ -15,7 +15,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
-import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
+import { IonPage, IonContent, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { CapacitorHttp } from '@capacitor/core'
 
 const route = useRoute()

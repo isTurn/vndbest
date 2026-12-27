@@ -362,7 +362,8 @@ watch(locale, () => {
               </div>
 
               <!-- 触底加载 -->
-              <div class="flex justify-center py-4">
+              <ErrorState v-if="charsError" :message="charsError" compact @retry="fetchChars(false)" />
+              <div v-else class="flex justify-center py-4">
                 <button
                   v-if="charsHasMore"
                   @click="loadMore"

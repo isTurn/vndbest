@@ -605,14 +605,15 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
 
     <!-- 错误态：网络/限流失败时显式提示，避免伪装成「查无此项」 -->
     <ErrorState
-      v-else-if="items.length === 0 && !isLoading && errorMsg"
+      v-else-if="!isLoading && errorMsg"
       :message="errorMsg"
+      :compact="items.length > 0"
       @retry="emit('retry')"
     />
 
     <!-- 触底加载哨兵 & 状态 -->
     <div ref="sentinel" class="py-6 flex justify-center" v-show="filteredItems.length > 0 || hasMore">
-      <template v-if="showFooterStatus">
+      <template v-if="showFooterStatus && !errorMsg">
         <div v-if="isLoading" class="flex items-center gap-2 text-xs text-neutral-400 dark:text-neutral-500">
           <Icon icon="eos-icons:loading" class="h-4 w-4" />
           <span>{{ t('common.loading') }}</span>

@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import ErrorState from '@/components/ErrorState.vue'
+import { translateError } from '@/utils/errorMessage'
 import FollowButton from '@/components/FollowButton.vue'
 import { getVnList, getProducerDetail } from '@/api/vndb'
 import VnList from '@/components/VnList.vue'
@@ -29,6 +31,8 @@ const { isFavorite, toggleFavorite } = useFavorites()
 const producerId = ref(route.params.id)
 const producer = ref(null)
 const isProducerLoading = ref(true)
+const detailError = ref('')
+const listError = ref('')
 
 const isCurrentProducerFavorite = computed(() => {
   return isFavorite(producer.value?.id)
@@ -67,6 +71,7 @@ async function fetchProducerInfo() {
   producer.value = null
   currentLoadedId.value = null
   isProducerLoading.value = true
+  detailError.value = ''
   try {
     const res = await getProducerDetail(producerId.value)
     if (!owns()) return
@@ -83,7 +88,7 @@ async function fetchProducerInfo() {
     }
   } catch (err) {
     if (!owns()) return
-    console.error('获取会社详情失败:', err)
+    detailError.value = translateError(err, t)
   } finally {
     if (!owns()) return
     isProducerLoading.value = false
@@ -101,6 +106,7 @@ async function fetchList(reset = true) {
   }
 
   isLoading.value = true
+  listError.value = ''
   try {
     const filters = ['developer', '=', ['id', '=', producerId.value]]
     const res = await getVnList(filters, {
@@ -123,7 +129,7 @@ async function fetchList(reset = true) {
     }
   } catch (err) {
     if (!owns()) return
-    console.error('获取开发商VN列表失败:', err)
+    listError.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (!owns()) return
     isLoading.value = false
@@ -131,8 +137,12 @@ async function fetchList(reset = true) {
 }
 
 async function loadMore() {
-  if (isLoading.value || !hasMore.value) return
+  if (isLoading.value || !hasMore.value || listError.value) return
   await fetchList(false)
+}
+
+function retryWorks() {
+  return fetchList(page.value === 0)
 }
 
 function handleSortChange(s) {
@@ -351,6 +361,7 @@ function cleanDescription(text) {
     <div v-if="isProducerLoading" class="flex justify-center py-10">
       <Icon icon="eos-icons:loading" class="h-8 w-8 text-neutral-300 dark:text-neutral-600" />
     </div>
+    <ErrorState v-else-if="detailError" :message="detailError" @retry="fetchProducerInfo" />
     <div v-else-if="producer" class="space-y-4">
       <div class="flex items-start justify-between gap-4">
         <div class="space-y-1 min-w-0">
@@ -482,8 +493,10 @@ function cleanDescription(text) {
       </div>
     </div>
 
+    <p v-else class="py-16 text-center text-sm text-neutral-500">{{ t('producer.no_results') }}</p>
+
     <!-- Works List Section -->
-    <div class="space-y-4 pt-4">
+    <div v-if="producer" class="space-y-4 pt-4">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="h-4 w-1 rounded-full bg-neutral-900 dark:bg-neutral-100"></div>
@@ -498,12 +511,14 @@ function cleanDescription(text) {
         :items="items"
         :is-loading="isLoading"
         :has-more="hasMore"
+        :error-msg="listError"
         :sort-by="sortBy"
         :reverse="reverse"
         :custom-sort-options="sortOptions"
         show-status
         storage-key="vndb_producer_layout"
         @load-more="loadMore"
+        @retry="retryWorks"
         @sort-change="handleSortChange"
         @reverse-change="handleReverseChange"
       />

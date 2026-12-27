@@ -21,6 +21,7 @@ defineProps({
     type: Boolean,
     default: true
   },
+  retryDisabled: Boolean,
   // 紧凑模式（用于列表内嵌）
   compact: {
     type: Boolean,
@@ -56,8 +57,9 @@ const { t } = useI18n()
     </div>
     <button
       v-if="retryable"
+      :disabled="retryDisabled"
       type="button"
-      class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-500 hover:bg-red-600 active:scale-[0.98] text-white text-xs font-medium transition cursor-pointer"
+      class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-red-500 hover:bg-red-600 active:scale-[0.98] text-white text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       @click="emit('retry')"
     >
       <Icon icon="lucide:refresh-cw" class="h-3.5 w-3.5" />

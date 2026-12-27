@@ -5,6 +5,7 @@ import * as Vue from 'vue'
 import { ref, computed, watch, nextTick, effectScope, reactive } from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useSearchPages } from '../src/composables/useSearchPages.js'
+import { useSearchRoute } from '../src/composables/useSearchRoute.js'
 import { buildReleaseFilters } from '../src/utils/releaseFilters.js'
 import { buildSavedSearchQuery } from '../src/utils/homeSearch.js'
 import { buildVnFilters } from '../src/utils/advancedFilters.js'
@@ -43,7 +44,7 @@ function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
     searchTagsByZh: text => [{ en: text }], searchTraitsByZh: text => [{ en: text }]
   }
   const bindings = {
-    ref, computed, watch, nextTick, useSearchPages, buildReleaseFilters, buildVnFilters,
+    ref, computed, watch, nextTick, useSearchPages, useSearchRoute, buildReleaseFilters, buildVnFilters,
     defineOptions() {}, defineProps: () => props, defineEmits: () => () => {},
     onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useI18n: () => ({ t: key => key, locale: ref('en') }),
@@ -448,6 +449,45 @@ test('retained CharacterSearch preserves edited URL filters, results and cursor 
     assert.deepEqual(c.rows().map(row => row.id), ['edited', 'next'])
   } finally { c.stop() }
 })
+
+for (const page of ['Vn', 'Release', 'Producer', 'Staff']) {
+  test(`${page}Search applies new links and preserves edits when returning`, async () => {
+    const entry = { q: 'from link' }
+    const saved = { filters: { query: 'saved title' } }
+    const c = component(`pages/${page}Search.vue`, entry, { saved })
+    try {
+      c.mount()
+      const oldRequest = c.calls.at(-1)
+      c.text('user edit')
+      c.route.name = 'Detail'
+      c.route.query = { q: 'detail parameter' }
+      await flush()
+      assert.equal(c.calls.length, 1)
+      Object.assign(c.route, { name: `${page}Search`, query: { ...entry } })
+      await flush()
+      assert.equal(c.calls.length, 1)
+      assert.equal(c.state.query.value, 'user edit')
+
+      c.route.query = { q: 'new keyword' }
+      await flush()
+      assert.equal(c.calls.length, 2)
+      assert.equal(c.state.query.value, 'new keyword')
+      oldRequest.resolve(response('stale', false))
+      await flush()
+      assert.deepEqual(c.rows(), [])
+
+      c.route.query = { savedId: 'saved' }
+      await flush()
+      assert.equal(c.calls.length, 3)
+      assert.equal(c.state.query.value, 'saved title')
+      c.route.query = {}
+      await flush()
+      assert.equal(c.calls.length, 4)
+      assert.equal(c.state.query.value, '')
+      assert.equal(c.timers.size, 0)
+    } finally { c.stop() }
+  })
+}
 
 test('retained CharacterSearch applies changed relevant deep links only on its own route', async () => {
   const c = component('pages/CharacterSearch.vue', { height: '150-180', cup: 'B', birthday: '3,14' }, {}, true)

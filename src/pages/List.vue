@@ -529,12 +529,9 @@ async function perform(action) {
             :sort-by="sortBy" :reverse="reverse" :error-msg="error" :editable="true" :selecting="selecting" :selected-ids="selected"
             :empty-title="filtering ? w('没有匹配的作品', 'No matching titles', '該当する作品がありません') : null"
             :empty-desc="filtering ? w('试试其他关键词，或清除筛选。', 'Try another keyword or clear filters.', 'キーワードを変えるか絞り込みを解除してください。') : !cloud && !localItems.length ? c('localHint') : null" @edit="openEditor" @toggle="toggle"
-            @load-more="loadMore" @retry="retryPage"
+            :retry-disabled="!paginationReady || loading" @load-more="loadMore" @retry="retryPage"
             @sort-change="changeQuery(activeLabel, $event)" @reverse-change="changeQuery(activeLabel, sortBy, $event)" />
-          <div v-if="error && items.length" class="text-center text-xs text-red-500" role="alert">
-            {{ error }} <button class="control" :disabled="!paginationReady || loading" @click="retryPage">{{ t('common.retry') }}</button>
-          </div>
-          <button v-else-if="canLoad" class="control w-full" @click="loadMore">{{ c('more') }}</button>
+          <button v-if="canLoad" class="control w-full" @click="loadMore">{{ c('more') }}</button>
           <ListEditor v-if="editor" :item="editor" :labels="labels" :busy="busy" :error="editorError" @close="closeEditor" @save="perform" />
         </template>
       </div>

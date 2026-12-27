@@ -277,13 +277,13 @@ onIonViewWillLeave(() => {
             <p class="text-neutral-500 dark:text-neutral-400">{{ text(`${tab}Hint`) }}</p>
           </template>
         </section>
-        <div v-if="partial" class="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
+        <div v-if="partial && !error" class="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
           <p>{{ text('partial') }}</p>
           <button class="mt-2 underline disabled:opacity-40" :disabled="loading" @click="load(false, false, true)">{{ t('common.retry') }}</button>
         </div>
         <VnList :items="displayed" :is-loading="loading" :show-sort="false" :has-more="more && !error"
           :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
-          @load-more="load(true)" @retry="load(false, true)">
+          @load-more="load(true)" @retry="load(more, true, personal)">
           <template #reason="{ item }">
             <div class="mt-1 text-[11px] leading-relaxed whitespace-normal break-words text-teal-700 dark:text-teal-300">
               <template v-if="item.rank">#{{ item.rank }} · {{ text('count', { n: item.votecount }) }}</template>
@@ -291,9 +291,8 @@ onIonViewWillLeave(() => {
             </div>
           </template>
         </VnList>
-        <div v-if="more && !loading" class="text-center text-xs">
-          <p v-if="error" role="alert">{{ error }}</p>
-          <button class="rounded-lg bg-neutral-100 px-4 py-2 dark:bg-neutral-800" @click="load(true)">{{ error ? t('common.retry') : text('more') }}</button>
+        <div v-if="more && !loading && !error" class="text-center text-xs">
+          <button class="rounded-lg bg-neutral-100 px-4 py-2 dark:bg-neutral-800" @click="load(true)">{{ text('more') }}</button>
         </div>
       </div>
     </ion-content>

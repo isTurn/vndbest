@@ -1,13 +1,12 @@
 <script setup>
 defineOptions({ name: 'VnSearch' })
 
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import VnList from '@/components/VnList.vue'
-import ErrorState from '@/components/ErrorState.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import TagChip from '@/components/TagChip.vue'
 import TagFilterModal from '@/components/TagFilterModal.vue'
@@ -18,6 +17,7 @@ import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
+import { useSearchRoute } from '@/composables/useSearchRoute'
 import { buildVnFilters } from '@/utils/advancedFilters'
 import { useSearchLabels } from '@/i18n/searchExtras'
 
@@ -31,10 +31,6 @@ const searchBaseRef = ref(null)
 const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
-
-// 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
-const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
-if (routeQuery.value) query.value = routeQuery.value
 const resultsPerPage = 20
 const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
   (request, page) => getVnList(request.filters, { ...request.params, page, results: resultsPerPage }, request.options),
@@ -45,11 +41,8 @@ const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, in
 // 排序状态：只认 URL 参数，否则回到默认（票数倒序）
 // 排序不做本地记忆，每次进作品页都是干净的默认值
 const SORT_VALUES = ['votecount', 'searchrank', 'rating', 'released', 'title']
-const urlSortRaw = typeof route.query.sort === 'string' ? route.query.sort : ''
-const urlSort = SORT_VALUES.includes(urlSortRaw) ? urlSortRaw : ''
-const urlReverse = typeof route.query.reverse === 'string' ? route.query.reverse : ''
-const sortBy = ref(urlSort || 'votecount')
-const reverse = ref(urlReverse ? urlReverse !== '0' : true)
+const sortBy = ref('votecount')
+const reverse = ref(true)
 
 // 1.0.8 曾经把排序存进这个键，现已废弃，顺手清掉残留
 try {
@@ -81,12 +74,6 @@ const excludedLangs = ref([])
 const excludedProducersText = ref('')
 const tagMode = ref('any')
 const tagWeight = ref(0)
-
-// URL 中的 tag 参数
-const routeTag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '')
-
-// 如果从 URL 带入了 tag，初始化到 selectedTags
-const tagInitialized = ref(false)
 
 const sortOptions = [
   { value: 'votecount', label: 'vn.votes_count' },
@@ -209,7 +196,7 @@ function hasActiveFilters() {
 }
 
 // 清除所有筛选
-function clearAllFilters() {
+function resetFilters() {
   selectedLang.value = 'all'
   selectedPlatform.value = 'all'
   selectedTags.value = []
@@ -228,6 +215,10 @@ function clearAllFilters() {
   minVotes.value = 0
   excludedLangs.value = []
   excludedProducersText.value = ''
+}
+
+function clearAllFilters() {
+  resetFilters()
   fetchData()
 }
 
@@ -319,6 +310,7 @@ function updateTag(id, updates) {
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发打爆 API）
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
@@ -333,6 +325,7 @@ watch([selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selecte
 // 评分范围使用防抖，避免拖动过程中频繁请求
 let ratingDebounceTimer = null
 watch(selectedRatingRange, () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
   ratingDebounceTimer = setTimeout(() => {
@@ -343,6 +336,7 @@ watch(selectedRatingRange, () => {
 // 发布日期使用防抖
 let dateDebounceTimer = null
 watch([selectedDateFrom, selectedDateTo], () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   dateDebounceTimer = setTimeout(() => {
@@ -358,12 +352,10 @@ onUnmounted(() => {
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 })
 
-watch(selectedTags, () => {
-  debouncedFetch()
-}, { deep: true })
+watch(() => JSON.stringify(selectedTags.value.map(({ id, mode, weight }) => [id, mode, weight])), debouncedFetch)
 
 watch(query, (newVal) => {
-  if (!newVal) {
+  if (!newVal && !applyingRouteQuery()) {
     fetchData()
   }
 })
@@ -371,18 +363,16 @@ watch(query, (newVal) => {
 let disposed = false
 function initializeRouteTag(id) {
   if (!id) return
-  tagInitialized.value = true
   selectedTags.value = [{ id, name: id, category: '', vn_count: 0 }]
   const initialTags = selectedTags.value
   getTagList(['id', '=', id], { results: 1 }).then(res => {
     if (!disposed && selectedTags.value === initialTags && res?.results?.length) {
-      selectedTags.value = [{ ...res.results[0] }]
+      selectedTags.value = [{ ...initialTags[0], ...res.results[0] }]
     }
   }).catch(err => {
     if (!disposed && selectedTags.value === initialTags) console.error('Failed to load tag name:', err)
   })
 }
-watch(routeTag, initializeRouteTag)
 
 function getTodayStr() {
   const d = new Date()
@@ -429,17 +419,21 @@ function setTodayDateFrom() {
   selectedDateFrom.value = selectedDateFrom.value === 'today' ? '' : 'today'
 }
 
-onMounted(() => {
-  const savedId = route.query.savedId
-  if (savedId) {
-    const saved = getById(savedId)
-    if (saved && saved.filters) {
-      applyFilters(saved.filters)
-    }
-  }
-  if (routeTag.value && !tagInitialized.value && !savedId) initializeRouteTag(routeTag.value)
+const { applying: applyingRouteQuery, sync: syncRouteQuery } = useSearchRoute(route, 'VnSearch', ['q', 'tag', 'sort', 'reverse', 'savedId', 'edit'], ({ q, tag, sort, reverse: direction, savedId }) => {
+  clearTimeout(filterDebounceTimer)
+  clearTimeout(ratingDebounceTimer)
+  clearTimeout(dateDebounceTimer)
+  resetFilters()
+  query.value = q || ''
+  sortBy.value = SORT_VALUES.includes(sort) ? sort : 'votecount'
+  reverse.value = direction !== '0'
+  const saved = getById(savedId)
+  if (saved?.filters) applyFilters(saved.filters)
+  else if (tag) initializeRouteTag(tag)
   fetchData()
 })
+
+onMounted(syncRouteQuery)
 </script>
 
 <template>
@@ -712,7 +706,6 @@ onMounted(() => {
       @reverse-change="handleReverseChange"
       @retry="fetchPage()"
     />
-    <ErrorState v-if="items.length > 0 && !isLoading && errorMsg" :message="errorMsg" @retry="fetchPage()" />
   </SearchBase>
 
   <!-- 标签选择弹窗 -->

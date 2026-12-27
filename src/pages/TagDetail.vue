@@ -147,7 +147,7 @@ async function fetchVns(reset = true) {
 }
 
 function loadMore() {
-  if (vnsLoading.value || !vnsHasMore.value) return
+  if (vnsLoading.value || !vnsHasMore.value || vnsError.value) return
   fetchVns(false)
 }
 
@@ -337,6 +337,7 @@ watch(locale, () => {
               :items="vns"
               :is-loading="vnsLoading"
               :has-more="vnsHasMore"
+              :error-msg="vnsError"
               :sort-by="sortBy"
               :reverse="reverse"
               :custom-sort-options="sortOptions"
@@ -344,6 +345,7 @@ watch(locale, () => {
               title-mode="ja-romaji"
               storage-key="vndb_tag_vn_layout"
               @load-more="loadMore"
+              @retry="fetchVns(page === 0)"
               @sort-change="handleSortChange"
               @reverse-change="handleReverseChange"
             />

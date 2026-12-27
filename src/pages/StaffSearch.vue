@@ -1,7 +1,7 @@
 <script setup>
 defineOptions({ name: 'StaffSearch' })
 
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
@@ -13,6 +13,7 @@ import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
+import { useSearchRoute } from '@/composables/useSearchRoute'
 import ErrorState from '@/components/ErrorState.vue'
 
 const { t } = useI18n()
@@ -23,10 +24,6 @@ const searchBaseRef = ref(null)
 const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
-
-// 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
-const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
-if (routeQuery.value) query.value = routeQuery.value
 const resultsPerPage = 25
 const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
   (request, page) => getStaffList(request.filters, { ...request.params, page, results: resultsPerPage }),
@@ -82,10 +79,14 @@ function hasActiveFilters() {
 }
 
 // 清除所有筛选
-function clearAllFilters() {
+function resetFilters() {
   selectedLang.value = 'all'
   selectedGender.value = 'all'
   selectedRole.value = 'all'
+}
+
+function clearAllFilters() {
+  resetFilters()
   fetchData()
 }
 
@@ -185,18 +186,6 @@ function handleRefresh() {
   fetchData(query.value, true)
 }
 
-onMounted(() => {
-  const savedId = route.query.savedId
-  if (savedId) {
-    const saved = getById(savedId)
-    if (saved && saved.filters) {
-      applyFilters(saved.filters)
-    }
-  }
-  fetchData(query.value, true)
-  setupObserver()
-})
-
 onUnmounted(() => {
   invalidate()
   if (observer) observer.disconnect()
@@ -206,6 +195,7 @@ onUnmounted(() => {
 // 筛选器变化时自动重新搜索（统一防抖，避免连点/多选时并发请求）
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
@@ -222,6 +212,19 @@ watch(sentinel, (el) => {
   if (el && observer) {
     observer.observe(el)
   }
+})
+
+const { applying: applyingRouteQuery, sync: syncRouteQuery } = useSearchRoute(route, 'StaffSearch', ['q', 'savedId', 'edit'], ({ q, savedId }) => {
+  clearTimeout(filterDebounceTimer)
+  resetFilters()
+  query.value = q || ''
+  applyFilters(getById(savedId)?.filters)
+  fetchData(query.value, true)
+})
+
+onMounted(() => {
+  syncRouteQuery()
+  setupObserver()
 })
 </script>
 

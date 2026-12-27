@@ -1,7 +1,7 @@
 <script setup>
 defineOptions({ name: 'ReleaseSearch' })
 
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
@@ -12,9 +12,9 @@ import { Icon } from '@iconify/vue'
 import { getReleaseList } from '@/api/vndb.js'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
-import ErrorState from '@/components/ErrorState.vue'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
+import { useSearchRoute } from '@/composables/useSearchRoute'
 import { buildReleaseFilters } from '@/utils/releaseFilters'
 
 const { t } = useI18n()
@@ -25,10 +25,6 @@ const searchBaseRef = ref(null)
 const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
-
-// 支持从 URL 带入搜索关键词（全局搜索「查看更多」跳转用）
-const routeQuery = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
-if (routeQuery.value) query.value = routeQuery.value
 const resultsPerPage = 20
 const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
   (request, page) => getReleaseList(request.filters, { ...request.params, page, results: resultsPerPage }),
@@ -178,7 +174,7 @@ function hasActiveFilters() {
 }
 
 // 清除所有筛选
-function clearAllFilters() {
+function resetFilters() {
   selectedLang.value = 'all'
   selectedPlatform.value = 'all'
   selectedMinAge.value = 'all'
@@ -189,6 +185,10 @@ function clearAllFilters() {
   selectedEngine.value = 'all'
   selectedDateFrom.value = ''
   selectedDateTo.value = ''
+}
+
+function clearAllFilters() {
+  resetFilters()
   fetchData()
 }
 
@@ -225,6 +225,7 @@ function handleClear() {
 // 筛选器统一防抖，避免连点/多选时并发请求
 let filterDebounceTimer = null
 const debouncedFetch = () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
   filterDebounceTimer = setTimeout(() => {
@@ -239,6 +240,7 @@ watch([selectedLang, selectedPlatform, selectedMinAge, selectedPatch, selectedOf
 // 发布日期使用防抖
 let dateDebounceTimer = null
 watch([selectedDateFrom, selectedDateTo], () => {
+  if (applyingRouteQuery()) return
   invalidate()
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   dateDebounceTimer = setTimeout(() => {
@@ -247,7 +249,7 @@ watch([selectedDateFrom, selectedDateTo], () => {
 })
 
 watch(query, (newVal) => {
-  if (!newVal) {
+  if (!newVal && !applyingRouteQuery()) {
     fetchData()
   }
 })
@@ -289,33 +291,18 @@ function setTodayDateFrom() {
   selectedDateFrom.value = selectedDateFrom.value === 'today' ? '' : 'today'
 }
 
-onMounted(() => {
-  const savedId = route.query.savedId
-  if (savedId) {
-    const saved = getById(savedId)
-    if (saved && saved.filters) {
-      applyFilters(saved.filters)
-    }
-  }
-  
-  // 额外支持通过 query 传参直接筛选日期范围，例如 dateTo=today
-  if (route.query.dateFrom !== undefined) {
-    selectedDateFrom.value = route.query.dateFrom || ''
-  }
-  if (route.query.dateTo !== undefined) {
-    selectedDateTo.value = route.query.dateTo || ''
-  }
-
-  // 支持 sort / reverse 传参：仪表盘的「即将发布」要从最近要发售的开始看，
-  // 而本页默认是 reverse=true（新的排前面），所以那边会传 reverse=0 覆盖掉
-  if (typeof route.query.sort === 'string' && route.query.sort) {
-    sortBy.value = route.query.sort
-  }
-  if (route.query.reverse !== undefined) {
-    const raw = String(route.query.reverse)
-    reverse.value = raw !== '0' && raw !== 'false'
-  }
-
+const { applying: applyingRouteQuery, sync: syncRouteQuery } = useSearchRoute(route, 'ReleaseSearch', ['q', 'dateFrom', 'dateTo', 'sort', 'reverse', 'savedId', 'edit'], ({ q, dateFrom, dateTo, sort, reverse: direction, savedId }) => {
+  clearTimeout(filterDebounceTimer)
+  clearTimeout(dateDebounceTimer)
+  resetFilters()
+  query.value = q || ''
+  sortBy.value = 'released'
+  reverse.value = true
+  applyFilters(getById(savedId)?.filters)
+  if (dateFrom !== undefined) selectedDateFrom.value = dateFrom
+  if (dateTo !== undefined) selectedDateTo.value = dateTo
+  if (sortOptions.some(option => option.value === sort)) sortBy.value = sort
+  if (direction) reverse.value = direction !== '0' && direction !== 'false'
   fetchData()
 })
 
@@ -324,6 +311,8 @@ onUnmounted(() => {
   if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 })
+
+onMounted(syncRouteQuery)
 </script>
 
 <template>
@@ -543,7 +532,6 @@ onUnmounted(() => {
       @reverse-change="handleReverseChange"
       @retry="fetchPage()"
     />
-    <ErrorState v-if="items.length > 0 && !isLoading && errorMsg" :message="errorMsg" @retry="fetchPage()" />
   </SearchBase>
   </div>
   </ion-content>

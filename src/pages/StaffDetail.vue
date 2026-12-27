@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import ErrorState from '@/components/ErrorState.vue'
+import { translateError } from '@/utils/errorMessage'
 import FollowButton from '@/components/FollowButton.vue'
 import { getStaffDetail, getVnListByStaff } from '@/api/vndb'
 import VnList from '@/components/VnList.vue'
@@ -28,6 +30,8 @@ const { isFavorite, toggleFavorite } = useFavorites()
 const staffId = ref(route.params.id)
 const staff = ref(null)
 const isStaffLoading = ref(true)
+const detailError = ref('')
+const listError = ref('')
 
 const isCurrentStaffFavorite = computed(() => {
   return isFavorite(staff.value?.id)
@@ -66,6 +70,7 @@ async function fetchStaffInfo() {
   staff.value = null
   currentLoadedId.value = null
   isStaffLoading.value = true
+  detailError.value = ''
   try {
     const res = await getStaffDetail(staffId.value)
     if (!owns()) return
@@ -82,7 +87,7 @@ async function fetchStaffInfo() {
     }
   } catch (err) {
     if (!owns()) return
-    console.error('获取人物详情失败:', err)
+    detailError.value = translateError(err, t)
   } finally {
     if (!owns()) return
     isStaffLoading.value = false
@@ -100,6 +105,7 @@ async function fetchList(reset = true) {
   }
   
   isLoading.value = true
+  listError.value = ''
   try {
     const res = await getVnListByStaff(staffId.value, {
       page: nextPage,
@@ -121,7 +127,7 @@ async function fetchList(reset = true) {
     }
   } catch (err) {
     if (!owns()) return
-    console.error('获取人物关联作品失败:', err)
+    listError.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (!owns()) return
     isLoading.value = false
@@ -129,8 +135,12 @@ async function fetchList(reset = true) {
 }
 
 async function loadMore() {
-  if (isLoading.value || !hasMore.value) return
+  if (isLoading.value || !hasMore.value || listError.value) return
   await fetchList(false)
+}
+
+function retryWorks() {
+  return fetchList(page.value === 0)
 }
 
 function handleSortChange(s) {
@@ -199,6 +209,7 @@ const sortOptions = [
       <Icon icon="eos-icons:loading" class="h-8 w-8 text-neutral-300 dark:text-neutral-600" />
     </div>
 
+    <ErrorState v-else-if="detailError" :message="detailError" @retry="fetchStaffInfo" />
     <div v-else-if="staff" class="space-y-6">
       <!-- Basic Info -->
       <div class="space-y-4">
@@ -267,11 +278,13 @@ const sortOptions = [
           :items="items"
           :is-loading="isLoading"
           :has-more="hasMore"
+          :error-msg="listError"
           :sort-by="sortBy"
           :reverse="reverse"
           :custom-sort-options="sortOptions"
           storage-key="vndb_staff_works_layout"
           @load-more="loadMore"
+          @retry="retryWorks"
           @sort-change="handleSortChange"
           @reverse-change="handleReverseChange"
         />
