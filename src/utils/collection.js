@@ -18,7 +18,20 @@ export function labelSelectionPatch(previous, selected) {
 
 export const systemLabels = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, label: getServerLabelName(i + 1) }))
 
-// Existing VN bookmarks have only a translated title, thumbnail and extra.rating/released.
+// Older favorites only saved the displayed title and a thumbnail.
+export function favoriteVn(fav) {
+  const extra = fav.extra || {}
+  const vn = extra.vn
+  return {
+    rating: extra.rating, released: extra.released,
+    image: fav.image ? { thumbnail: fav.image, url: fav.image } : null,
+    ...vn,
+    id: fav.id,
+    title: vn?.title || fav.title,
+    alttitle: vn?.alttitle || (fav.subtitle !== fav.id ? fav.subtitle : '')
+  }
+}
+
 export function asListItem(fav, labels) {
   const extra = fav.extra || {}
   const entry = extra.collection || {}
@@ -26,12 +39,7 @@ export function asListItem(fav, labels) {
   const added = Math.floor(Date.parse(fav.createdAt) / 1000) || 0
   return {
     id: fav.id,
-    vn: {
-      title: fav.extra?.vn?.title || fav.title, alttitle: fav.extra?.vn?.alttitle || (fav.subtitle !== fav.id ? fav.subtitle : ''),
-      rating: extra.rating, released: extra.released,
-      image: fav.image ? { thumbnail: fav.image, url: fav.image } : null,
-      ...extra.vn, id: fav.id
-    },
+    vn: favoriteVn(fav),
     added, lastmod: entry.lastmod || added,
     started: entry.started || null, finished: entry.finished || null,
     notes: entry.notes || null, vote: entry.vote ?? null,

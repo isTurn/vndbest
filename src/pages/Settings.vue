@@ -7,7 +7,7 @@ import AboutSettings from '@/components/settings/AboutSettings.vue'
 defineOptions({ name: 'Settings' })
 
 import { ref, onMounted, watch, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import SettingMatches from '@/components/SettingMatches.vue'
@@ -75,10 +75,17 @@ import { getTranslatorEnabled, setTranslatorEnabled } from '@/utils/vndbTranslat
 import { useRecentViews, setRecentViewsEnabled } from '@/composables/useRecentViews'
 import { latestChineseEnabled, setLatestChineseEnabled } from '@/composables/useSavedSearches'
 import { refreshAllMyLengthVotes } from '@/utils/lengthVote'
-import { readApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority, recoverApiEnvironment } from '@/utils/persistedSettings'
+import {
+  readApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority,
+  recoverApiEnvironment, preferredTitle, alternateTitle
+} from '@/utils/persistedSettings'
+import { favoriteVn } from '@/utils/collection'
+import { resolveVndbInput } from '@/utils/vndbLink'
+import { options } from '@/utils/options'
 import { refreshAccountScope } from '@/utils/accountScope'
 
-const route = useRoute()
+// Ionic 同时缓存多个设置页，离场时也要保留本页路由指定的内容。
+const props = defineProps({ activeSection: { type: String, required: true } })
 const router = useRouter()
 const { t, locale } = useI18n()
 const { themeMode } = useTheme()
@@ -164,10 +171,6 @@ async function handleRecoverEnvironment(sandbox) {
   }
 }
 
-/** 由真实路由驱动：/settings 为 root，/settings/:section 为二级页 */
-// Keep each cached Ionic page bound to its own section while siblings are visible.
-const activeSection = ref(route.meta.settingsSection || 'root')
-
 const settingsQuery = ref('')
 const settingsShortcuts = computed(() => [
   { path: '/preferences', title: t('settings.preferences'), icon: 'lucide:sliders-horizontal' },
@@ -224,7 +227,7 @@ const settingsSections = computed(() => [
 const filteredSections = computed(() => settingsSections.value.filter(row => matchesQuery(row.title + row.description)))
 
 const activeSectionMeta = computed(() => {
-  return settingsSections.value.find(section => section.key === activeSection.value) || null
+  return settingsSections.value.find(section => section.key === props.activeSection) || null
 })
 
 // 语言优先级列表
@@ -276,16 +279,16 @@ async function handleRefreshPlaytime() {
 onMounted(() => {
   username.value = readUsername()
   // 已经选过自选浏览器时也要拉一次列表，才能把包名显示成应用名
-  if (activeSection.value === 'navigation' && customBrowserPkg.value) loadInstalledBrowsers()
+  if (props.activeSection === 'navigation' && customBrowserPkg.value) loadInstalledBrowsers()
 })
 
 function openSection(sectionKey) {
-  if (activeSection.value === sectionKey) return
+  if (props.activeSection === sectionKey) return
   router.push(`/settings/${sectionKey}`)
 }
 
 function goBackToRoot() {
-  if (activeSection.value === 'root') return
+  if (props.activeSection === 'root') return
   if (window.history.state?.back) router.back()
   else router.replace('/settings')
 }
@@ -436,7 +439,7 @@ onIonViewWillLeave(() => {
 })
 onIonViewWillEnter(() => {
   username.value = readUsername()
-  if (activeSection.value === 'appearance') {
+  if (props.activeSection === 'appearance' || props.activeSection === 'favorites') {
     const priority = readTitleLanguagePriority()
     titleLangPriority.value = priority.value
     titlePriorityError.value = priority.error
@@ -506,17 +509,20 @@ function favoriteImage(item) {
 function favoriteAction(item) {
   return getImageAction(favoriteImage(item), { type: item.type === 'release' ? 'release' : 'vn' })
 }
+function favoriteCard(item) {
+  if (item.type !== 'vn') return item
+  const vn = favoriteVn(item)
+  const title = preferredTitle(vn, titleLangPriority.value)
+  const subtitle = options.subtitles ? alternateTitle(vn, title) : ''
+  return { ...item, title, subtitle }
+}
 const filteredFavorites = computed(() => favList.value.filter(item =>
   (favActiveType.value === 'all' || item.type === favActiveType.value) && favoriteAction(item) !== 'hide'
-))
+).map(favoriteCard))
 
 function handleNavigateFavorite(item) {
-  if (!item || !item.id) return
-  if (item.type === 'vn') router.push(`/vn/${item.id}`)
-  else if (item.type === 'release') router.push(`/release/${item.id}`)
-  else if (item.type === 'character') router.push(`/character/${item.id}`)
-  else if (item.type === 'staff') router.push(`/staff/${item.id}`)
-  else if (item.type === 'producer') router.push(`/producer/${item.id}`)
+  const path = resolveVndbInput(item?.id)
+  if (path) router.push(path)
 }
 
 function handleRemoveFavorite(id, event) {

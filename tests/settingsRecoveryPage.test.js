@@ -5,6 +5,8 @@ import * as Vue from 'vue'
 import { createI18n } from 'vue-i18n'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import * as settings from '../src/utils/persistedSettings.js'
+import { favoriteVn } from '../src/utils/collection.js'
+import { resolveVndbInput } from '../src/utils/vndbLink.js'
 
 const filename = 'Settings.vue'
 const source = readFileSync(new URL('../src/pages/Settings.vue', import.meta.url), 'utf8')
@@ -54,7 +56,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
   }
   const i18n = createI18n({ legacy: false, locale: language, messages })
   const translate = i18n.global.t
-  const route = Vue.reactive({ meta: { settingsSection: section } })
+  const route = Vue.reactive({ meta: {} })
   const passthrough = { setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) }
   const hidden = { render: () => null }
   const env = {
@@ -72,6 +74,8 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
     useBackground: () => ({}),
     usePrivacy: () => ({ privacySettings: { cardList: {}, detail: {}, screenshots: {} }, getImageAction: () => 'show' }),
     useFavorites: () => ({ favorites: Vue.ref([]), counts: Vue.ref({ all: 0 }) }),
+    favoriteVn, resolveVndbInput, options: { subtitles: true },
+    preferredTitle: settings.preferredTitle, alternateTitle: settings.alternateTitle,
     useRecentViews: () => ({ enabled: Vue.ref(true) }),
     latestChineseEnabled: Vue.ref(true), setLatestChineseEnabled: () => {}, setRecentViewsEnabled: () => {},
     SETTINGS_SECTION_ICONS: {}, THEME_OPTION_ICONS: {}, APP_ICON_NAMES: { common: {} },
@@ -132,7 +136,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
     nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1],
     querySelector: () => portal
   })
-  const root = element('root'), app = renderer.createApp(component)
+  const root = element('root'), app = renderer.createApp(component, { activeSection: section })
   app.mount(root)
   t.after(() => app.unmount())
   await Vue.nextTick()
@@ -145,6 +149,36 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
     click: async button => { assert.ok(button, 'button is rendered'); await button.props.onClick(); await Vue.nextTick() }
   }
 }
+
+test('cached favorites retain their section when opening each detail type', async t => {
+  const c = await mount(t, { section: 'favorites' })
+  const paths = ['/vn/v17', '/character/c1', '/release/r2', '/staff/s3', '/producer/p4']
+  for (const path of paths) {
+    const [, type, id] = path.split('/')
+    c.state.favActiveType.value = type
+    c.state.handleNavigateFavorite({ type, id })
+    c.route.meta = { showTabBar: false }
+    await Vue.nextTick()
+    assert.equal(c.state.activeSectionMeta.value.key, 'favorites')
+    assert.equal(c.state.favActiveType.value, type)
+  }
+  assert.deepEqual(c.navigation, paths)
+})
+
+test('favorites resolve bilingual VN titles from stored translations and preserve older entries', async t => {
+  const c = await mount(t, { section: 'favorites', values: { [TITLE]: '["ja","en"]' } })
+  const titles = [{ lang: 'ja', title: '星の海' }, { lang: 'en', title: 'Sea of Stars' }]
+  const saved = { id: 'v1', type: 'vn', title: 'Cached', subtitle: 'v1', extra: { vn: { titles } } }
+  const old = { id: 'v2', type: 'vn', title: 'Legacy', subtitle: 'v2' }
+  const character = { id: 'c1', type: 'character', title: 'Character', subtitle: '名前' }
+  c.state.favList.value = [saved, old, character]
+  const cards = () => c.state.filteredFavorites.value.map(item => [item.title, item.subtitle])
+  assert.deepEqual(cards(), [['星の海', 'Sea of Stars'], ['Legacy', ''], ['Character', '名前']])
+  c.state.titleLangPriority.value = ['en', 'ja']
+  assert.deepEqual(cards()[0], ['Sea of Stars', '星の海'])
+  assert.equal(saved.title, 'Cached')
+  assert.deepEqual(c.writes, [])
+})
 
 for (const language of ['zh', 'en', 'ja']) {
   test(`corrupt settings show localized fallback/request-blocked alerts without writes (${language})`, async t => {

@@ -46,7 +46,7 @@ const favActiveType = defineModel('favActiveType')
             <template v-else>
               <span class="kind">{{ t('favorites.item_types.' + item.type) }} · {{ item.id }}</span>
               <strong class="line-clamp-2">{{ item.title }}</strong>
-              <span v-if="item.subtitle" class="settings-note truncate block">{{ item.subtitle }}</span>
+              <span v-if="item.subtitle && item.subtitle !== item.id && item.subtitle !== item.title" class="settings-note line-clamp-2">{{ item.subtitle }}</span>
             </template>
           </button>
         </div>

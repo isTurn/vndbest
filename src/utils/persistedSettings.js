@@ -48,14 +48,23 @@ export function readTitleLanguagePriority(storage) {
   }, storage)
 }
 
-export function preferredTitle(vn) {
+export function preferredTitle(vn, priority) {
   if (Array.isArray(vn?.titles) && vn.titles.length) {
-    for (const lang of readTitleLanguagePriority().value) {
+    for (const lang of priority ?? readTitleLanguagePriority().value) {
       const match = vn.titles.find(entry => entry?.lang === lang && entry.title)
       if (match) return match.title
     }
   }
   return vn?.title || vn?.alttitle || ''
+}
+
+export function alternateTitle(vn, mainTitle) {
+  if (vn.alttitle && vn.alttitle !== mainTitle) return vn.alttitle
+  const titles = Array.isArray(vn.titles) ? vn.titles : []
+  const ja = titles.find(entry => entry?.lang === 'ja')
+  const en = titles.find(entry => entry?.lang === 'en')
+  const other = mainTitle === ja?.title ? en?.title : mainTitle === en?.title ? ja?.title : ''
+  return [other, vn.title, ja?.title, en?.title, ja?.latin].find(title => title && title !== mainTitle) || ''
 }
 
 function preserveInvalidSetting(key, setting, storage) {

@@ -59,43 +59,50 @@ const routes = [
     path: '/settings',
     name: 'Settings',
     component: Settings,
-    meta: { showTabBar: true, settingsSection: 'root' }
+    props: { activeSection: 'root' },
+    meta: { showTabBar: true }
   },
   {
     path: '/settings/appearance',
     name: 'SettingsAppearance',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'appearance' }
+    props: { activeSection: 'appearance' },
+    meta: { showTabBar: false }
   },
   {
     path: '/settings/privacy',
     name: 'SettingsPrivacy',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'privacy' }
+    props: { activeSection: 'privacy' },
+    meta: { showTabBar: false }
   },
   {
     path: '/settings/favorites',
     name: 'SettingsFavorites',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'favorites' }
+    props: { activeSection: 'favorites' },
+    meta: { showTabBar: false }
   },
   {
     path: '/settings/navigation',
     name: 'SettingsNavigation',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'navigation' }
+    props: { activeSection: 'navigation' },
+    meta: { showTabBar: false }
   },
   {
     path: '/settings/storage',
     name: 'SettingsStorage',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'storage' }
+    props: { activeSection: 'storage' },
+    meta: { showTabBar: false }
   },
   {
     path: '/settings/about',
     name: 'SettingsAbout',
     component: Settings,
-    meta: { showTabBar: false, settingsSection: 'about' }
+    props: { activeSection: 'about' },
+    meta: { showTabBar: false }
   },
   {
     path: '/login',

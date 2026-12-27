@@ -6,7 +6,7 @@ import { Icon } from '@iconify/vue'
 import NovelActions from './NovelActions.vue'
 import { usePlayLog, totalTime } from '@/composables/usePlayLog'
 import { options } from '@/utils/options'
-import { preferredTitle } from '@/utils/persistedSettings'
+import { preferredTitle, alternateTitle } from '@/utils/persistedSettings'
 import BaseSelect from './BaseSelect.vue'
 import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
@@ -302,13 +302,7 @@ function getAltTitle(item) {
     return ''
   }
 
-  const mainTitle = getTitle(item)
-  
-  // 如果显示的是 alttitle 或 latin，则尝试寻找原始标题作为副标题
-  if (vn.alttitle && vn.alttitle !== mainTitle) return vn.alttitle
-  if (vn.title && vn.title !== mainTitle) return vn.title
-  
-  return ''
+  return alternateTitle(vn, getTitle(item))
 }
 
 function getImage(item) { return item.vn?.image || item.image || null }
