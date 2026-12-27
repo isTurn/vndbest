@@ -7,7 +7,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import SearchBase from '@/components/SearchBase.vue'
-import BaseSelect from '@/components/BaseSelect.vue'
 import { getStaffList } from '@/api/vndb'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
@@ -20,8 +19,6 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { getById } = useSavedSearches()
-const searchBaseRef = ref(null)
-const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
 const resultsPerPage = 25
@@ -32,7 +29,6 @@ const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetc
 )
 
 // 筛选状态
-const showAdvancedFilters = ref(false)
 const selectedLang = ref('all')
 const selectedGender = ref('all')
 const selectedRole = ref('all')
@@ -71,23 +67,17 @@ const roleOptions = [
   { value: 'developer', label: 'metadata.staff_role.developer' }
 ]
 
-// 计算是否有激活的筛选条件
-function hasActiveFilters() {
-  return selectedLang.value !== 'all'
-    || selectedGender.value !== 'all'
-    || selectedRole.value !== 'all'
+const choices = {
+  selectedLang: { options: langOptions, model: selectedLang },
+  selectedGender: { options: genderOptions, model: selectedGender },
+  selectedRole: { options: roleOptions, model: selectedRole }
 }
 
 // 清除所有筛选
-function resetFilters() {
+function clearAllFilters() {
   selectedLang.value = 'all'
   selectedGender.value = 'all'
   selectedRole.value = 'all'
-}
-
-function clearAllFilters() {
-  resetFilters()
-  fetchData()
 }
 
 // 触底加载逻辑
@@ -125,6 +115,7 @@ function buildSearchQuery(q = query.value) {
 }
 
 async function fetchData(q = query.value, reset = true) {
+  if (reset) clearTimeout(filterDebounceTimer)
   const valid = await fetchPage(reset, reset ? buildSearchQuery(q) : undefined)
   // Only a successful current page may trigger viewport autofill. Errors remain
   // retryable at the same cursor instead of creating an automatic retry loop.
@@ -216,9 +207,10 @@ watch(sentinel, (el) => {
 
 const { applying: applyingRouteQuery, sync: syncRouteQuery } = useSearchRoute(route, 'StaffSearch', ['q', 'savedId', 'edit'], ({ q, savedId }) => {
   clearTimeout(filterDebounceTimer)
-  resetFilters()
+  clearAllFilters()
   query.value = q || ''
-  applyFilters(getById(savedId)?.filters)
+  const saved = getById(savedId)
+  if (saved?.filters && (!saved.type || saved.type === 'staff')) applyFilters(saved.filters)
   fetchData(query.value, true)
 })
 
@@ -234,7 +226,8 @@ onMounted(() => {
   <ion-content>
   <div class="page-container pb-24">
     <SearchBase
-      ref="searchBaseRef"
+      :choices="choices"
+      @reset="clearAllFilters"
       type="staff"
       v-model="query"
       :title="t('library.staff')"
@@ -246,86 +239,6 @@ onMounted(() => {
       @refresh="handleRefresh"
       :show-header="false"
     >
-      <template #filters>
-        <div class="space-y-2 pb-2">
-          <!-- 筛选行 -->
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- 高级筛选切换 -->
-            <button
-              @click="showAdvancedFilters = !showAdvancedFilters"
-              class="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-              :class="showAdvancedFilters
-                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
-                : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-            >
-              <Icon icon="lucide:sliders-horizontal" class="h-3.5 w-3.5" />
-              <span>{{ t('search.filter') }}</span>
-            </button>
-
-            <!-- 保存筛选 -->
-            <button
-              v-if="hasActiveFilters()"
-              @click="openSaveDialog"
-              class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition cursor-pointer"
-            >
-              <Icon icon="lucide:bookmark" class="h-3 w-3" />
-              <span>{{ t('search.save') }}</span>
-            </button>
-
-            <!-- 清除所有筛选 -->
-            <button
-              v-if="hasActiveFilters()"
-              @click="clearAllFilters"
-              class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-900/30 border border-red-100 dark:border-red-800/50 hover:bg-red-100 dark:hover:bg-red-900/50 transition cursor-pointer"
-            >
-              <Icon icon="lucide:x" class="h-3 w-3" />
-              <span>{{ t('search.clear') }}</span>
-            </button>
-          </div>
-
-          <!-- 高级筛选面板 -->
-          <Transition name="panel">
-            <div v-if="showAdvancedFilters" class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-              <!-- 语言 -->
-              <BaseSelect
-                v-model="selectedLang"
-                :options="langOptions"
-                :label-renderer="(l) => t(l)"
-                show-lang-flag
-                class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-              >
-                <template #prefix>
-                  <Icon icon="lucide:languages" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                </template>
-              </BaseSelect>
-
-              <!-- 性别 -->
-              <BaseSelect
-                v-model="selectedGender"
-                :options="genderOptions"
-                :label-renderer="(l) => t(l, l)"
-                class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-              >
-                <template #prefix>
-                  <Icon icon="lucide:user" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                </template>
-              </BaseSelect>
-
-              <!-- 角色 -->
-              <BaseSelect
-                v-model="selectedRole"
-                :options="roleOptions"
-                :label-renderer="(l) => t(l, l)"
-                class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-              >
-                <template #prefix>
-                  <Icon icon="lucide:badge" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                </template>
-              </BaseSelect>
-            </div>
-          </Transition>
-        </div>
-      </template>
 
       <!-- 列表内容 -->
       <div class="result-grid">
@@ -399,22 +312,3 @@ onMounted(() => {
   </ion-content>
   </ion-page>
 </template>
-
-<style scoped>
-.panel-enter-active,
-.panel-leave-active {
-  transition: all 0.2s ease;
-  overflow: hidden;
-}
-.panel-enter-from,
-.panel-leave-to {
-  opacity: 0;
-  max-height: 0;
-  transform: translateY(-8px);
-}
-.panel-enter-to,
-.panel-leave-from {
-  opacity: 1;
-  max-height: 200px;
-}
-</style>

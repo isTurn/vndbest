@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 const props = defineProps({
+  label: String,
   min: {
     type: Number,
     default: 0
@@ -28,12 +29,14 @@ const localMax = computed(() => props.modelValue[1])
 function onMinInput(e) {
   const val = Number(e.target.value)
   const clamped = Math.min(val, localMax.value - props.step)
+  e.target.value = clamped
   emit('update:modelValue', [clamped, localMax.value])
 }
 
 function onMaxInput(e) {
   const val = Number(e.target.value)
   const clamped = Math.max(val, localMin.value + props.step)
+  e.target.value = clamped
   emit('update:modelValue', [localMin.value, clamped])
 }
 
@@ -50,17 +53,18 @@ const rangeStyle = computed(() => {
     <!-- 背景轨道 -->
     <div class="absolute w-full h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-800"></div>
     <!-- 选中范围高亮 -->
-    <div class="absolute h-1.5 rounded-full bg-neutral-900 dark:bg-neutral-500" :style="rangeStyle"></div>
+    <div class="absolute h-1.5 rounded-full bg-[var(--accent)]" :style="rangeStyle"></div>
     <!-- 最小值滑块 -->
     <input
       type="range"
       :min="min"
       :max="max"
       :step="step"
+      :aria-label="label + ' · ' + $t('search.from')"
       :value="localMin"
       @input="onMinInput"
       class="dual-range-input"
-      :style="{ zIndex: localMin >= localMax ? 5 : 3 }"
+      :style="{ zIndex: localMin >= max - step ? 5 : 3 }"
     />
     <!-- 最大值滑块 -->
     <input
@@ -68,10 +72,11 @@ const rangeStyle = computed(() => {
       :min="min"
       :max="max"
       :step="step"
+      :aria-label="label + ' · ' + $t('search.to')"
       :value="localMax"
       @input="onMaxInput"
       class="dual-range-input"
-      :style="{ zIndex: localMax <= localMin ? 5 : 4 }"
+      style="z-index: 4"
     />
   </div>
 </template>
@@ -87,17 +92,17 @@ const rangeStyle = computed(() => {
   appearance: none;
   margin: 0;
   padding: 0;
-  transform: translateY(-5px);
 }
 
 .dual-range-input::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
+  margin-top: -6px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
   background: white;
-  border: 2px solid #171717;
+  border: 2px solid var(--accent-ink);
   cursor: pointer;
   pointer-events: all;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
@@ -119,7 +124,7 @@ const rangeStyle = computed(() => {
   height: 18px;
   border-radius: 50%;
   background: white;
-  border: 2px solid #171717;
+  border: 2px solid var(--accent-ink);
   cursor: pointer;
   pointer-events: all;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
@@ -127,13 +132,13 @@ const rangeStyle = computed(() => {
 
 .dark .dual-range-input::-webkit-slider-thumb {
   background: #262626;
-  border-color: #737373;
+  border-color: var(--accent-ink);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
 .dark .dual-range-input::-moz-range-thumb {
   background: #262626;
-  border-color: #737373;
+  border-color: var(--accent-ink);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 

@@ -6,9 +6,9 @@ import { ref, computed, watch, nextTick, effectScope, reactive } from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useSearchPages } from '../src/composables/useSearchPages.js'
 import { useSearchRoute } from '../src/composables/useSearchRoute.js'
-import { buildReleaseFilters } from '../src/utils/releaseFilters.js'
+import { buildReleaseFilters, validDateRange } from '../src/utils/releaseFilters.js'
 import { buildSavedSearchQuery } from '../src/utils/homeSearch.js'
-import { buildVnFilters } from '../src/utils/advancedFilters.js'
+import { buildVnFilters, normalizeRating } from '../src/utils/advancedFilters.js'
 
 function deferred() {
   let resolve, reject
@@ -44,13 +44,13 @@ function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
     searchTagsByZh: text => [{ en: text }], searchTraitsByZh: text => [{ en: text }]
   }
   const bindings = {
-    ref, computed, watch, nextTick, useSearchPages, useSearchRoute, buildReleaseFilters, buildVnFilters,
+    ref, computed, watch, nextTick, useSearchPages, useSearchRoute, buildReleaseFilters, validDateRange, buildVnFilters, normalizeRating,
     defineOptions() {}, defineProps: () => props, defineEmits: () => () => {},
     onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useI18n: () => ({ t: key => key, locale: ref('en') }),
     useRoute: () => route, useRouter: () => ({ push: (...args) => pushed.push(args) }),
     useSavedSearches: () => ({ getById: id => savedSearches[id] }), useTranslation: () => translation,
-    useSearchLabels: () => ({}), translateError: error => error.message,
+    useSearchLabels: () => ref({ dateError: 'dateError', login: 'login', invalid: 'invalid', votesError: 'votesError' }), translateError: error => error.message,
     localStorage: { getItem: () => null, removeItem() {} }, SEX_ICONS: {},
     setTimeout: (fn, delay = 0) => { timerDue.set(++timerId, now + delay); timers.set(timerId, fn); return timerId },
     clearTimeout: id => { timers.delete(id); timerDue.delete(id) },
@@ -61,7 +61,7 @@ function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
     searchTags: request, searchTraits: request
   }
   const script = descriptor.scriptSetup.content.replace(/^import .* from .*\r?\n/gm, '')
-  const names = ['query', 'searchQuery', 'items', 'results', 'isLoading', 'errorMsg', 'hasMore', 'fetchPage', 'invalidate', 'fetchData', 'fetchTags', 'fetchTraits', 'loadMore', 'handleLoadMore', 'selectedTraits', 'selectedLang', 'selectedDateFrom', 'selectedDateTo', 'clearAllFilters', 'i18nResults', 'popularTags', 'popularTraits', 'loadingI18nKey', 'goToI18nResult', 'heightRange', 'weightRange', 'bustRange', 'selectedCup', 'birthdayMonth', 'birthdayDay', 'selectedSex', 'selectedBloodType', 'selectedRole']
+  const names = ['query', 'searchQuery', 'items', 'results', 'isLoading', 'errorMsg', 'hasMore', 'fetchPage', 'invalidate', 'fetchData', 'fetchTags', 'fetchTraits', 'loadMore', 'handleLoadMore', 'hideCompleted', 'minVotes', 'excludedProducersText', 'selectedRatingRange', 'selectedTraits', 'selectedLang', 'selectedDateFrom', 'selectedDateTo', 'clearAllFilters', 'i18nResults', 'popularTags', 'popularTraits', 'loadingI18nKey', 'goToI18nResult', 'heightRange', 'weightRange', 'bustRange', 'selectedCup', 'birthdayMonth', 'birthdayDay', 'selectedSex', 'selectedBloodType', 'selectedRole']
   const returns = names.map(name => `${name}: typeof ${name} === 'undefined' ? undefined : ${name}`).join(',')
   let state, app
   if (runtime) {
@@ -240,6 +240,60 @@ test('debounced filter edits immediately invalidate pending responses before the
       c.calls.at(-1).resolve(response('filtered', false))
       await flush()
       assert.deepEqual(c.rows().map(row => row.id), ['filtered'], file)
+    } finally { c.stop() }
+  }
+})
+
+test('advanced filters batch changes, block invalid requests and clear once', async () => {
+  for (const page of ['Vn', 'Release', 'Producer', 'Staff']) {
+    const c = component('pages/' + page + 'Search.vue')
+    try {
+      c.state.selectedLang.value = 'ja'
+      if (c.state.selectedDateFrom) {
+        c.state.selectedDateFrom.value = '2026-09'
+        c.state.selectedDateTo.value = '2026-07'
+        await flush()
+        c.advance(600)
+        assert.equal(c.calls.length, 0)
+        c.state.selectedDateTo.value = '2026-10'
+      }
+      if (page === 'Vn') {
+        for (const [field, invalid, reset] of [['hideCompleted', true, false], ['minVotes', -1, 0], ['excludedProducersText', 'p0', 'p1']]) {
+          c.state[field].value = invalid
+          await flush()
+          c.advance(600)
+          assert.equal(c.calls.length, 0)
+          c.state[field].value = reset
+        }
+        c.state.selectedRatingRange.value = [80, 100]
+      }
+      await flush()
+      c.advance(600)
+      assert.equal(c.calls.length, 1)
+      c.state.clearAllFilters()
+      await flush()
+      c.advance(600)
+      assert.equal(c.calls.length, 2)
+    } finally { c.stop() }
+  }
+})
+
+test('date bounds accept partial dates and leap days, including relative today', () => {
+  assert.equal(validDateRange('2024-02-29', '2024-02'), true)
+  assert.equal(validDateRange('2024', '2024-02-29'), true)
+  assert.equal(validDateRange('2025-02-29', 'today'), false)
+  assert.equal(validDateRange('today', '2026-02', '2026-03-01'), false)
+  assert.deepEqual(normalizeRating([8, 99]), [0, 99])
+  assert.deepEqual(normalizeRating([0, 7]), [0, 10])
+})
+
+test('character links normalize reversed ranges and invalid days without losing February 29', () => {
+  for (const day of [29, 31]) {
+    const c = component('pages/CharacterSearch.vue', { birthday: '2,' + day, height: '180-160' })
+    try {
+      c.mount()
+      assert.equal(c.state.birthdayDay.value, day === 29 ? day : 0)
+      assert.deepEqual(c.state.heightRange.value, [160, 180])
     } finally { c.stop() }
   }
 })

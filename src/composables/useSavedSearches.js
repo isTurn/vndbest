@@ -74,7 +74,8 @@ function loadFromStorage() {
 function saveToStorage(list) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-  } catch {}
+    return true
+  } catch { return false }
 }
 
 /**
@@ -119,26 +120,27 @@ export function getLatestChineseEnabled() {
   return readLatestChineseEnabled()
 }
 
-/**
- * 打开/关闭「最新汉化」默认卡片
- * @param {boolean} on - 打开时确保卡片存在，关闭时移除卡片
- */
-export function setLatestChineseEnabled(on) {
+// Publish the new list only after storage accepts it. The default card has
+// a separate legacy switch, so undo that write if the larger list fails.
+function commit(list, enabled = latestChineseEnabled.value) {
+  const changeSwitch = enabled !== latestChineseEnabled.value
   try {
-    localStorage.setItem(LATEST_CHINESE_ENABLED_KEY, on ? '1' : '0')
-  } catch {}
-  latestChineseEnabled.value = !!on
-
-  const exists = savedSearches.value.some(item => item.id === DEFAULT_LATEST_CHINESE_ID)
-  if (on) {
-    if (!exists) {
-      savedSearches.value = [...createDefaultSavedSearches(), ...savedSearches.value]
-      saveToStorage(savedSearches.value)
+    if (changeSwitch) localStorage.setItem(LATEST_CHINESE_ENABLED_KEY, enabled ? '1' : '0')
+    if (!saveToStorage(list)) {
+      if (changeSwitch) localStorage.setItem(LATEST_CHINESE_ENABLED_KEY, enabled ? '0' : '1')
+      return false
     }
-  } else if (exists) {
-    savedSearches.value = savedSearches.value.filter(item => item.id !== DEFAULT_LATEST_CHINESE_ID)
-    saveToStorage(savedSearches.value)
-  }
+  } catch { return false }
+  savedSearches.value = list
+  latestChineseEnabled.value = enabled
+  return true
+}
+
+export function setLatestChineseEnabled(on) {
+  const list = savedSearches.value
+  if (!on) return commit(list.filter(item => item.id !== DEFAULT_LATEST_CHINESE_ID), false)
+  const exists = list.some(item => item.id === DEFAULT_LATEST_CHINESE_ID)
+  return commit(exists ? list : [...createDefaultSavedSearches(), ...list], true)
 }
 
 export function useSavedSearches() {
@@ -148,20 +150,20 @@ export function useSavedSearches() {
   const list = computed(() => [...savedSearches.value].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)))
 
   function togglePinned(id) {
-    const index = savedSearches.value.findIndex(item => item.id === id)
-    if (index < 0) return
-    const [item] = savedSearches.value.splice(index, 1)
-    item.pinned = !item.pinned
-    if (item.pinned) savedSearches.value.unshift(item)
-    else savedSearches.value.push(item)
-    saveToStorage(savedSearches.value)
+    const list = [...savedSearches.value]
+    const index = list.findIndex(item => item.id === id)
+    if (index < 0) return false
+    const [current] = list.splice(index, 1)
+    const item = { ...current, pinned: !current.pinned }
+    if (item.pinned) list.unshift(item)
+    else list.push(item)
+    return commit(list)
   }
 
   function toggleHome(id) {
     const item = savedSearches.value.find(entry => entry.id === id)
-    if (!item) return
-    item.showOnHome = item.showOnHome === false
-    saveToStorage(savedSearches.value)
+    if (!item) return false
+    return commit(savedSearches.value.map(row => row === item ? { ...row, showOnHome: row.showOnHome === false } : row))
   }
 
   /**
@@ -184,7 +186,7 @@ export function useSavedSearches() {
   /**
    * 添加保存的搜索
    * @param {{ name: string, type: string, filters: Object }} item
-   * @returns {Object} 新创建的保存项
+   * @returns {Object|null} 新创建的保存项，保存失败时返回 null
    */
   function add(item) {
     const newItem = {
@@ -194,9 +196,8 @@ export function useSavedSearches() {
       filters: snapshot(item.filters),
       createdAt: new Date().toISOString()
     }
-    savedSearches.value.push(newItem)
-    saveToStorage(savedSearches.value)
-    return newItem
+    if (!newItem.name.trim() || isNameExists(newItem.name)) return null
+    return commit([...savedSearches.value, newItem]) ? newItem : null
   }
 
   /**
@@ -208,7 +209,7 @@ export function useSavedSearches() {
   function update(id, updates) {
     const index = savedSearches.value.findIndex(item => item.id === id)
     if (index === -1) return null
-    const item = savedSearches.value[index]
+    const item = { ...savedSearches.value[index] }
     if (updates.name !== undefined) {
       const name = updates.name.trim().slice(0, 8)
       if (!name || isNameExists(name, id)) return null
@@ -216,8 +217,9 @@ export function useSavedSearches() {
       delete item.nameKey
     }
     if (updates.filters !== undefined) item.filters = snapshot(updates.filters)
-    saveToStorage(savedSearches.value)
-    return item
+    const list = [...savedSearches.value]
+    list[index] = item
+    return commit(list) ? item : null
   }
 
   /**
@@ -228,17 +230,8 @@ export function useSavedSearches() {
   function remove(id) {
     const index = savedSearches.value.findIndex(item => item.id === id)
     if (index === -1) return false
-    savedSearches.value.splice(index, 1)
-    saveToStorage(savedSearches.value)
-    // 删的是默认「最新汉化」卡片：把设置里的开关同步关掉，
-    // 否则下次启动会被「开关打开就补回卡片」的逻辑又加回来
-    if (id === DEFAULT_LATEST_CHINESE_ID) {
-      try {
-        localStorage.setItem(LATEST_CHINESE_ENABLED_KEY, '0')
-      } catch {}
-      latestChineseEnabled.value = false
-    }
-    return true
+    if (id === DEFAULT_LATEST_CHINESE_ID) return setLatestChineseEnabled(false)
+    return commit(savedSearches.value.filter(item => item.id !== id))
   }
 
   /**
@@ -257,12 +250,7 @@ export function useSavedSearches() {
    * 重置为默认值
    */
   function resetToDefaults() {
-    savedSearches.value = createDefaultSavedSearches()
-    saveToStorage(savedSearches.value)
-    try {
-      localStorage.setItem(LATEST_CHINESE_ENABLED_KEY, '1')
-    } catch {}
-    latestChineseEnabled.value = true
+    return commit(createDefaultSavedSearches(), true)
   }
 
   return {

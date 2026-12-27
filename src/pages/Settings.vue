@@ -447,7 +447,9 @@ const recentViewsEnabled = computed({
 // 仪表盘的默认「最新汉化」卡片：删掉之后没法重建，所以给个开关能重新打开
 const latestChineseCard = computed({
   get: () => latestChineseEnabled.value,
-  set: (on) => setLatestChineseEnabled(on)
+  set: on => {
+    if (!setLatestChineseEnabled(on)) showToast(t('settings.recovery.failed'), 'error')
+  }
 })
 
 // TouchGal 固定用内置浏览器打开（方便页面加载好之后再用工具栏按钮甩给外部浏览器）

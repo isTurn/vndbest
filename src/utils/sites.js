@@ -29,7 +29,7 @@ export function customize(groups, keyword) {
   }
   const order = name => sites.value.findIndex(row => row.name === name)
   const regular = groups.map(group => ({ ...group, sites: group.sites.filter(site => byName.has(site.name)).sort((a,b)=>order(a.name)-order(b.name)) }))
-  if (custom.length) regular.push({ key: 'custom', labelKey: 'nav.settings', sites: custom })
+  if (custom.length) regular.push({ key: 'custom', labelKey: 'vn.links.cross_custom', sites: custom })
   if (pinned.length) regular.unshift({ key: 'pinned', labelKey: 'favorites.title', sites: pinned })
   return regular.filter(group => group.sites.length)
 }

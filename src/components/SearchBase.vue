@@ -3,6 +3,8 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import BaseSelect from './BaseSelect.vue'
+import { useSearchLabels } from '@/i18n/searchExtras'
 import SaveSearchDialog from './SaveSearchDialog.vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { useRoute, useRouter } from 'vue-router'
@@ -30,6 +32,9 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  choices: Object,
+  chips: { type: Array, default: () => [] },
+  filterError: String,
   /** 当前筛选条件，用于保存功能 */
   filters: {
     type: Object,
@@ -46,10 +51,31 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'search', 'clear', 'refresh'])
+const emit = defineEmits(['update:modelValue', 'search', 'clear', 'refresh', 'reset'])
 
-const { t } = useI18n()
-const { getByType, add, getById, update } = useSavedSearches()
+const { t, locale } = useI18n()
+const labels = useSearchLabels(locale)
+const expanded = ref(false)
+const fields = computed(() => Object.entries(props.choices || {}).map(([key, field]) => {
+  let caption = key
+  if (key === 'selectedSex' || key === 'selectedGender') caption = 'gender'
+  if (key === 'selectedRole' && props.type === 'staff') caption = 'staffRole'
+  return { ...field, key, caption: labels.value[caption] }
+}))
+const active = computed(() => {
+  const chips = fields.value.filter(field => field.model.value !== 'all').map(field => {
+    const option = field.options.find(row => row.value === field.model.value)
+    const value = option ? translateOption(option.label) : field.model.value
+    return { text: field.caption + ' · ' + value, clear: () => field.model.value = 'all' }
+  })
+  return chips.concat(props.chips)
+})
+const count = computed(() => active.value.length + (props.filters.selectedTraits?.length || props.filters.selectedTags?.length || 0))
+function translateOption(key) {
+  return key.includes('.') ? t(key, key) : key
+}
+
+const { list, add, getById, update } = useSavedSearches()
 const route = useRoute()
 const router = useRouter()
 const { showToast } = useToast()
@@ -60,7 +86,8 @@ const editing = computed(() => {
   return saved?.type === props.type ? saved : null
 })
 function updateSavedFilters() {
-  if (!editing.value || !update(editing.value.id, { filters: props.filters })) return
+  if (!editing.value || props.filterError) return
+  if (!update(editing.value.id, { filters: props.filters })) return showToast(label('storage'), 'error')
   showToast(label('updated'))
   router.back()
 }
@@ -69,7 +96,7 @@ const localQuery = ref(props.modelValue)
 
 // 保存弹窗状态
 const showSaveDialog = ref(false)
-const existingNames = computed(() => getByType(props.type).map(item => item.name))
+const existingNames = computed(() => list.value.map(item => item.nameKey ? t(item.nameKey) : item.name))
 
 watch(() => props.modelValue, (newVal) => {
   localQuery.value = newVal
@@ -91,11 +118,6 @@ const handleClear = () => {
   emit('clear')
 }
 
-/** 搜索/刷新按钮 */
-const handleRefresh = () => {
-  emit('refresh')
-}
-
 /** 打开保存弹窗 */
 const handleSaveClick = () => {
   showSaveDialog.value = true
@@ -103,11 +125,13 @@ const handleSaveClick = () => {
 
 /** 确认保存 */
 const handleSaveConfirm = (name) => {
-  add({
+  if (props.filterError) return
+  const saved = add({
     name,
     type: props.type,
     filters: { ...props.filters }
   })
+  if (!saved) return showToast(label('storage'), 'error')
   showSaveDialog.value = false
 }
 
@@ -116,19 +140,15 @@ const handleSaveCancel = () => {
   showSaveDialog.value = false
 }
 
-// 暴露保存弹窗控制给父组件使用（通过 template ref）
-defineExpose({
-  openSaveDialog: handleSaveClick
-})
 </script>
 
 <template>
-  <div class="search-page">
+  <div class="search-page" :class="{ paired: choices || localQuery.trim() }">
     <AppHeader v-if="showHeader" mode="back" :title="title" />
 
-    <div v-if="editing" class="flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm dark:bg-blue-950">
+    <div v-if="editing" class="flex items-center gap-2 rounded-xl bg-[var(--accent-soft)] p-3 text-sm">
       <span class="min-w-0 flex-1 truncate">{{ editing.nameKey ? t(editing.nameKey) : editing.name }}</span>
-      <button type="button" class="rounded-lg bg-blue-600 px-3 py-2 text-xs text-white" @click="updateSavedFilters">{{ label('updateFilters') }}</button>
+      <button type="button" class="action" :disabled="!!filterError" @click="updateSavedFilters">{{ label('updateFilters') }}</button>
     </div>
     <!-- Search Input -->
     <div class="search-input relative">
@@ -171,22 +191,42 @@ defineExpose({
       </button>
     </div>
 
-    <!-- Filters Slot -->
-    <div class="search-filters relative z-20 empty:hidden">
-      <slot name="filters">
-        <button
-          v-if="localQuery.trim()"
-          type="button"
-          class="flex items-center gap-1.5 rounded-md bg-blue-50 px-3 py-2 text-xs font-medium text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
-          @click="handleSaveClick"
-        >
-          <Icon icon="lucide:bookmark" class="size-3.5" />{{ t('search.save') }}
-        </button>
-      </slot>
+    <div v-if="choices || localQuery.trim()" class="filter-actions">
+      <button v-if="choices" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+        <Icon icon="lucide:sliders-horizontal" />{{ t('search.filter') }}
+        <strong v-if="count">{{ count }}</strong>
+        <Icon icon="lucide:chevron-down" :class="{ 'rotate-180': expanded }" />
+      </button>
+      <button v-if="count || localQuery.trim()" type="button" :disabled="!!filterError" @click="handleSaveClick">
+        <Icon icon="lucide:bookmark" />{{ t('search.save') }}
+      </button>
+      <button v-if="count || filterError" type="button" @click="emit('reset')">
+        <Icon icon="lucide:x" />{{ t('search.clear') }}
+      </button>
+    </div>
+    <div v-if="active.length && !expanded" class="chips">
+      <button v-for="chip in active" :key="chip.text" type="button" @click="chip.clear()"
+        :aria-label="t('common.clear') + ' ' + chip.text">
+        <span>{{ chip.text }}</span><Icon icon="lucide:x" class="shrink-0" />
+      </button>
+    </div>
+    <slot name="selection" />
+    <p v-if="filterError" role="alert" class="filter-warning">{{ filterError }}</p>
+    <div v-if="expanded" class="search-filters relative z-20">
+      <div class="choice-grid" :class="type">
+        <BaseSelect v-for="field in fields" :key="field.key" :caption="field.caption"
+          v-model="field.model.value" :options="field.options" :label-renderer="translateOption"
+          :show-lang-flag="field.key === 'selectedLang' || field.key === 'selectedOrigLang'" />
+        <slot name="actions" />
+      </div>
+      <slot name="filters" />
+      <button v-if="$slots.filters" class="collapse-filters" @click="expanded = false">
+        <Icon icon="lucide:chevron-up" />{{ t('list.collapse') }}
+      </button>
     </div>
 
     <!-- Results Slot -->
-    <div class="min-h-[200px] relative z-10">
+    <div v-show="!filterError" class="min-h-[200px] relative z-10">
       <slot></slot>
       
       <!-- Default Empty State (if no slot content and not searching) -->
@@ -212,15 +252,59 @@ defineExpose({
 <style scoped>
 .search-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 .search-page > * { min-width: 0; }
-/* 筛选面板或已选标签展开时，恢复整行宽度。 */
-@media (min-width: 36rem) {
-  .search-page:has(.search-filters:not(:empty)):not(:has(.search-filters > div > :nth-child(2))) {
-    grid-template-columns: minmax(0, 1fr) fit-content(50%);
-    align-items: center;
-  }
+.filter-actions, .chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.filter-actions button, .chips button, .choice-grid > :deep(button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 2.55rem;
+  padding: .45rem .7rem;
+  border-radius: .8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .825rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filter-actions button:first-child, .choice-grid > :deep(button) { color: var(--accent-ink); }
+.filter-actions button[aria-expanded=true], .choice-grid > :deep(button[aria-expanded=true]) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.filter-actions strong { background: var(--accent-ink); color: var(--surface); padding: 0 .35rem; border-radius: .5rem; }
+button:disabled { opacity: .5; }
+.chips button { max-width: 100%; min-height: 2.1rem; font-size: .75rem; color: var(--accent-ink); background: var(--accent-soft); }
+.chips span { overflow-wrap: anywhere; }
+.search-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  border-radius: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: clamp(.6rem, 2vw, 1rem);
+  box-shadow: var(--card-shadow);
+}
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.4rem), 1fr)); gap: .5rem; }
+.choice-grid > * { min-width: 0; }
+.filter-warning { color: var(--ink); border-left: .2rem solid #d97706; padding: .5rem .8rem; font-size: .85rem; background: var(--surface); }
+.collapse-filters { display: flex; align-items: center; justify-content: center; gap: .3rem; font-size: .8rem; color: var(--accent-ink); min-height: 2.3rem; cursor: pointer; background: var(--accent-soft); border-radius: .75rem; }
+@media (max-width: 39.99rem) {
+  .choice-grid.vn > :deep(button) { grid-column: 1 / -1; }
+}
+@media (min-width: 40rem) {
+  .search-page.paired { grid-template-columns: minmax(0, 1fr) fit-content(58%); align-items: center; }
   .search-page > * { grid-column: 1 / -1; }
-  .search-page .search-input, .search-page .search-filters { grid-column: auto; }
-  .search-filters > :deep(div:only-child) { padding-bottom: 0; }
-  .search-filters :deep(button) { min-height: 2.25rem; }
+  .search-page .search-input, .search-page .filter-actions { grid-column: auto; }
+  .choice-grid.releases, .choice-grid.vn { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .choice-grid.characters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .choice-grid.vn > :deep(button) { grid-column: span 2; }
+}
+@media (min-width: 62rem) {
+  .choice-grid.characters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .choice-grid.vn { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .choice-grid.vn > :deep(button) { grid-column: auto; }
 }
 </style>

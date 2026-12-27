@@ -118,9 +118,16 @@ function clearAlert(id) {
   try { clearUnread(captureAccountScope(), id) } catch { /* keep prior alerts */ }
   refreshAlerts()
 }
+const failedId = ref('')
+function checkSave(id, saved, event) {
+  failedId.value = saved ? '' : id
+  if (!saved && event) event.target.checked = !event.target.checked
+  return saved
+}
 function deleteSearch(id) {
+  if (!checkSave(id, remove(id))) return
+  deleting.value = null
   try { disableAlert(captureAccountScope(), id) } catch { /* deletion still proceeds */ }
-  remove(id)
   refreshAlerts()
 }
 const { list, update, toggleHome, togglePinned, remove } = useSavedSearches()
@@ -132,6 +139,7 @@ let opening = 0
 let dismissing = null
 
 function resetDraft() {
+  failedId.value = ''
   renaming.value = deleting.value = null
   name.value = error.value = ''
 }
@@ -161,9 +169,11 @@ function didDismiss() {
 
 const title = item => item.nameKey ? t(item.nameKey) : item.name
 function rename(item) {
-  if (!name.value.trim()) error.value = 'save_search.name_required'
-  else if (!update(item.id, { name: name.value })) error.value = 'save_search.name_exists'
-  else renaming.value = null
+  error.value = failedId.value = ''
+  const next = name.value.trim().slice(0, 8)
+  if (!next) error.value = 'save_search.name_required'
+  else if (list.value.some(row => row.id !== item.id && title(row) === next)) error.value = 'save_search.name_exists'
+  else if (checkSave(item.id, update(item.id, { name: next }))) renaming.value = null
 }
 function navigate(item, edit = false) {
   const query = { savedId: item.id }
@@ -191,12 +201,12 @@ function navigate(item, edit = false) {
           <div class="flex items-center gap-2">
             <Icon :icon="SEARCH_TYPE_MAP[item.type].icon" class="size-4 text-amber-500" />
             <button class="min-w-0 flex-1 truncate text-left text-sm font-medium" @click="navigate(item)">{{ title(item) }} · {{ t(SEARCH_TYPE_MAP[item.type].labelKey) }}</button>
-            <button class="rounded p-2 text-xs" :class="{ 'text-blue-500': item.pinned }" @click="togglePinned(item.id)">{{ label(item.pinned ? 'unpin' : 'pin') }}</button>
+            <button class="rounded p-2 text-xs" :class="{ 'text-blue-500': item.pinned }" @click="checkSave(item.id, togglePinned(item.id))">{{ label(item.pinned ? 'unpin' : 'pin') }}</button>
           </div>
           <div v-if="deleting === item.id" class="mt-2 flex flex-wrap items-center gap-3 text-xs">
             <span>{{ t('home.delete_confirm_message', { name: title(item) }) }}</span>
             <button @click="deleting = null">{{ t('common.cancel') }}</button>
-            <button class="text-red-500" @click="deleteSearch(item.id); deleting = null">{{ t('home.delete') }}</button>
+            <button class="text-red-500" @click="deleteSearch(item.id)">{{ t('home.delete') }}</button>
           </div>
           <form v-else-if="renaming === item.id" class="mt-2 flex flex-wrap items-center gap-2 text-xs" @submit.prevent="rename(item)">
             <input v-model="name" :aria-label="label('rename')" maxlength="8" class="min-w-0 flex-1 rounded-lg bg-neutral-100 p-2 dark:bg-neutral-800" />
@@ -206,7 +216,7 @@ function navigate(item, edit = false) {
           </form>
           <div v-else class="mt-2 flex flex-wrap items-center gap-3 text-xs">
             <button class="py-2 text-blue-500" @click="navigate(item)">{{ t('home.view_all') }}</button>
-            <label v-if="item.id !== DEFAULT_LATEST_CHINESE_ID" class="flex items-center gap-1"><input type="checkbox" :checked="item.showOnHome !== false" @change="toggleHome(item.id)" />{{ t('nav.home') }}</label>
+            <label v-if="item.id !== DEFAULT_LATEST_CHINESE_ID" class="flex items-center gap-1"><input type="checkbox" :checked="item.showOnHome !== false" @change="checkSave(item.id, toggleHome(item.id), $event)" />{{ t('nav.home') }}</label>
             <button type="button" @click="toggleAlert(item)">{{ alerts[item.id] ? w('关闭提醒', 'Disable alerts', '通知を停止') : w('开启提醒', 'Enable alerts', '通知を有効化') }}</button>
             <template v-if="alerts[item.id]">
               <button type="button" :disabled="!!checkingId || checkingAll" @click="checkAlert(item)">
@@ -223,6 +233,7 @@ function navigate(item, edit = false) {
             <button @click="navigate(item, true)">{{ label('edit') }}</button>
             <button class="ml-auto p-2 text-red-500" :aria-label="t('home.delete')" @click="deleting = item.id"><Icon icon="lucide:trash-2" class="size-4" /></button>
           </div>
+          <p v-if="failedId === item.id" role="alert" class="mt-2 text-sm text-red-500">{{ label('storage') }}</p>
         </article>
         <button class="w-full rounded-xl bg-neutral-100 py-3 text-sm dark:bg-neutral-800" @click="emit('close')">{{ label('close') }}</button>
       </section>

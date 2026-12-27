@@ -64,7 +64,8 @@ function handleBackdropClick(e) {
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-6"
         @click="handleBackdropClick"
       >
-        <div class="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-xl p-6">
+        <div role="dialog" aria-modal="true" :aria-label="t('save_search.title')"
+          class="w-full max-w-sm max-h-[90%] overflow-y-auto bg-[var(--surface)] rounded-2xl shadow-xl p-5">
           <!-- 标题 -->
           <h3 class="text-lg font-bold text-neutral-900 dark:text-neutral-100 mb-1">{{ t('save_search.title') }}</h3>
           <p class="text-sm text-neutral-500 dark:text-neutral-400 mb-4">{{ t('save_search.hint', { max: maxLength }) }}</p>
@@ -77,7 +78,8 @@ function handleBackdropClick(e) {
             type="text"
             :placeholder="t('save_search.placeholder')"
             class="w-full px-4 py-3 rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-900 text-base outline-none transition-colors focus:border-neutral-400 focus:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:focus:border-neutral-500 dark:focus:bg-neutral-900"
-            @keyup.enter="handleConfirm"
+            @keydown.enter="!$event.isComposing && handleConfirm()"
+            @keydown.esc="handleCancel"
           />
 
           <!-- 错误提示 -->
@@ -95,7 +97,7 @@ function handleBackdropClick(e) {
               {{ t('common.cancel') }}
             </button>
             <button
-              class="flex-1 py-2.5 rounded-xl bg-neutral-900 text-white font-medium text-sm active:scale-95 transition-transform cursor-pointer dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white"
+              class="action flex-1"
               @click="handleConfirm"
             >
               {{ t('common.save') }}

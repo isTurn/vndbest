@@ -7,7 +7,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import SearchBase from '@/components/SearchBase.vue'
-import BaseSelect from '@/components/BaseSelect.vue'
 import DualRangeSlider from '@/components/DualRangeSlider.vue'
 import TraitChip from '@/components/TraitChip.vue'
 import TraitFilterModal from '@/components/TraitFilterModal.vue'
@@ -25,8 +24,6 @@ const route = useRoute()
 const router = useRouter()
 const isCharacterSearchRoute = () => route.name === 'CharacterSearch' || route.path === '/browse/characters'
 const { getById } = useSavedSearches()
-const searchBaseRef = ref(null)
-const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
 
@@ -43,7 +40,6 @@ const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetc
 // 筛选状态
 const selectedTraits = ref([])
 const showTraitModal = ref(false)
-const showAdvancedFilters = ref(false)
 
 // 高级筛选项
 const selectedSex = ref('all')
@@ -59,6 +55,12 @@ const selectedCup = ref('all')
 // 生日筛选
 const birthdayMonth = ref(0)
 const birthdayDay = ref(0)
+// Permit leap-day birthdays even in non-leap years.
+const daysInMonth = computed(() => new Date(2000, birthdayMonth.value, 0).getDate())
+function setBirthday(month, day) {
+  birthdayMonth.value = Number.isInteger(month) && month >= 1 && month <= 12 ? month : 0
+  birthdayDay.value = birthdayMonth.value && Number.isInteger(day) && day >= 1 && day <= daysInMonth.value ? day : 0
+}
 
 // 身体数据筛选默认值
 const defaultHeight = [100, 200]
@@ -132,15 +134,16 @@ function getSelectedTrait() {
 }
 
 // 从 URL 解析身体数据筛选
+function normalizeRange(range, [min, max]) {
+  if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isInteger)) return null
+  const [a, b] = range.map(value => Math.max(min, Math.min(max, value)))
+  return a <= b ? [a, b] : [b, a]
+}
+
 function parseRangeParam(param, min, max) {
   const val = route.query[param]
-  if (typeof val === 'string' && val.includes('-')) {
-    const parts = val.split('-').map(Number)
-    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-      return [Math.max(min, Math.min(max, parts[0])), Math.max(min, Math.min(max, parts[1]))]
-    }
-  }
-  return null
+  if (typeof val !== 'string' || !/^\d+-\d+$/.test(val)) return null
+  return normalizeRange(val.split('-').map(Number), [min, max])
 }
 
 // 筛选选项
@@ -168,21 +171,34 @@ const roleOptions = [
   { value: 'appears', label: 'metadata.role.appears' }
 ]
 
-// 计算是否有激活的筛选条件
-function hasActiveFilters() {
-  return selectedTraits.value.length > 0
-    || selectedSex.value !== 'all'
-    || selectedBloodType.value !== 'all'
-    || selectedRole.value !== 'all'
-    || isHeightActive()
-    || isWeightActive()
-    || isBustActive()
-    || isCupActive()
-    || isBirthdayActive()
+const choices = {
+  selectedSex: { options: sexOptions, model: selectedSex },
+  selectedBloodType: { options: bloodTypeOptions, model: selectedBloodType },
+  selectedRole: { options: roleOptions, model: selectedRole }
 }
+
+const chips = computed(() => {
+  const rows = []
+  if (isBirthdayActive()) {
+    const text = birthdayDay.value ? t('character.birthday_short', { month: birthdayMonth.value, day: birthdayDay.value }) : t('character.month', { n: birthdayMonth.value })
+    rows.push({ text: t('filter.birthday') + ' · ' + text, clear: resetBirthdayFilters })
+  }
+  if (isHeightActive()) rows.push({ text: t('filter.height') + ' · ' + heightRange.value.join('–'), clear: resetHeight })
+  if (isWeightActive()) rows.push({ text: t('filter.weight') + ' · ' + weightRange.value.join('–'), clear: resetWeight })
+  if (isBustActive()) rows.push({ text: t('filter.bust') + ' · ' + bustRange.value.join('–'), clear: resetBust })
+  if (isCupActive()) rows.push({ text: t('filter.cup') + ' · ' + selectedCup.value, clear: resetCup })
+  return rows
+})
+
+const bodyFields = [
+  { key: 'filter.height', model: heightRange, range: defaultHeight },
+  { key: 'filter.weight', model: weightRange, range: defaultWeight },
+  { key: 'filter.bust', model: bustRange, range: defaultBust }
+]
 
 // 清除所有筛选
 function clearAllFilters() {
+  applyingRouteQuery = true
   selectedTraits.value = []
   selectedSex.value = 'all'
   selectedBloodType.value = 'all'
@@ -194,6 +210,7 @@ function clearAllFilters() {
   resetBirthday()
   showBodyFilters.value = false
   showBirthdayFilters.value = false
+  nextTick(() => { applyingRouteQuery = false })
   fetchData()
 }
 
@@ -350,14 +367,13 @@ function applyFilters(filters) {
   if (filters.selectedSex !== undefined) selectedSex.value = filters.selectedSex
   if (filters.selectedBloodType !== undefined) selectedBloodType.value = filters.selectedBloodType
   if (filters.selectedRole !== undefined) selectedRole.value = filters.selectedRole
-  if (filters.heightRange !== undefined) heightRange.value = filters.heightRange
-  if (filters.weightRange !== undefined) weightRange.value = filters.weightRange
-  if (filters.bustRange !== undefined) bustRange.value = filters.bustRange
+  if (filters.heightRange !== undefined) heightRange.value = normalizeRange(filters.heightRange, defaultHeight) || [...defaultHeight]
+  if (filters.weightRange !== undefined) weightRange.value = normalizeRange(filters.weightRange, defaultWeight) || [...defaultWeight]
+  if (filters.bustRange !== undefined) bustRange.value = normalizeRange(filters.bustRange, defaultBust) || [...defaultBust]
   if (filters.selectedCup !== undefined) selectedCup.value = filters.selectedCup
-  if (filters.birthdayMonth !== undefined) birthdayMonth.value = filters.birthdayMonth
-  if (filters.birthdayDay !== undefined) birthdayDay.value = filters.birthdayDay
+  if (filters.birthdayMonth !== undefined) setBirthday(Number(filters.birthdayMonth), Number(filters.birthdayDay))
   // 如果有身体数据筛选，自动展开面板
-  if (filters.heightRange || filters.weightRange || filters.bustRange || filters.selectedCup) {
+  if (isHeightActive() || isWeightActive() || isBustActive() || isCupActive()) {
     showBodyFilters.value = true
   }
   if (filters.birthdayMonth) {
@@ -389,6 +405,7 @@ function consumeRouteQuery() {
   applyingRouteQuery = true
   if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
 
+  showBodyFilters.value = showBirthdayFilters.value = false
   query.value = routeQuery.value
   const hRange = parseRangeParam('height', 100, 200)
   heightRange.value = hRange || [...defaultHeight]
@@ -401,8 +418,7 @@ function consumeRouteQuery() {
   if (hRange || wRange || bRange || selectedCup.value !== 'all') showBodyFilters.value = true
 
   const bdFilter = getBirthdayFilter()
-  birthdayMonth.value = bdFilter?.[0] || 0
-  birthdayDay.value = bdFilter?.[1] || 0
+  setBirthday(bdFilter?.[0], bdFilter?.[1])
   if (bdFilter) showBirthdayFilters.value = true
 
   const savedId = route.query.savedId
@@ -411,7 +427,7 @@ function consumeRouteQuery() {
   // Saved filters take precedence over URL defaults, including on re-entry.
   if (savedId) {
     const saved = getById(savedId)
-    if (saved?.filters) applyFilters(saved.filters)
+    if (saved?.filters && (!saved.type || saved.type === 'characters')) applyFilters(saved.filters)
   }
   // Enrich only that exact selection; clearing/replacing it while the name
   // request is pending must stay cleared.
@@ -462,20 +478,10 @@ watch([selectedSex, selectedBloodType, selectedRole], () => {
   debouncedFetch()
 })
 
-watch(selectedTraits, () => {
-  if (!applyingRouteQuery) fetchData()
-}, { deep: true })
-
-// 身体数据筛选变化时自动重新搜索
-watch([heightRange, weightRange, bustRange], () => {
-  if (!applyingRouteQuery) fetchData()
-}, { deep: true })
-
-watch(selectedCup, () => {
-  if (!applyingRouteQuery) fetchData()
-})
-
-watch([birthdayMonth, birthdayDay], () => {
+watch([
+  () => JSON.stringify(selectedTraits.value.map(trait => trait.id)),
+  heightRange, weightRange, bustRange, selectedCup, birthdayMonth, birthdayDay
+], () => {
   if (!applyingRouteQuery) fetchData()
 })
 
@@ -511,7 +517,9 @@ const getSexClass = (sex) => {
   <ion-content>
   <div class="page-container pb-24">
     <SearchBase
-      ref="searchBaseRef"
+      :choices="choices"
+      @reset="clearAllFilters"
+      :chips="chips"
       type="characters"
       v-model="query"
       :title="t('library.characters')"
@@ -523,307 +531,45 @@ const getSexClass = (sex) => {
       @refresh="handleRefresh"
       :show-header="false"
     >
+      <template #selection>
+        <div v-if="selectedTraits.length" class="flex flex-wrap gap-1.5">
+          <TraitChip v-for="trait in selectedTraits" :key="trait.id" :trait="trait" @remove="handleRemoveTrait" @show-detail="handleTraitDetail" />
+        </div>
+      </template>
+      <template #actions>
+        <button @click="showTraitModal = true"><Icon icon="lucide:scan-search" />{{ t('filter.trait_title') }} {{ selectedTraits.length || '' }}</button>
+        <button :aria-expanded="showBirthdayFilters" @click="showBirthdayFilters = !showBirthdayFilters">
+          <Icon icon="lucide:cake" />{{ t('filter.birthday') }}<Icon icon="lucide:chevron-down" :class="{ 'rotate-180': showBirthdayFilters }" />
+        </button>
+        <button :aria-expanded="showBodyFilters" @click="showBodyFilters = !showBodyFilters">
+          <Icon icon="lucide:ruler" />{{ t('filter.body_data') }}<Icon icon="lucide:chevron-down" :class="{ 'rotate-180': showBodyFilters }" />
+        </button>
+      </template>
       <template #filters>
-        <div class="space-y-2 pb-2">
-          <!-- 筛选操作行 -->
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- 高级筛选切换 -->
-            <button
-              @click="showAdvancedFilters = !showAdvancedFilters"
-              class="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-              :class="showAdvancedFilters
-                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
-                : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-            >
-              <Icon icon="lucide:sliders-horizontal" class="h-3.5 w-3.5" />
-              <span>{{ t('search.filter') }}</span>
+        <div v-if="showBirthdayFilters" class="birthday">
+          <select :value="birthdayMonth" :aria-label="t('filter.birthday')" @change="setBirthday(Number($event.target.value), birthdayDay)">
+            <option v-for="opt in monthOptions" :key="opt.value" :value="opt.value">{{ opt.value ? t('character.month', { n: opt.value }) : t('common.unlimited') }}</option>
+          </select>
+          <select :value="birthdayDay" @change="setBirthday(birthdayMonth, Number($event.target.value))" :aria-label="t('filter.day')" :disabled="!birthdayMonth">
+            <option :value="0">{{ t('common.unlimited') }}</option>
+            <option v-for="day in daysInMonth" :key="day" :value="day">{{ day }}</option>
+          </select>
+          <button v-if="birthdayMonth" @click="resetBirthday">{{ t('common.clear') }}</button>
+        </div>
+        <div v-if="showBodyFilters" class="body-ranges">
+          <section v-for="field in bodyFields" :key="field.key">
+            <div class="flex justify-between gap-2">
+              <strong>{{ t(field.key) }}</strong><span>{{ field.model.value.join(' – ') }}</span>
+            </div>
+            <DualRangeSlider v-model="field.model.value" :min="field.range[0]" :max="field.range[1]" :label="t(field.key)" />
+          </section>
+          <div class="col-span-full flex flex-wrap items-center gap-1">
+            <strong>{{ t('filter.cup') }}</strong>
+            <button v-for="opt in cupOptions" :key="opt.value" :aria-pressed="selectedCup === opt.value" @click="selectedCup = opt.value">
+              {{ opt.value === 'all' ? t('common.unlimited') : opt.label }}
             </button>
-
-            <!-- 保存筛选 -->
-            <button
-              v-if="hasActiveFilters()"
-              @click="openSaveDialog"
-              class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition cursor-pointer"
-            >
-              <Icon icon="lucide:bookmark" class="h-3 w-3" />
-              <span>{{ t('search.save') }}</span>
-            </button>
-
-            <!-- 清除所有筛选 -->
-            <button
-              v-if="hasActiveFilters()"
-              @click="clearAllFilters"
-              class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-900/30 border border-red-100 dark:border-red-800/50 hover:bg-red-100 dark:hover:bg-red-900/50 transition cursor-pointer"
-            >
-              <Icon icon="lucide:x" class="h-3 w-3" />
-              <span>{{ t('search.clear') }}</span>
-            </button>
+            <button v-if="isHeightActive() || isWeightActive() || isBustActive() || isCupActive()" @click="resetBodyFilters">{{ t('filter.clear_body_data') }}</button>
           </div>
-
-          <!-- 已选特征展示区域 -->
-          <div v-if="selectedTraits.length > 0" class="flex flex-wrap gap-1.5">
-            <TraitChip
-              v-for="trait in selectedTraits"
-              :key="trait.id"
-              :trait="trait"
-              @remove="handleRemoveTrait"
-              @show-detail="handleTraitDetail"
-            />
-          </div>
-
-          <!-- 生日筛选 chip -->
-          <div v-if="isBirthdayActive()" class="flex flex-wrap gap-1.5">
-            <div
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-pink-50 dark:bg-pink-900/30 border border-pink-200 dark:border-pink-800/50 text-[11px] font-medium text-pink-700 dark:text-pink-400"
-            >
-              <Icon icon="lucide:cake" class="h-3 w-3" />
-              <span>{{ birthdayDay > 0 ? t('character.birthday_short', { month: birthdayMonth, day: birthdayDay }) : t('character.month', { n: birthdayMonth }) }}</span>
-              <button @click="resetBirthdayFilters" class="ml-0.5 p-0.5 rounded-full hover:bg-pink-100 dark:hover:bg-pink-800/50 transition cursor-pointer">
-                <Icon icon="lucide:x" class="h-2.5 w-2.5" />
-              </button>
-            </div>
-          </div>
-
-          <!-- 身体数据筛选 chips -->
-          <div v-if="isHeightActive() || isWeightActive() || isBustActive() || isCupActive()" class="flex flex-wrap gap-1.5">
-            <div
-              v-if="isHeightActive()"
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800/50 text-[11px] font-medium text-blue-700 dark:text-blue-400"
-            >
-              <Icon icon="lucide:ruler" class="h-3 w-3" />
-              <span>{{ heightRange[0] }}-{{ heightRange[1] }}cm</span>
-              <button @click="resetHeight" class="ml-0.5 p-0.5 rounded-full hover:bg-blue-100 dark:hover:bg-blue-800/50 transition cursor-pointer">
-                <Icon icon="lucide:x" class="h-2.5 w-2.5" />
-              </button>
-            </div>
-            <div
-              v-if="isWeightActive()"
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800/50 text-[11px] font-medium text-green-700 dark:text-green-400"
-            >
-              <Icon icon="lucide:weight" class="h-3 w-3" />
-              <span>{{ weightRange[0] }}-{{ weightRange[1] }}kg</span>
-              <button @click="resetWeight" class="ml-0.5 p-0.5 rounded-full hover:bg-green-100 dark:hover:bg-green-800/50 transition cursor-pointer">
-                <Icon icon="lucide:x" class="h-2.5 w-2.5" />
-              </button>
-            </div>
-            <div
-              v-if="isBustActive()"
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-800/50 text-[11px] font-medium text-purple-700 dark:text-purple-400"
-            >
-              <Icon icon="lucide:circle" class="h-3 w-3" />
-              <span>{{ bustRange[0] }}-{{ bustRange[1] }}cm</span>
-              <button @click="resetBust" class="ml-0.5 p-0.5 rounded-full hover:bg-purple-100 dark:hover:bg-purple-800/50 transition cursor-pointer">
-                <Icon icon="lucide:x" class="h-2.5 w-2.5" />
-              </button>
-            </div>
-            <div
-              v-if="isCupActive()"
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800/50 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-            >
-              <Icon icon="lucide:heart" class="h-3 w-3" />
-              <span>Cup {{ selectedCup }}</span>
-              <button @click="resetCup" class="ml-0.5 p-0.5 rounded-full hover:bg-amber-100 dark:hover:bg-amber-800/50 transition cursor-pointer">
-                <Icon icon="lucide:x" class="h-2.5 w-2.5" />
-              </button>
-            </div>
-          </div>
-
-          <!-- 高级筛选面板 -->
-          <Transition name="panel">
-            <div v-if="showAdvancedFilters" class="space-y-2 pt-1">
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <!-- 特征筛选按钮 -->
-                <button
-                  @click="showTraitModal = true"
-                  class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-                  :class="selectedTraits.length > 0
-                    ? 'bg-violet-600 dark:bg-violet-500 text-white'
-                    : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-                >
-                  <Icon icon="lucide:scan-search" class="h-3.5 w-3.5" />
-                  <span>{{ t('filter.trait_title') }}</span>
-                  <span
-                    v-if="selectedTraits.length > 0"
-                    class="inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full text-[9px] font-bold"
-                    :class="selectedTraits.length > 0 ? 'bg-white/20 text-white' : 'bg-neutral-200 dark:bg-neutral-600 text-neutral-600 dark:text-neutral-400'"
-                  >
-                    {{ selectedTraits.length }}
-                  </span>
-                  <Icon v-else icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                </button>
-
-                <!-- 性别 -->
-                <BaseSelect
-                  v-model="selectedSex"
-                  :options="sexOptions"
-                  :label-renderer="(l) => t(l, l)"
-                  class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-                >
-                  <template #prefix>
-                    <Icon icon="lucide:users" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                  </template>
-                </BaseSelect>
-
-                <!-- 血型 -->
-                <BaseSelect
-                  v-model="selectedBloodType"
-                  :options="bloodTypeOptions"
-                  :label-renderer="(l) => t(l, l)"
-                  class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-                >
-                  <template #prefix>
-                    <Icon icon="lucide:droplets" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                  </template>
-                </BaseSelect>
-
-                <!-- 角色定位 -->
-                <BaseSelect
-                  v-model="selectedRole"
-                  :options="roleOptions"
-                  :label-renderer="(l) => t(l, l)"
-                  class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-                >
-                  <template #prefix>
-                    <Icon icon="lucide:badge" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                  </template>
-                </BaseSelect>
-
-                <!-- 生日 -->
-                <button
-                  @click="showBirthdayFilters = !showBirthdayFilters"
-                  class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-                  :class="isBirthdayActive()
-                    ? 'bg-pink-500 dark:bg-pink-400 text-white'
-                    : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-                >
-                  <Icon icon="lucide:cake" class="h-3.5 w-3.5" />
-                  <span>{{ t('filter.birthday') }}</span>
-                  <Icon v-if="!isBirthdayActive()" icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                  <Icon v-else icon="lucide:x" class="h-3 w-3" />
-                </button>
-
-                <!-- 身体数据 -->
-                <button
-                  @click="showBodyFilters = !showBodyFilters"
-                  class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-                  :class="isHeightActive() || isWeightActive() || isBustActive() || isCupActive()
-                    ? 'bg-rose-500 dark:bg-rose-400 text-white'
-                    : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-                >
-                  <Icon icon="lucide:ruler" class="h-3.5 w-3.5" />
-                  <span>{{ t('filter.body_data') }}</span>
-                  <span
-                    v-if="isHeightActive() || isWeightActive() || isBustActive() || isCupActive()"
-                    class="inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full text-[9px] font-bold bg-white/20 text-white"
-                  >
-                    {{ [isHeightActive(), isWeightActive(), isBustActive(), isCupActive()].filter(Boolean).length }}
-                  </span>
-                  <Icon v-else icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-                </button>
-
-                <!-- 清除身体数据 -->
-                <button
-                  v-if="isHeightActive() || isWeightActive() || isBustActive() || isCupActive()"
-                  @click="resetBodyFilters"
-                  class="flex w-full items-center justify-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-900/30 border border-red-100 dark:border-red-800/50 hover:bg-red-100 dark:hover:bg-red-900/50 transition cursor-pointer"
-                >
-                  <Icon icon="lucide:x" class="h-3 w-3" />
-                  <span>{{ t('filter.clear_body_data') }}</span>
-                </button>
-              </div>
-
-              <!-- 生日筛选面板 -->
-              <Transition name="panel">
-                <div v-if="showBirthdayFilters" class="rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700 p-3 space-y-3">
-                  <div class="space-y-1.5">
-                    <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                      <Icon icon="lucide:cake" class="h-3 w-3" />
-                      <span>{{ t('filter.birthday') }}</span>
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                      <select
-                        v-model.number="birthdayMonth"
-                        class="px-2 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-600 text-xs text-neutral-700 dark:text-neutral-300 focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:focus:ring-neutral-500"
-                      >
-                        <option v-for="opt in monthOptions" :key="opt.value" :value="opt.value">{{ opt.value === 0 ? t('common.unlimited') : t('character.month', { n: opt.value }) }}</option>
-                      </select>
-                      <input
-                        v-model.number="birthdayDay"
-                        type="number"
-                        min="0"
-                        max="31"
-                        :placeholder="t('filter.day')"
-                        :disabled="birthdayMonth <= 0"
-                        class="px-2 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-600 text-xs text-neutral-700 dark:text-neutral-300 focus:outline-none focus:ring-1 focus:ring-neutral-300 dark:focus:ring-neutral-500 disabled:opacity-40 disabled:cursor-not-allowed"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </Transition>
-
-              <!-- 身体数据筛选面板 -->
-              <Transition name="panel">
-                <div v-if="showBodyFilters" class="rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700 p-3 space-y-3">
-                  <!-- 身高 -->
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                        <Icon icon="lucide:ruler" class="h-3 w-3" />
-                        <span>{{ t('filter.height') }}</span>
-                      </div>
-                      <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">{{ heightRange[0] }} - {{ heightRange[1] }}</span>
-                    </div>
-                    <DualRangeSlider v-model="heightRange" :min="100" :max="200" :step="1" />
-                  </div>
-
-                  <!-- 体重 -->
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                        <Icon icon="lucide:weight" class="h-3 w-3" />
-                        <span>{{ t('filter.weight') }}</span>
-                      </div>
-                      <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">{{ weightRange[0] }} - {{ weightRange[1] }}</span>
-                    </div>
-                    <DualRangeSlider v-model="weightRange" :min="30" :max="120" :step="1" />
-                  </div>
-
-                  <!-- 胸围 -->
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                        <Icon icon="lucide:circle" class="h-3 w-3" />
-                        <span>{{ t('filter.bust') }}</span>
-                      </div>
-                      <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">{{ bustRange[0] }} - {{ bustRange[1] }}</span>
-                    </div>
-                    <DualRangeSlider v-model="bustRange" :min="40" :max="120" :step="1" />
-                  </div>
-
-                  <!-- 杯型 -->
-                  <div class="space-y-1.5">
-                    <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                      <Icon icon="lucide:heart" class="h-3 w-3" />
-                      <span>{{ t('filter.cup') }}</span>
-                    </div>
-                    <div class="flex flex-wrap gap-1">
-                      <button
-                        v-for="opt in cupOptions"
-                        :key="opt.value"
-                        @click="selectedCup = opt.value"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer"
-                        :class="selectedCup === opt.value
-                          ? 'bg-amber-500 dark:bg-amber-400 text-white'
-                          : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-600 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-                      >
-                        {{ opt.value === 'all' ? t('common.unlimited') : opt.label }}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </Transition>
-            </div>
-          </Transition>
         </div>
       </template>
 
@@ -951,20 +697,19 @@ const getSexClass = (sex) => {
 </template>
 
 <style scoped>
-.panel-enter-active,
-.panel-leave-active {
-  transition: all 0.2s ease;
-  overflow: hidden;
+.birthday, .body-ranges { font-size: .825rem; display: grid; gap: .75rem; }
+.birthday { grid-template-columns: 1fr 1fr auto; }
+.body-ranges { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.body-ranges section { display: grid; gap: .5rem; padding: .7rem; border-radius: .8rem; background: var(--canvas); }
+.birthday :is(button, select), .body-ranges button {
+  min-width: 0;
+  min-height: 2.4rem;
+  padding: .4rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
 }
-.panel-enter-from,
-.panel-leave-to {
-  opacity: 0;
-  max-height: 0;
-  transform: translateY(-8px);
-}
-.panel-enter-to,
-.panel-leave-from {
-  opacity: 1;
-  max-height: 600px;
-}
+.body-ranges button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
 </style>

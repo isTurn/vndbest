@@ -26,6 +26,16 @@ test('saved searches keep edits isolated, move pinned rows first and persist cha
     assert.equal(persisted.name, 'b')
     assert.equal(persisted.showOnHome, false)
     assert.equal(persisted.filters.heightRange[0], 150)
+    const write = localStorage.setItem
+    localStorage.setItem = () => { throw new Error('Storage full') }
+    assert.equal(saved.update(row.id, { name: 'lost' }), null)
+    assert.equal(saved.togglePinned(row.id), false)
+    assert.equal(saved.toggleHome(row.id), false)
+    assert.equal(saved.remove(row.id), false)
+    assert.equal(saved.add({ type: 'vn', name: 'lost', filters: {} }), null)
+    assert.deepEqual(saved.getById(row.id), persisted)
+    assert.equal(saved.isNameExists('lost'), false)
+    localStorage.setItem = write
     assert.equal(saved.remove(row.id), true)
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original)

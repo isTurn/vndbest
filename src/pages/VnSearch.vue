@@ -1,13 +1,13 @@
 <script setup>
 defineOptions({ name: 'VnSearch' })
 
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
+import ReleaseDates from '@/components/ReleaseDates.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import VnList from '@/components/VnList.vue'
-import BaseSelect from '@/components/BaseSelect.vue'
 import TagChip from '@/components/TagChip.vue'
 import TagFilterModal from '@/components/TagFilterModal.vue'
 import DualRangeSlider from '@/components/DualRangeSlider.vue'
@@ -18,17 +18,16 @@ import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
 import { useSearchRoute } from '@/composables/useSearchRoute'
-import { buildVnFilters } from '@/utils/advancedFilters'
+import { validDateRange } from '@/utils/releaseFilters'
+import { buildVnFilters, normalizeRating } from '@/utils/advancedFilters'
 import { useSearchLabels } from '@/i18n/searchExtras'
 
 const { t, locale } = useI18n()
 const labels = useSearchLabels(locale)
-const hasVndbToken = Boolean(localStorage.getItem('vndb_api_token')?.trim())
+const signedIn = () => Boolean(localStorage.getItem('vndb_api_token')?.trim())
 const route = useRoute()
 const router = useRouter()
 const { getById } = useSavedSearches()
-const searchBaseRef = ref(null)
-const openSaveDialog = () => searchBaseRef.value?.openSaveDialog()
 
 const query = ref('')
 const resultsPerPage = 20
@@ -54,9 +53,6 @@ const selectedLang = ref('all')
 const selectedPlatform = ref('all')
 const selectedTags = ref([])
 const showTagModal = ref(false)
-
-// 高级筛选面板
-const showAdvancedFilters = ref(false)
 
 // 高级筛选项
 const selectedOrigLang = ref('all')
@@ -161,7 +157,12 @@ const hasScreenshotOptions = [
   { value: 'no', label: 'metadata.screenshots.no' }
 ]
 
-// 评分滑动条标签
+// Keep the first slider step adjacent to the lowest valid rating.
+const ratingSlider = computed({
+  get: () => [selectedRatingRange.value[0] || 9, selectedRatingRange.value[1]],
+  set: range => { selectedRatingRange.value = normalizeRating(range) }
+})
+
 function getRatingLabel(val) {
   if (val === 0) return t('common.unlimited')
   return (val / 10).toFixed(1)
@@ -178,25 +179,47 @@ function getRatingRangeText() {
   return `${minLabel} - ${maxLabel}`
 }
 
-// 计算是否有激活的筛选条件
-function hasActiveFilters() {
-  return selectedLang.value !== 'all' 
-    || selectedPlatform.value !== 'all'
-    || selectedTags.value.length > 0
-    || selectedOrigLang.value !== 'all'
-    || selectedLength.value !== 'all'
-    || selectedDevStatus.value !== 'all'
-    || selectedHasScreenshot.value !== 'all'
-    || selectedRatingRange.value[0] > 0
-    || selectedRatingRange.value[1] < 100
-    || selectedDateFrom.value !== ''
-    || selectedDateTo.value !== ''
-    || chineseOnly.value || hideCompleted.value || hideBlacklist.value || Number(minVotes.value) > 0
-    || excludedLangs.value.length > 0 || excludedProducersText.value.trim() !== ''
+const choices = {
+  selectedLang: { options: langOptions, model: selectedLang },
+  selectedPlatform: { options: platformOptions, model: selectedPlatform },
+  selectedOrigLang: { options: origLangOptions, model: selectedOrigLang },
+  selectedLength: { options: lengthOptions, model: selectedLength },
+  selectedDevStatus: { options: devStatusOptions, model: selectedDevStatus },
+  selectedHasScreenshot: { options: hasScreenshotOptions, model: selectedHasScreenshot }
 }
 
+const filterError = computed(() => {
+  if (!validDateRange(selectedDateFrom.value, selectedDateTo.value)) return labels.value.dateError
+  if ((hideCompleted.value || hideBlacklist.value) && !signedIn()) return labels.value.login
+  if (excludedProducers.value.some(id => !/^p[1-9]\d*$/.test(id))) return labels.value.invalid
+  if (Number(minVotes.value) < 0 || !Number.isSafeInteger(Number(minVotes.value))) return labels.value.votesError
+  if (excludedLangs.value.includes(selectedLang.value)) return labels.value.langError
+  if (chineseOnly.value && ['zh-Hans', 'zh-Hant'].every(lang => excludedLangs.value.includes(lang))) return labels.value.langError
+  if (selectedTags.value.some(tag => tag.weight < 0 || tag.weight > 3)) return labels.value.weightError
+  return ''
+})
+
+const chips = computed(() => {
+  const rows = []
+  const formatDate = date => date === 'today' ? t('search.today') : date
+  if (selectedDateFrom.value) rows.push({ text: t('search.from') + ' ' + formatDate(selectedDateFrom.value), clear: () => selectedDateFrom.value = '' })
+  if (selectedDateTo.value) rows.push({ text: t('search.to') + ' ' + formatDate(selectedDateTo.value), clear: () => selectedDateTo.value = '' })
+  if (chineseOnly.value) rows.push({ text: labels.value.chinese, clear: () => chineseOnly.value = false })
+  if (hideCompleted.value) rows.push({ text: labels.value.completed, clear: () => hideCompleted.value = false })
+  if (hideBlacklist.value) rows.push({ text: labels.value.blacklist, clear: () => hideBlacklist.value = false })
+  if (minVotes.value) rows.push({ text: labels.value.votes + ' ' + minVotes.value, clear: () => minVotes.value = 0 })
+  if (excludedLangs.value.length) rows.push({ text: labels.value.excludeLang + ' · ' + excludedLangs.value.join(', '), clear: () => excludedLangs.value = [] })
+  if (excludedProducers.value.length) rows.push({ text: labels.value.producers + ' · ' + excludedProducers.value.join(', '), clear: () => excludedProducersText.value = '' })
+  if (selectedRatingRange.value[0] || selectedRatingRange.value[1] < 100) {
+    rows.push({ text: t('search.rating_range') + ' ' + getRatingRangeText(), clear: () => selectedRatingRange.value = [0, 100] })
+  }
+  return rows
+})
+
+const excludedProducers = computed(() => excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean))
+
 // 清除所有筛选
-function resetFilters() {
+function clearAllFilters() {
   selectedLang.value = 'all'
   selectedPlatform.value = 'all'
   selectedTags.value = []
@@ -217,18 +240,12 @@ function resetFilters() {
   excludedProducersText.value = ''
 }
 
-function clearAllFilters() {
-  resetFilters()
-  fetchData()
-}
-
 function buildSearchQuery() {
-  const excludedProducers = excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean)
   const filters = buildVnFilters({
     query: query.value,
     selectedLang: selectedLang.value,
     selectedPlatform: selectedPlatform.value,
-    selectedTags: selectedTags.value.map(tag => ({ ...tag, mode: tag.mode || tagMode.value, weight: tag.weight ?? tagWeight.value })),
+    selectedTags: selectedTags.value.map(tag => ({ ...tag, mode: tag.mode || 'any', weight: tag.weight ?? 0 })),
     selectedOrigLang: selectedOrigLang.value,
     selectedLength: selectedLength.value,
     selectedDevStatus: selectedDevStatus.value,
@@ -241,12 +258,12 @@ function buildSearchQuery() {
     hideBlacklist: hideBlacklist.value,
     minVotes: minVotes.value,
     excludedLangs: excludedLangs.value,
-    excludedProducers
+    excludedProducers: excludedProducers.value
   })
 
   // 处理排序。只有在有 search 过滤时才支持 searchrank
   let currentSort = sortBy.value
-  if (currentSort === 'searchrank' && !query.value) {
+  if (currentSort === 'searchrank' && !query.value.trim()) {
     currentSort = 'rating'
   }
   return {
@@ -257,6 +274,11 @@ function buildSearchQuery() {
 }
 
 function fetchData(isLoadMore = false) {
+  if (!isLoadMore) clearTimeout(filterDebounceTimer)
+  if (filterError.value) {
+    invalidate()
+    return
+  }
   return fetchPage(!isLoadMore)
 }
 
@@ -280,11 +302,6 @@ function handleReverseChange(val) {
   fetchData()
 }
 
-function handleClear() {
-  query.value = ''
-  fetchData()
-}
-
 // Tag 相关
 function handleRemoveTag(tag) {
   selectedTags.value = selectedTags.value.filter(t => t.id !== tag.id)
@@ -299,7 +316,7 @@ function handleTagModalConfirm(tags) {
   selectedTags.value = tags.map(tag => ({
     ...tag,
     mode: existing.get(tag.id)?.mode || tag.mode || tagMode.value,
-    weight: existing.get(tag.id)?.weight ?? tag.weight ?? tagWeight.value
+    weight: existing.get(tag.id)?.weight ?? tag.weight ?? Math.max(0, Math.min(3, Number(tagWeight.value) || 0))
   }))
 }
 
@@ -318,41 +335,18 @@ const debouncedFetch = () => {
   }, 300)
 }
 
-watch([selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedProducersText, tagMode, tagWeight, excludedLangs], () => {
-  debouncedFetch()
-})
-
-// 评分范围使用防抖，避免拖动过程中频繁请求
-let ratingDebounceTimer = null
-watch(selectedRatingRange, () => {
-  if (applyingRouteQuery()) return
-  invalidate()
-  if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
-  ratingDebounceTimer = setTimeout(() => {
-    fetchData()
-  }, 500)
-}, { deep: true })
-
-// 发布日期使用防抖
-let dateDebounceTimer = null
-watch([selectedDateFrom, selectedDateTo], () => {
-  if (applyingRouteQuery()) return
-  invalidate()
-  if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
-  dateDebounceTimer = setTimeout(() => {
-    fetchData()
-  }, 500)
-})
+watch([
+  selectedLang, selectedPlatform, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot,
+  selectedDateFrom, selectedDateTo, selectedRatingRange, chineseOnly, hideCompleted, hideBlacklist,
+  minVotes, excludedProducersText, excludedLangs,
+  () => JSON.stringify(selectedTags.value.map(({ id, mode, weight }) => [id, mode, weight]))
+], debouncedFetch)
 
 onUnmounted(() => {
   disposed = true
   invalidate()
-  if (ratingDebounceTimer) clearTimeout(ratingDebounceTimer)
-  if (dateDebounceTimer) clearTimeout(dateDebounceTimer)
-  if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
+  clearTimeout(filterDebounceTimer)
 })
-
-watch(() => JSON.stringify(selectedTags.value.map(({ id, mode, weight }) => [id, mode, weight])), debouncedFetch)
 
 watch(query, (newVal) => {
   if (!newVal && !applyingRouteQuery()) {
@@ -374,11 +368,6 @@ function initializeRouteTag(id) {
   })
 }
 
-function getTodayStr() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 function applyFilters(filters) {
   if (!filters) return
   if (filters.query !== undefined) query.value = filters.query
@@ -393,7 +382,7 @@ function applyFilters(filters) {
   if (filters.selectedLength !== undefined) selectedLength.value = filters.selectedLength
   if (filters.selectedDevStatus !== undefined) selectedDevStatus.value = filters.selectedDevStatus
   if (filters.selectedHasScreenshot !== undefined) selectedHasScreenshot.value = filters.selectedHasScreenshot
-  if (filters.selectedRatingRange !== undefined) selectedRatingRange.value = filters.selectedRatingRange
+  if (Array.isArray(filters.selectedRatingRange)) selectedRatingRange.value = normalizeRating(filters.selectedRatingRange)
   // 保留 'today' 特殊状态，不转换为具体日期
   if (filters.selectedDateFrom !== undefined) selectedDateFrom.value = filters.selectedDateFrom || ''
   if (filters.selectedDateTo !== undefined) selectedDateTo.value = filters.selectedDateTo || ''
@@ -409,26 +398,14 @@ function handleRefresh() {
   fetchData()
 }
 
-function setTodayDateTo() {
-  // 切换：如果已经是 'today' 则清除，否则设为 'today'
-  selectedDateTo.value = selectedDateTo.value === 'today' ? '' : 'today'
-}
-
-function setTodayDateFrom() {
-  // 切换：如果已经是 'today' 则清除，否则设为 'today'
-  selectedDateFrom.value = selectedDateFrom.value === 'today' ? '' : 'today'
-}
-
 const { applying: applyingRouteQuery, sync: syncRouteQuery } = useSearchRoute(route, 'VnSearch', ['q', 'tag', 'sort', 'reverse', 'savedId', 'edit'], ({ q, tag, sort, reverse: direction, savedId }) => {
   clearTimeout(filterDebounceTimer)
-  clearTimeout(ratingDebounceTimer)
-  clearTimeout(dateDebounceTimer)
-  resetFilters()
+  clearAllFilters()
   query.value = q || ''
   sortBy.value = SORT_VALUES.includes(sort) ? sort : 'votecount'
   reverse.value = direction !== '0'
   const saved = getById(savedId)
-  if (saved?.filters) applyFilters(saved.filters)
+  if (saved?.filters && (!saved.type || saved.type === 'vn')) applyFilters(saved.filters)
   else if (tag) initializeRouteTag(tag)
   fetchData()
 })
@@ -442,60 +419,25 @@ onMounted(syncRouteQuery)
   <ion-content>
   <div class="page-container pb-24">
   <SearchBase
-    ref="searchBaseRef"
+    :choices="choices"
+    @reset="clearAllFilters"
+    :chips="chips"
+    :filter-error="filterError"
     v-model="query"
     type="vn"
     :title="t('library.vn')"
     icon="lucide:gamepad-2"
     :loading="isLoading"
-    :filters="{ query, sortBy, reverse, selectedLang, selectedPlatform, selectedTags, tagMode, tagWeight, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, selectedRatingRange, selectedDateFrom, selectedDateTo, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedLangs, excludedProducers: excludedProducersText.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean) }"
+    :filters="{ query, sortBy, reverse, selectedLang, selectedPlatform, selectedTags, tagMode, tagWeight, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, selectedRatingRange, selectedDateFrom, selectedDateTo, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedLangs, excludedProducers }"
     @search="handleSearch"
-    @clear="handleClear"
     @refresh="handleRefresh"
     :show-header="false"
   >
-    <template #filters>
-      <div class="space-y-2 pb-2">
-        <!-- 筛选操作行 -->
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- 高级筛选切换 -->
-          <button
-            @click="showAdvancedFilters = !showAdvancedFilters"
-            class="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-            :class="showAdvancedFilters
-              ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
-              : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-          >
-            <Icon icon="lucide:sliders-horizontal" class="h-3.5 w-3.5" />
-            <span>{{ t('search.filter') }}</span>
-          </button>
-
-          <!-- 保存筛选 -->
-          <button
-            v-if="hasActiveFilters()"
-            @click="openSaveDialog"
-            class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-900/30 dark:border-blue-800/50 dark:hover:bg-blue-900/50 transition cursor-pointer"
-          >
-            <Icon icon="lucide:bookmark" class="h-3 w-3" />
-            <span>{{ t('search.save') }}</span>
-          </button>
-
-          <!-- 清除所有筛选 -->
-          <button
-            v-if="hasActiveFilters()"
-            @click="clearAllFilters"
-            class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-red-500 bg-red-50 border border-red-100 hover:bg-red-100 dark:text-red-400 dark:bg-red-900/30 dark:border-red-800/50 dark:hover:bg-red-900/50 transition cursor-pointer"
-          >
-            <Icon icon="lucide:x" class="h-3 w-3" />
-            <span>{{ t('search.clear') }}</span>
-          </button>
-        </div>
-
-        <!-- 已选标签展示区域 -->
+    <template #selection>
         <div v-if="selectedTags.length > 0" class="flex flex-wrap gap-1.5">
-          <div v-for="tag in selectedTags" :key="tag.id" class="inline-flex flex-col gap-1 rounded-lg border border-neutral-100 p-1.5 dark:border-neutral-700">
+          <div v-for="tag in selectedTags" :key="tag.id" class="tag-choice">
             <TagChip :tag="tag" @remove="handleRemoveTag" @show-detail="handleTagDetail" />
-            <div class="flex items-center gap-1 text-[10px] text-neutral-500">
+            <div class="flex items-center gap-1 text-xs text-[var(--muted)]">
               <select :value="tag.mode || 'any'" :aria-label="`${tag.name} ${labels.tagMode}`" class="rounded border px-1 py-0.5 dark:bg-neutral-900" @change="updateTag(tag.id, { mode: $event.target.value })">
                 <option value="must">{{ labels.must }}</option><option value="any">{{ labels.any }}</option><option value="exclude">{{ labels.exclude }}</option>
               </select>
@@ -503,193 +445,65 @@ onMounted(syncRouteQuery)
             </div>
           </div>
         </div>
-
-        <!-- 高级筛选面板 -->
-        <Transition name="panel">
-          <div v-if="showAdvancedFilters" class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-            <!-- 语言筛选 -->
-            <BaseSelect
-              v-model="selectedLang"
-              :options="langOptions"
-              :label-renderer="(l) => t(l)"
-              show-lang-flag
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:languages" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <!-- 平台筛选 -->
-            <BaseSelect
-              v-model="selectedPlatform"
-              :options="platformOptions"
-              :label-renderer="(l) => t(l, l)"
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:monitor" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <!-- 标签筛选按钮 -->
-            <button
-              @click="showTagModal = true"
-              class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer"
-              :class="selectedTags.length > 0
-                ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900'
-                : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-700'"
-            >
-              <Icon icon="lucide:tags" class="h-3.5 w-3.5" />
-              <span>{{ t('filter.tag_title') }}</span>
-              <span
-                v-if="selectedTags.length > 0"
-                class="inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full text-[9px] font-bold"
-                :class="selectedTags.length > 0 ? 'bg-white/20 dark:bg-neutral-900/20 text-white dark:text-neutral-900' : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400'"
-              >
-                {{ selectedTags.length }}
-              </span>
-              <Icon v-else icon="lucide:chevron-down" class="h-3 w-3 text-neutral-400 dark:text-neutral-500" />
-            </button>
-
-            <!-- 原始语言 -->
-            <BaseSelect
-              v-model="selectedOrigLang"
-              :options="origLangOptions"
-              :label-renderer="(l) => t(l, l)"
-              show-lang-flag
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:book-open" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <!-- 游戏时长 -->
-            <BaseSelect
-              v-model="selectedLength"
-              :options="lengthOptions"
-              :label-renderer="(l) => t(l, l)"
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:clock" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <!-- 开发状态 -->
-            <BaseSelect
-              v-model="selectedDevStatus"
-              :options="devStatusOptions"
-              :label-renderer="(l) => t(l, l)"
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:flag" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <!-- 有截图 -->
-            <BaseSelect
-              v-model="selectedHasScreenshot"
-              :options="hasScreenshotOptions"
-              :label-renderer="(l) => t(l, l)"
-              class="!bg-neutral-50 dark:!bg-neutral-800 rounded-lg border border-neutral-100 dark:border-neutral-700"
-            >
-              <template #prefix>
-                <Icon icon="lucide:image" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-              </template>
-            </BaseSelect>
-
-            <label class="col-span-2 sm:col-span-3 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-              <input v-model="chineseOnly" type="checkbox" class="accent-blue-600" /> {{ labels.chinese }}
-            </label>
-            <label class="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400"><input v-model="hideCompleted" type="checkbox" class="accent-blue-600" /> {{ labels.completed }}</label>
-            <label class="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400"><input v-model="hideBlacklist" type="checkbox" class="accent-blue-600" /> {{ labels.blacklist }}</label>
-            <p v-if="(hideCompleted || hideBlacklist) && !hasVndbToken" class="col-span-2 sm:col-span-3 text-[11px] text-amber-600 dark:text-amber-400">{{ labels.login }}</p>
-            <label class="flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">{{ labels.votes }}<input v-model.number="minVotes" min="0" type="number" class="w-20 rounded border px-1 py-0.5 dark:bg-neutral-900" /></label>
-            <label class="col-span-2 sm:col-span-3 flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">{{ labels.producers }}<input v-model="excludedProducersText" :placeholder="labels.invalid" class="rounded border px-2 py-1 dark:bg-neutral-900" /></label>
-            <div class="col-span-2 sm:col-span-3 flex flex-wrap items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-              <span>{{ labels.tagDefaults }}</span>
-              <select v-model="tagMode" class="rounded border px-2 py-1 dark:bg-neutral-900"><option value="must">{{ labels.must }}</option><option value="any">{{ labels.any }}</option><option value="exclude">{{ labels.exclude }}</option></select>
-              <label>{{ labels.weight }} <input v-model.number="tagWeight" type="number" min="0" max="3" step="0.1" class="w-14 rounded border px-1 py-0.5 dark:bg-neutral-900" /></label>
-            </div>
-            <fieldset class="col-span-2 sm:col-span-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-              <legend class="mb-1">{{ labels.langs }}</legend>
-              <label v-for="option in langOptions.slice(1)" :key="option.value" class="flex items-center gap-1"><input v-model="excludedLangs" type="checkbox" :value="option.value" class="accent-blue-600" />{{ t(option.label) }}</label>
-            </fieldset>
-            <!-- 发布日期范围 -->
-            <div class="flex flex-col gap-1 px-2 py-1.5 rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 col-span-2 sm:col-span-3">
-              <div class="flex items-center gap-1.5 mb-1">
-                <Icon icon="lucide:calendar" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                <span class="text-xs font-medium text-neutral-600 dark:text-neutral-400">{{ t('search.released_range') }}</span>
-                <span v-if="selectedDateFrom || selectedDateTo" class="text-[10px] font-bold text-neutral-900 dark:text-neutral-100">
-                  {{ selectedDateFrom === 'today' ? t('search.today') : (selectedDateFrom || t('common.unlimited')) }} ~ {{ selectedDateTo === 'today' ? t('search.today') : (selectedDateTo || t('common.unlimited')) }}
-                </span>
-              </div>
-              <!-- 开始日期 -->
-              <div class="flex items-center gap-2">
-                <span class="text-[10px] text-neutral-400 dark:text-neutral-500 w-6 shrink-0">{{ t('search.from') }}</span>
-                <input
-                  v-if="selectedDateFrom !== 'today'"
-                  v-model="selectedDateFrom"
-                  type="date"
-                  class="flex-1 rounded-md border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 px-2 py-1 text-xs outline-none focus:border-neutral-400 focus:ring-1 focus:ring-neutral-900/5"
-                />
-                <button
-                  @click="setTodayDateFrom"
-                  class="rounded-md border px-3 py-1 text-[10px] font-medium transition-colors"
-                  :class="selectedDateFrom === 'today'
-                    ? 'flex-1 border-neutral-800 bg-neutral-800 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-                    : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-100 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700'"
-                >{{ selectedDateFrom === 'today' ? t('search.today') + ' ✓' : t('search.today') }}</button>
-              </div>
-              <!-- 结束日期 -->
-              <div class="flex items-center gap-2">
-                <span class="text-[10px] text-neutral-400 dark:text-neutral-500 w-6 shrink-0">{{ t('search.to') }}</span>
-                <input
-                  v-if="selectedDateTo !== 'today'"
-                  v-model="selectedDateTo"
-                  type="date"
-                  class="flex-1 rounded-md border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 px-2 py-1 text-xs outline-none focus:border-neutral-400 focus:ring-1 focus:ring-neutral-900/5"
-                />
-                <button
-                  @click="setTodayDateTo"
-                  class="rounded-md border px-3 py-1 text-[10px] font-medium transition-colors"
-                  :class="selectedDateTo === 'today'
-                    ? 'flex-1 border-neutral-800 bg-neutral-800 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-                    : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-100 active:bg-neutral-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700'"
-                >{{ selectedDateTo === 'today' ? t('search.today') + ' ✓' : t('search.today') }}</button>
-              </div>
-            </div>
-
-            <!-- 评分范围滑动条 -->
-            <div class="flex flex-col gap-1 px-2 py-1.5 rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 col-span-2 sm:col-span-3">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-1.5">
-                  <Icon icon="lucide:star" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                  <span class="text-xs font-medium text-neutral-600 dark:text-neutral-400">{{ t('search.rating_range') }}</span>
-                </div>
-                <span class="text-xs font-bold text-neutral-900 dark:text-neutral-400">{{ getRatingRangeText() }}</span>
-              </div>
-              <DualRangeSlider
-                v-model="selectedRatingRange"
-                :min="0"
-                :max="100"
-                :step="1"
-              />
-              <div class="flex justify-between text-[9px] text-neutral-400 dark:text-neutral-500 font-medium px-1">
-                <span>{{ t('common.unlimited') }}</span>
-                <span>5.0</span>
-                <span>6.0</span>
-                <span>7.0</span>
-                <span>8.0</span>
-                <span>10.0</span>
-              </div>
-            </div>
-          </div>
-        </Transition>
+    </template>
+    <template #actions>
+      <button @click="showTagModal = true"><Icon icon="lucide:tags" />{{ t('filter.tag_title') }} {{ selectedTags.length || '' }}</button>
+    </template>
+    <template #filters>
+      <div class="checks">
+        <label><input v-model="chineseOnly" type="checkbox" />{{ labels.chinese }}</label>
+        <label><input v-model="hideCompleted" type="checkbox" />{{ labels.completed }}</label>
+        <label><input v-model="hideBlacklist" type="checkbox" />{{ labels.blacklist }}</label>
       </div>
+      <div class="limits">
+        <section>
+          <div class="flex justify-between gap-2">
+            <strong>{{ t('search.rating_range') }}</strong>
+            <span>{{ getRatingRangeText() }}</span>
+          </div>
+          <DualRangeSlider v-model="ratingSlider" :min="9" :label="t('search.rating_range')" />
+          <div class="flex flex-wrap gap-1">
+            <button v-for="rating in [0, 60, 70, 80, 90]" :key="rating"
+              :aria-pressed="selectedRatingRange[0] === rating && selectedRatingRange[1] === 100"
+              @click="selectedRatingRange = [rating, 100]">{{ rating ? '≥ ' + getRatingLabel(rating) : t('common.unlimited') }}</button>
+          </div>
+        </section>
+        <section>
+          <label class="flex items-center justify-between gap-2">
+            <strong>{{ labels.votes }}</strong>
+            <input v-model.number="minVotes" type="number" min="0" step="1" class="w-24" />
+          </label>
+          <div class="flex flex-wrap gap-1">
+            <button v-for="votes in [0, 100, 500, 1000]" :key="votes" :aria-pressed="minVotes === votes"
+              @click="minVotes = votes">{{ votes || t('common.unlimited') }}</button>
+          </div>
+        </section>
+      </div>
+      <ReleaseDates v-model:from="selectedDateFrom" v-model:to="selectedDateTo" />
+      <div class="other-fields">
+        <label>{{ labels.producers }}
+          <input v-model="excludedProducersText" placeholder="p1, p20" />
+        </label>
+        <label>{{ labels.tagDefaults }}
+          <select v-model="tagMode">
+            <option value="must">{{ labels.must }}</option>
+            <option value="any">{{ labels.any }}</option>
+            <option value="exclude">{{ labels.exclude }}</option>
+          </select>
+        </label>
+        <label>{{ labels.weight }}
+          <input v-model.number="tagWeight" type="number" min="0" max="3" step="0.1"
+            @change="tagWeight = Math.max(0, Math.min(3, Number(tagWeight) || 0))" />
+        </label>
+      </div>
+      <details class="languages">
+        <summary>{{ labels.langs }} · {{ excludedLangs.length }}</summary>
+        <div class="checks">
+          <label v-for="option in langOptions.slice(1)" :key="option.value">
+            <input v-model="excludedLangs" type="checkbox" :value="option.value" />{{ t(option.label) }}
+          </label>
+        </div>
+      </details>
     </template>
 
     <VnList
@@ -721,22 +535,23 @@ onMounted(syncRouteQuery)
 </template>
 
 <style scoped>
-.panel-enter-active,
-.panel-leave-active {
-  transition: all 0.2s ease;
-  overflow: hidden;
+.checks, .checks label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; }
+.checks label { gap: .45rem; min-height: 2.1rem; cursor: pointer; }
+.checks input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.checks, .limits, .other-fields, .languages { font-size: .825rem; color: var(--ink); }
+.limits, .other-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .65rem; }
+.limits section, .tag-choice { display: grid; gap: .45rem; min-width: 0; background: var(--canvas); border-radius: .85rem; padding: .7rem; }
+.limits button, .limits input, .other-fields :is(input, select), .tag-choice :is(input, select) {
+  padding: .4rem .55rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  min-height: 2.2rem;
+  min-width: 0;
 }
-.panel-enter-from,
-.panel-leave-to {
-  opacity: 0;
-  max-height: 0;
-  transform: translateY(-8px);
-}
-.panel-enter-to,
-.panel-leave-from {
-  opacity: 1;
-  max-height: 300px;
-}
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.limits button { flex: auto; cursor: pointer; font-size: .775rem; }
+.limits button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.other-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.other-fields label { display: grid; gap: .35rem; }
+.languages summary { cursor: pointer; color: var(--muted); padding-block: .35rem; }
 </style>

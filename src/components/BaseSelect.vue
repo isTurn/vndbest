@@ -4,6 +4,7 @@ import { Icon } from '@iconify/vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 
 const props = defineProps({
+  caption: String,
   modelValue: {
     type: [String, Number],
     required: true
@@ -186,12 +187,14 @@ onUnmounted(() => {
     <button
       type="button"
       :aria-expanded="isOpen"
+      :class="{ choice: caption, chosen: caption && modelValue !== 'all' }"
       @click="toggleMenu"
       class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 cursor-pointer"
     >
+      <span v-if="caption" class="caption">{{ caption }}</span>
       <slot name="prefix"></slot>
       <LanguageFlag v-if="flagOf(currentOption)" :lang="flagOf(currentOption)" class="h-3 w-3" />
-      <span class="min-w-0 truncate">{{ currentLabel }}</span>
+      <span class="min-w-0 truncate text-left" :class="{ 'flex-1': caption }">{{ currentLabel }}</span>
       <Icon 
         icon="lucide:chevron-down" 
         class="h-3 w-3 text-neutral-400 dark:text-neutral-500 transition-transform duration-200"
@@ -212,7 +215,7 @@ onUnmounted(() => {
           :key="opt.value"
           type="button"
           @click="handleSelect(opt.value)"
-          class="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium rounded-md transition cursor-pointer"
+          class="option flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium rounded-md transition cursor-pointer"
           :class="modelValue === opt.value ? 'bg-neutral-100 dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-100'"
         >
           <span class="flex items-center gap-1.5 min-w-0">
@@ -227,6 +230,19 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+button.choice {
+  flex-wrap: wrap;
+  padding: .5rem .65rem;
+  gap: .15rem .35rem;
+  font-size: .85rem;
+  border-radius: .8rem;
+  border-color: var(--line);
+  color: var(--ink);
+  background: var(--surface);
+}
+.caption { width: 100%; text-align: left; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+button.choice:is(.chosen, [aria-expanded=true]) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.choice ~ div .option { min-height: 2.5rem; font-size: .825rem; }
 .select-menu-enter-active,
 .select-menu-leave-active {
   transition: opacity 0.16s ease, transform 0.16s ease;

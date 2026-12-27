@@ -3,6 +3,13 @@ function localDate(now) {
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
 }
 
+// Zero on the low handle means no lower bound. VNDB ratings start at 10.
+export function normalizeRating([min, max]) {
+  const upper = Math.min(100, Math.max(10, Math.round(Number(max)) || 100))
+  const lower = Math.min(upper - 1, Math.round(Number(min)) || 0)
+  return [lower < 10 ? 0 : lower, upper]
+}
+
 const chinese = ['zh-Hans', 'zh-Hant']
 export function buildVnFilters(f = {}, now = new Date()) {
   const parts = []
@@ -26,7 +33,7 @@ export function buildVnFilters(f = {}, now = new Date()) {
   if (['yes', 'no'].includes(f.selectedHasScreenshot)) {
     parts.push(['has_screenshot', f.selectedHasScreenshot === 'yes' ? '=' : '!=', 1])
   }
-  const [min, max] = f.selectedRatingRange || [0, 100]
+  const [min, max] = normalizeRating(Array.isArray(f.selectedRatingRange) ? f.selectedRatingRange : [0, 100])
   if (min > 0) parts.push(['rating', '>=', min])
   if (max < 100) parts.push(['rating', '<=', max])
   if (Number(f.minVotes) >= 1) parts.push(['votecount', '>=', Math.floor(Number(f.minVotes))])
