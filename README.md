@@ -119,11 +119,13 @@ npm run dev
 安装依赖时，`postinstall` 会自动应用内置浏览器补丁。开发服务器将 `/api/vndb` 代理至 VNDB Kana API。网页环境可预览主要页面，内置浏览器、通知和桌面组件等功能依赖 Android 原生插件。
 
 ```bash
-npm test
-npm run build
+npm run verify
+python -m pip install playwright==1.60.0
+python -m playwright install chromium
+npm run test:browser
 ```
 
-`npm test` 覆盖单元与回归测试、Vue 单文件组件编译和加载性能检查。浏览器冒烟脚本使用 4178 端口，README 截图脚本默认使用 5188 端口。[截图与示例数据](docs/screenshots/README.md)
+`npm run verify` 依次执行 ESLint、渐进式类型检查、单元与回归测试、Vue 组件编译、加载性能检查、网页构建、版本一致性检查和脚本体积检查。`npm run test:browser` 会自动占用并释放本机 4178 端口。可用 `npm run test:browser -- navigation` 单独运行导航场景。README 截图脚本默认使用 5188 端口。参见[架构与测试说明](docs/architecture.md)和[截图与示例数据](docs/screenshots/README.md)。
 
 ### 构建 Android APK
 
@@ -132,13 +134,14 @@ npm run build
 ```bash
 npm run build
 npx cap sync android
+npm run check:android
 cd android
 ./gradlew assembleDebug
 ```
 
 Windows PowerShell 使用 `.\gradlew.bat assembleDebug`。调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。配置签名后，在 `android/` 下运行 `./gradlew assembleRelease`，产物为 `app/build/outputs/apk/release/app-release.apk`。Release 启用了 R8 压缩与资源裁剪。
 
-仓库也保留 iOS 工程。在 macOS 上安装 Xcode 后，可从根目录执行 `npx cap sync ios` 和 `npx cap open ios`。
+Android 的内置浏览器工具栏按钮、下载分发和 `MainActivity` 注册的本地插件依赖 Java 实现。网页预览和 iOS 工程不应用这些 Java 补丁。仓库也保留 iOS 工程。在 macOS 上安装 Xcode 后，可从根目录执行 `npx cap sync ios` 和 `npx cap open ios`。
 
 ### 代码导航
 
@@ -160,7 +163,7 @@ Windows PowerShell 使用 `.\gradlew.bat assembleDebug`。调试包位于 `andro
 
 - 版本号需同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.1 对应 `1020100`。
 - 本地使用独立签名时，配置 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。历史兼容构建可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`，此开关与独立签名变量互斥，且仅在 CI 之外生效。更换签名会影响已安装用户覆盖升级。
-- [测试工作流](.github/workflows/test.yml) 在推送到 main 或向 main 提交拉取请求时运行测试和网页构建。[发布工作流](.github/workflows/release.yml) 由 `v*` 标签推送触发，读取 `docs/release-notes/<版本>.md`，并校验 APK 签名后上传到 GitHub Releases。
+- [测试工作流](.github/workflows/test.yml) 在推送到 main 或向 main 提交拉取请求时执行网页、浏览器和 Android 检查，也可手动运行。[发布工作流](.github/workflows/release.yml) 由 `v*` 标签推送触发，复用上述检查，确认标签与项目版本一致后读取 `docs/release-notes/<版本>.md`，并校验 APK 签名后上传到 GitHub Releases。
 - CI 需要配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256` 五项 Secrets。签名材料缺失或指纹不匹配时工作流会停止。
 - 如只需修改已发布版本的说明，更新对应的 Markdown 文件并推送到 main。[说明同步工作流](.github/workflows/sync-release-notes.yml) 会更新已有 Release 的正文。
 

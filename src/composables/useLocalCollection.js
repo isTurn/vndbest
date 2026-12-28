@@ -1,7 +1,8 @@
+import { decodeList } from '../utils/storedLists.js'
 import { computed, ref } from 'vue'
 import { useFavorites } from './useFavorites.js'
 import { asListItem, applyAction, systemLabels } from '../utils/collection.js'
-import { captureAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange } from '../utils/accountScope.js'
+import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange } from '../utils/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')
@@ -9,14 +10,17 @@ const storageError = ref('')
 const STORAGE_KEY = 'vndb_local_folders'
 const { favorites, replaceFavorites } = useFavorites()
 function loadFolders() {
+  storageError.value = ''
   try {
-    const data = JSON.parse(readAccountStorage(STORAGE_KEY, { legacyDevice: true }) || '[]')
-    if (Array.isArray(data)) return data.filter(f => Number.isSafeInteger(f?.id) && f.id > 7 && typeof f.label === 'string')
-  } catch { /* fresh or invalid storage */ }
+    return decodeList(STORAGE_KEY, readAccountStorage(STORAGE_KEY, { legacyDevice: true }))
+  } catch (error) {
+    storageError.value = error.message
+    useToast().showToast(storageError.value, 'error')
+  }
   return []
 }
 const folders = ref(loadFolders())
-onAccountScopeChange(() => { folders.value = loadFolders(); storageError.value = '' })
+onAccountScopeChange(() => { folders.value = loadFolders() })
 let lastFolderId = Date.now()
 const labels = computed(() => [...systemLabels, ...folders.value])
 const localItems = computed(() => favorites.value.filter(f => f.type === 'vn').map(f => asListItem(f, labels.value)))
@@ -24,7 +28,7 @@ const getLocalItem = id => localItems.value.find(item => id === item.id)
 
 function commitFolders(next, scope) {
   try {
-    writeAccountStorage(STORAGE_KEY, JSON.stringify(next), scope)
+    writeAccountList(STORAGE_KEY, next, scope)
     folders.value = next
     storageError.value = ''
   } catch (err) {

@@ -266,6 +266,5 @@ test('Settings compiles without the local collection notice and retains filters 
     '@click="handleClearAllFavorites"', 'filteredFavorites.length === 0',
     'v-for="item in filteredFavorites"', '@click="handleRemoveFavorite(item.id, $event)"'
   ]) assert.ok(favorites.includes(part), `Missing favorite control: ${part}`)
-  assert.match(settings.source, /const favFilterTypes = computed/)
-  assert.match(settings.source, /favActiveType\.value === 'all' \|\| item\.type === favActiveType\.value/)
+  assert.match(settings.source, /useFavoriteSettings\(useFavorites\(\)/)
 })

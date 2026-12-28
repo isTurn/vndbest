@@ -12,6 +12,7 @@ import { readJson } from '@/utils/options'
 import AppHeader from '@/components/AppHeader.vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { resolveVndbInput } from '@/utils/vndbLink'
+import { preferredTitle, alternateTitle, readTitleLanguagePriority } from '@/utils/persistedSettings'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { useSearchLabels } from '@/i18n/searchExtras'
 import { getReleaseImageUrl } from '@/utils/releaseImage'
@@ -102,7 +103,9 @@ const { groups, isSearching, search, retry, reset, refreshPrivacy } = useGlobalS
 const visible = ref(false)
 const quick = ref(null)
 const failedImages = ref(new Set())
+const titlePriority = ref([])
 onIonViewWillEnter(() => {
+  titlePriority.value = readTitleLanguagePriority().value
   visible.value = true
   refreshPrivacy()
 })
@@ -144,23 +147,16 @@ function highlight(text) {
 }
 let debounceTimer = null
 
-/** 从 titles 里挑一个中文标题（有中文名时优先显示，便于确认搜到的是哪部作品） */
-function pickZhTitle(it) {
-  const list = it.titles || []
-  const zh = list.find((x) => x.lang === 'zh-Hans') || list.find((x) => x.lang === 'zh-Hant')
-  return zh?.title || ''
-}
-
 /** 把不同类型的结果归一成统一渲染结构 */
 function normalizeItem(type, it) {
   if (type === 'vn') {
-    const zhTitle = pickZhTitle(it)
-    const altTitle = it.alttitle && it.alttitle !== it.title ? it.alttitle : ''
+    const title = preferredTitle(it, titlePriority.value) || it.id
+    const altTitle = alternateTitle(it, title)
     return {
       vn: it,
       id: it.id,
-      title: it.title || it.alttitle || it.id,
-      subtitle: [zhTitle, altTitle, it.released].filter(Boolean).join(' · '),
+      title,
+      subtitle: [altTitle, it.released].filter(Boolean).join(' · '),
       image: it.image?.thumbnail || it.image?.url || '',
       // 评分 / 时长作为右侧补充信息
       meta: [

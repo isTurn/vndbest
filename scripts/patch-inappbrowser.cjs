@@ -21,7 +21,7 @@
  *    没装下载管理器时退回系统 ACTION_VIEW（和「检查更新」走同一条路），
  *    最后才退回插件自带的下载流程；blob:/data: 没法外派，仍由插件自己落盘。
  *
- * 打完之后文件里会留下 `[vndbest patch]` 标记，脚本靠标记判断是否已打过，
+ * 打完之后文件里会留下 `[vndbest patch]` 标记，脚本逐一核对完整替换内容，
  * 版本升级后锚点失配会直接报错退出，避免静默打不上补丁。
  *
  * 用法：node scripts/patch-inappbrowser.cjs（package.json 的 postinstall 会自动调用）
@@ -209,37 +209,45 @@ const targets = [
   }
 ]
 
-function patchOne({ file, needle, replace, marker = MARKER }) {
+const SUPPORTED_VERSION = '8.6.13'
+
+function patchSource(source, { file, needle, replace, marker = MARKER }) {
   const name = path.basename(file)
-  if (!fs.existsSync(file)) {
-    return { name, status: 'skip', detail: '插件文件不存在（未安装 @capgo/inappbrowser？）' }
+  const crlf = source.includes('\r\n')
+  const code = source.replaceAll('\r\n', '\n')
+  const complete = code.split(replace).length - 1
+  // The download method signature is retained at the end of its replacement.
+  const rest = code.replace(replace, '')
+  if (complete === 1 && !rest.includes(needle) && !rest.includes(marker)) return source
+  if (code.includes(marker) || code.split(needle).length !== 2) {
+    throw new Error(name + ': incomplete patch or ambiguous upstream anchor (' + marker + ')')
   }
-  let code = fs.readFileSync(file, 'utf8')
+  const next = code.replace(needle, () => replace)
+  return crlf ? next.replaceAll('\n', '\r\n') : next
+}
 
-  if (code.includes(marker)) {
-    return { name, status: 'already', detail: '已包含补丁标记' }
+function preparePatches(version, read) {
+  if (version !== SUPPORTED_VERSION) throw new Error('Unsupported @capgo/inappbrowser version: ' + version)
+  const files = new Map()
+  for (const target of targets) {
+    if (!files.has(target.file)) {
+      const source = read(target.file)
+      files.set(target.file, { source, next: source })
+    }
+    const entry = files.get(target.file)
+    entry.next = patchSource(entry.next, target)
   }
-  if (!code.includes(needle)) {
-    return { name, status: 'error', detail: '锚点未匹配（插件版本可能变了），需要人工确认' }
-  }
-
-  code = code.replace(needle, replace)
-  fs.writeFileSync(file, code, 'utf8')
-  return { name, status: 'patched', detail: '写入成功' }
+  return files
 }
 
 function main() {
-  const results = targets.map(patchOne)
-  let failed = false
-  for (const r of results) {
-    const icon = r.status === 'patched' ? '✔' : r.status === 'already' ? '·' : r.status === 'skip' ? '·' : '✖'
-    console.log(`${icon} ${r.name}: ${r.detail}`)
-    if (r.status === 'error') failed = true
-  }
-  if (failed) {
-    console.error('\n[vndbest patch] 补丁失败：内置浏览器的工具栏按钮会失效，请检查插件版本。')
-    process.exitCode = 1
+  const { version } = require(path.join(ROOT, 'node_modules', '@capgo', 'inappbrowser', 'package.json'))
+  const files = preparePatches(version, file => fs.readFileSync(file, 'utf8'))
+  for (const [file, { source, next }] of files) {
+    if (source !== next) fs.writeFileSync(file, next, 'utf8')
+    console.log('[inappbrowser]', path.basename(file), source === next ? 'verified' : 'patched')
   }
 }
 
-main()
+module.exports = { preparePatches, targets, SUPPORTED_VERSION }
+if (require.main === module) main()

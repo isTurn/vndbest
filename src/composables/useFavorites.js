@@ -1,10 +1,11 @@
+import { decodeList } from '../utils/storedLists.js'
 /**
  * 本地收藏管理 Composable
  * 使用 localStorage 持久化存储用户的本地收藏（作品/版本/人物/角色/会社）
  */
 
 import { ref, computed } from 'vue'
-import { captureAccountScope, readAccountStorage, writeAccountStorage, onAccountScopeChange, importLegacyLocalCollection } from '../utils/accountScope.js'
+import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')
@@ -23,13 +24,9 @@ function loadFromStorage() {
   storageError.value = ''
   try { importLegacyLocalCollection() } catch (err) { reportStorageError(err) }
   try {
-    const raw = readAccountStorage(STORAGE_KEY, { legacyDevice: true })
-    if (raw) {
-      const data = JSON.parse(raw)
-      if (Array.isArray(data)) return data
-    }
+    return decodeList(STORAGE_KEY, readAccountStorage(STORAGE_KEY, { legacyDevice: true }))
   } catch (err) {
-    console.error('Failed to load favorites from localStorage:', err)
+    reportStorageError(err)
   }
   return []
 }
@@ -40,7 +37,7 @@ function loadFromStorage() {
  */
 function commit(list, scope = captureAccountScope()) {
   try {
-    writeAccountStorage(STORAGE_KEY, JSON.stringify(list), scope)
+    writeAccountList(STORAGE_KEY, list, scope)
     favorites.value = list
     storageError.value = ''
   } catch (err) {

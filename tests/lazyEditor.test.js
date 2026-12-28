@@ -1,3 +1,4 @@
+import { preferredTitle, readTitleLanguagePriority } from '../src/utils/persistedSettings.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -144,6 +145,7 @@ function mountHome(t, loadManager) {
     isCurrentAccountScope: () => true, onAccountScopeChange: () => () => {},
     readAlerts: () => ({}), recordAlertCheck() {}, clearUnread() {}, pruneAlerts() {},
     useAppUpdate: () => ({ latestVersion: Vue.ref(''), latestReleaseDate: Vue.ref(''), latestReleaseBody: Vue.ref(''), latestDownloadUrl: Vue.ref(''), ignoredVersion: Vue.ref(''), setIgnoredVersion() {}, checkForUpdate: async () => {} }),
+    preferredTitle, readTitleLanguagePriority,
     readHomeLayout: () => [], visibleSearches: () => [], homeModules: {}, dashboardMessages: {},
     getReleaseImage() {}, getReleaseImageUrl() {}, prefetchFromItems() {}, buildSavedSearchQuery() {}, getImageNsfwLevel() {},
     getStats() {}, getReleaseList() {}, getRandomVn() {}, getVnList() {}, getCharacterList() {}, getProducerList() {}, getStaffList() {}, getTagList() {}, getTraitList() {}, searchTags() {}, searchTraits() {},

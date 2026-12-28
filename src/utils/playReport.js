@@ -1,3 +1,4 @@
+import { preferredTitle } from './title.js'
 import { localDay, totalTime, validDay } from '../composables/usePlayLog.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { getImageAction } from '../composables/usePrivacy.js'
@@ -43,9 +44,7 @@ export function collectTitles(remote, local, books, votes, priority) {
     const id = item?.vn?.id || item?.id
     if (!/^v\d+$/.test(id)) continue
     const row = ensure(id)
-    const names = item.vn?.titles || []
-    const lang = priority.find(l => names.some(n => n.lang === l && n.title))
-    row.title = names.find(n => n.lang === lang)?.title || item.vn?.title || item.title || row.title
+    row.title = preferredTitle(item.vn, priority) || item.title || row.title
     const image = item.vn?.image || item.image
     if (image) row.image = typeof image === 'string' ? { url:image } : { ...image }
     const metadata = titleMetadata(item.vn || item)

@@ -5,18 +5,29 @@ import { useI18n } from 'vue-i18n'
 import messages from '@/i18n/collection'
 const { t } = useI18n({ useScope: 'global' })
 const { t: c } = useI18n({ useScope: 'local', messages })
-const props = defineProps([
-  'showEditModal', 'closeEditModal', 'statusOptions', 'toggleEditModalLabel', 'editForm',
+defineProps([
+  'showEditModal', 'closeEditModal', 'statusOptions', 'toggleEditModalLabel',
   'normalizeVoteInput', 'clearVote', 'setVote', 'saveEditForm', 'editSaving'
 ])
+const editForm = defineModel('editForm', { required: true })
+function field(key) {
+  return computed({
+    get: () => editForm.value[key],
+    set: value => { editForm.value = { ...editForm.value, [key]: value } }
+  })
+}
+const vote = field('vote')
+const notes = field('notes')
+const started = field('started')
+const finished = field('finished')
 const hoverVote = defineModel('hoverVote')
 const invalidDates = computed(() => {
-  const { started, finished } = props.editForm
+  const { started, finished } = editForm.value
   return !!(started && finished && started > finished)
 })
-const previewVote = computed(() => hoverVote.value ?? Number(props.editForm.vote))
+const previewVote = computed(() => hoverVote.value ?? Number(editForm.value.vote))
 function selected(id) {
-  const ids = props.editForm.selectedLabelIds
+  const ids = editForm.value.selectedLabelIds
   return id === 0 ? !ids.length : ids.includes(id)
 }
 </script>
@@ -100,7 +111,7 @@ function selected(id) {
                     <Icon icon="solar:star-broken" class="size-5" />
                   </button>
                   <input
-                    v-model="editForm.vote"
+                    v-model="vote"
                     :aria-label="t('vn.status.my_vote')"
                     type="number"
                     inputmode="decimal"
@@ -140,7 +151,7 @@ function selected(id) {
             <div class="space-y-2.5">
               <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.notes') }}</label>
               <textarea
-                v-model="editForm.notes"
+                v-model="notes"
                 rows="5"
                 :placeholder="t('vn.status.no_notes')"
                 class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-xs leading-relaxed outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700 placeholder-neutral-400 dark:placeholder-neutral-500 resize-none"
@@ -151,7 +162,7 @@ function selected(id) {
             <div class="space-y-1.5">
               <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.started') }}</label>
               <input
-                v-model="editForm.started"
+                v-model="started"
                 type="date"
                 class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-sm outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700"
               />
@@ -161,7 +172,7 @@ function selected(id) {
             <div class="space-y-1.5">
               <label class="text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.status.finished_date') }}</label>
               <input
-                v-model="editForm.finished"
+                v-model="finished"
                 type="date"
                 class="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-3 py-2 text-sm outline-none transition focus:border-neutral-400 dark:focus:border-neutral-500 focus:bg-white dark:focus:bg-neutral-700"
               />

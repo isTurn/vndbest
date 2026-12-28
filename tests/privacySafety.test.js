@@ -1,3 +1,4 @@
+import { useFavoriteSettings } from '../src/composables/useFavoriteSettings.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -106,6 +107,22 @@ test('Settings controls write through validated helper and local favorites use p
   const content = source('pages/Settings')
   assert.match(content, /setPrivacySettings\(section, \{ \[key\]: value \}\)/)
   assert.doesNotMatch(content, /localStorage.setItem\('vndb_privacy_/)
-  assert.match(content, /favoriteAction\(item\) !== 'hide'/)
+  defaults()
+  const favorites = ref([
+    { id: 'v1', type: 'vn', image: 'cover', extra: { imageSexual: 2 } },
+    { id: 'r1', type: 'release', image: { url: 'edition', sexual: 0 } }
+  ])
+  const settings = useFavoriteSettings({ favorites }, {
+    titleLangPriority: ref(['en']), options: {}, getImageAction, privacySettings
+  })
+  settings.revealFavorite(favorites.value[0])
+  assert.equal(settings.revealedFavorites.value.has('v1'), true)
+  setPrivacySettings('cardList', { nsfw_cover_vn: 3 })
+  assert.equal(settings.revealedFavorites.value.size, 0)
+  assert.deepEqual(settings.filteredFavorites.value.map(row => row.id), ['r1'])
+  settings.favActiveType.value = 'vn'
+  assert.equal(settings.filteredFavorites.value.length, 0)
+  setPrivacySettings('cardList', { nsfw_cover_vn: 0 })
+  assert.deepEqual(settings.filteredFavorites.value.map(row => row.id), ['v1'])
   assert.match(source('components/settings/FavoriteSettings'), /<PrivacyImage :image="favoriteImage\(item\)"/)
 })

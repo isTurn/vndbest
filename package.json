@@ -6,6 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check:version": "node scripts/check-version.mjs",
+    "check:android": "node scripts/check-android.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "lint": "eslint src scripts",
+    "typecheck": "vue-tsc --noEmit",
+    "test:browser": "node scripts/test-browser.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run check:version && npm run check:bundle",
     "preview": "vite preview",
     "test": "node scripts/test.mjs",
     "postinstall": "node scripts/patch-inappbrowser.cjs",
@@ -18,7 +25,7 @@
     "@capacitor/local-notifications": "^8.3.2",
     "@capacitor/network": "^8.0.2",
     "@capacitor/status-bar": "^8.0.2",
-    "@capgo/inappbrowser": "^8.6.13",
+    "@capgo/inappbrowser": "8.6.13",
     "@iconify-icons/eos-icons": "^1.2.4",
     "@iconify-icons/lucide": "^1.2.39",
     "@iconify-icons/simple-icons": "^1.2.26",
@@ -42,7 +49,12 @@
     "@capacitor/ios": "^8.4.0",
     "@iconify-json/eos-icons": "^1.2.4",
     "@vitejs/plugin-vue": "^6.0.6",
+    "eslint": "9.39.4",
+    "eslint-plugin-vue": "10.14.0",
+    "globals": "16.5.0",
     "typescript": "5.9",
-    "vite": "^8.0.12"
+    "typescript-eslint": "8.77.0",
+    "vite": "^8.0.12",
+    "vue-tsc": "3.4.5"
   }
 }

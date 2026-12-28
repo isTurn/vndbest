@@ -10,12 +10,12 @@
  * Web 端（浏览器调试）没有原生插件，全部降级为 no-op。
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { CROSS_SEARCH_HOSTS } from './crossSearch'
 
 const CookieKeeper = registerPlugin('CookieKeeper')
 
 /** 需要持久化的站点 URL（跨站搜索表里的全部站点 + VNDB 自身） */
-function cookieTargets() {
+async function cookieTargets() {
+  const { CROSS_SEARCH_HOSTS } = await import('./crossSearch')
   const urls = CROSS_SEARCH_HOSTS.map((host) => `https://${host}`)
   urls.push('https://vndb.org', 'https://api.vndb.org')
   return Array.from(new Set(urls))
@@ -46,7 +46,7 @@ export async function flushCookies() {
 export async function persistCookies() {
   if (!isNative()) return
   try {
-    const res = await CookieKeeper.persist({ urls: cookieTargets() })
+    const res = await CookieKeeper.persist({ urls: await cookieTargets() })
     if (res && res.rewritten) {
       console.log(`[cookieKeeper] persisted ${res.rewritten}/${res.scanned} cookies`)
     }

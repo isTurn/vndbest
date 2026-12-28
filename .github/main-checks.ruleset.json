@@ -1,0 +1,21 @@
+{
+  "name": "VNDBest main checks",
+  "target": "branch",
+  "enforcement": "disabled",
+  "conditions": {
+    "ref_name": { "include": ["refs/heads/main"], "exclude": [] }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          { "context": "test" },
+          { "context": "android-debug" },
+          { "context": "browser-smoke" }
+        ]
+      }
+    }
+  ]
+}

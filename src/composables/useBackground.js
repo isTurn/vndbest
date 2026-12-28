@@ -32,25 +32,16 @@ function loadFromStorage() {
   }
 }
 
-function saveToStorage() {
-  try {
-    if (!backgroundImage.value) {
-      localStorage.removeItem(BG_KEY)
-      return
-    }
-    localStorage.setItem(
-      BG_KEY,
-      JSON.stringify({
-        image: backgroundImage.value,
-        opacity: backgroundOpacity.value,
-        blur: backgroundBlur.value
-      })
-    )
-  } catch (e) {
-    // 可能超出 localStorage 配额
-    console.error('Failed to save custom background settings:', e)
-    throw e
+function saveToStorage(image) {
+  if (!image) {
+    localStorage.removeItem(BG_KEY)
+    return
   }
+  localStorage.setItem(BG_KEY, JSON.stringify({
+    image,
+    opacity: backgroundOpacity.value,
+    blur: backgroundBlur.value
+  }))
 }
 
 function clamp(n, min, max) {
@@ -188,10 +179,10 @@ function ensureInit() {
   applyDocumentClass()
 
   // 模块级只注册一次，避免 App / Settings 多次 useBackground 重复 watch
-  watch([backgroundImage, backgroundOpacity, backgroundBlur], () => {
-    applyDocumentClass()
+  watch([backgroundOpacity, backgroundBlur], () => {
+    if (!backgroundImage.value) return
     try {
-      saveToStorage()
+      saveToStorage(backgroundImage.value)
     } catch {
       // 保存失败时不阻断 UI，由调用方处理提示
     }
@@ -224,21 +215,17 @@ const backgroundLayerStyle = computed(() => {
 async function selectBackgroundImage() {
   const file = await pickImageFile()
   const dataUrl = await compressImageFile(file)
+  // Publish only after the replacement fits. Quota errors leave the old image intact.
+  saveToStorage(dataUrl)
   backgroundImage.value = dataUrl
-  // 确保立即落盘并抛出配额错误
-  saveToStorage()
   applyDocumentClass()
   return dataUrl
 }
 
 function clearBackgroundImage() {
+  saveToStorage(null)
   backgroundImage.value = null
   applyDocumentClass()
-  try {
-    localStorage.removeItem(BG_KEY)
-  } catch {
-    /* ignore */
-  }
 }
 
 function setOpacity(value) {

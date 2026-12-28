@@ -9,7 +9,12 @@ permissions:
   contents: write
 
 jobs:
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
   build-and-release:
+    needs: checks
     runs-on: ubuntu-latest
 
     steps:
@@ -61,7 +66,7 @@ jobs:
       - name: Regenerate bundled translator script
         run: node scripts/build-vndb-translator.cjs
 
-      # 内置浏览器的工具栏按钮需要 @capgo/inappbrowser 的两处小补丁，
+      # 内置浏览器的工具栏按钮和下载分发需要 @capgo/inappbrowser 补丁，
       # npm ci 的 postinstall 已经跑过，这里再跑一次确认（幂等）。
       - name: Patch @capgo/inappbrowser
         run: node scripts/patch-inappbrowser.cjs
@@ -85,36 +90,12 @@ jobs:
       - name: Sync web assets and native plugins
         run: npx cap sync android
 
-      - name: Verify native plugins registered
-        run: |
-          set -e
-          echo "=== capacitor.plugins.json ==="
-          cat android/app/src/main/assets/capacitor.plugins.json
-          # npm 插件由 cap sync 写入 capacitor.plugins.json
-          grep -q "inappbrowser" android/app/src/main/assets/capacitor.plugins.json
-          echo "InAppBrowser plugin OK"
-          # CookieKeeper 是工程内手写插件，由 MainActivity 手动注册，不在此文件中
-          grep -q "CookieKeeperPlugin" android/app/src/main/java/com/vndb/MainActivity.java
-          echo "CookieKeeper plugin OK"
-          test -f android/app/src/main/assets/public/vndb-translator.js
-          echo "translator script OK"
+      - name: Verify native plugins and synced web assets
+        run: npm run check:android
 
       - name: Resolve version
         id: version
-        run: |
-          set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo "::error::Invalid version tag"; exit 1; }
-          # 三段版本编码（1.0.17 -> 1001700），与本地 Gradle 规则一致且保持安装编码递增
-          export VERSION
-          CODE=$(node -e "
-            const v=process.env.VERSION.split('.').map(n=>parseInt(n,10)||0);
-            const [a=0,b=0,c=0]=v;
-            process.stdout.write(String(a*1000000+b*10000+c*100));
-          ")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "Resolved version: $VERSION (versionCode $CODE)"
+        run: node scripts/check-version.mjs --github-output
 
       - name: Build APK (Release)
         working-directory: android

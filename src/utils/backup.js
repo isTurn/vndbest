@@ -1,3 +1,4 @@
+import { validateList } from './storedLists.js'
 import { snapshot } from './localArchive.js'
 import { checkData, validDay } from '../composables/usePlayLog.js'
 import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey, captureAccountScope, accountStorageKey, isCurrentAccountScope } from './accountScope.js'
@@ -139,6 +140,7 @@ function validate(storageKey, value) {
     if (!isValidAlerts(value)) invalid()
   } else if (lists.has(key) || series(key)) {
     if (!Array.isArray(value)) invalid()
+    if (['vndb_local_favorites', 'vndb_local_folders', 'vndb_recent_views', 'vndb_title_lang_priority'].includes(key) && !validateList(key, value)) invalid()
     for (const row of value) {
       if (series(key) || key === 'vndbest_pinned_terms' || key === 'vndb_search_history' || key === 'vndb_title_lang_priority') {
         if (typeof row !== 'string' || (series(key) && !/^v\d+$/.test(row))) invalid()

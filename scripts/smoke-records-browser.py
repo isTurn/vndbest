@@ -16,6 +16,8 @@ with sync_playwright() as pw:
     failures = []
     for lang in ('zh', 'en', 'ja'):
         page = browser.new_page(is_mobile=True, has_touch=True)
+        page.route("https://**/*", lambda route: route.abort())
+        page.on("pageerror", lambda error: failures.append(str(error)))
         page.add_init_script(SEED % json.dumps(lang))
         page.goto('http://127.0.0.1:4178/#/records')
         page.locator('.records').wait_for()

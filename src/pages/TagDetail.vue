@@ -106,8 +106,7 @@ async function fetchTag() {
     console.error('获取标签详情失败:', err)
     tagError.value = translateError(err, t, 'common.error')
   } finally {
-    if (!owns()) return
-    tagLoading.value = false
+    if (owns()) tagLoading.value = false
   }
 }
 
@@ -140,8 +139,7 @@ async function fetchVns(reset = true) {
     console.error('获取标签作品失败:', err)
     vnsError.value = translateError(err, t, 'list.error_fetching')
   } finally {
-    if (!owns()) return
-    vnsLoading.value = false
+    if (owns()) vnsLoading.value = false
   }
 }
 
@@ -190,8 +188,7 @@ async function translateDescription() {
     console.error('翻译标签简介失败:', err)
     translateError2.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
-    if (!owns()) return
-    translating.value = false
+    if (owns()) translating.value = false
   }
 }
 

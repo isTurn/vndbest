@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import * as labelUtils from '../src/utils/ulistLabels.js'
 import * as vue from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createDetailRequests, mergeDetailPage } from '../src/utils/detailRequests.js'
 import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection.js'
+import { useVnSections } from '../src/composables/useVnSections.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
 const names = ['Vn', 'Character', 'Release', 'Producer', 'Staff', 'Tag', 'Trait']
@@ -24,8 +26,8 @@ function mount(name, expose, overrides = {}) {
   const noop = () => {}
   const empty = async () => ({ results: [], more: false })
   const mocks = {
-    ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
-    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases,
+    ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
+    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),
     useI18n: () => ({ t: key => key, locale }),
     useTranslation: () => ({}), useImageLoader: () => ({}),
@@ -54,6 +56,16 @@ function mount(name, expose, overrides = {}) {
     setTimeout: fn => { timers.push(fn); return timers.length }, clearTimeout: noop,
     requestAnimationFrame: fn => { fn(); return 1 }, cancelAnimationFrame: noop,
     ...overrides
+  }
+  // Execute extracted modules with the same platform and API boundaries as the SFC.
+  if (name === 'Vn') {
+    for (const fn of ['useVnLightbox', 'useVnCollection']) {
+      const source = readFileSync(new URL('../src/composables/' + fn + '.js', import.meta.url), 'utf8')
+      const code = source.replace(/^import .+$/gm, '').replace('export function', 'function')
+      const bindings = [...source.matchAll(/^import \{ (.+) \} from/gm)].flatMap(match => match[1].split(', '))
+      const keys = [...bindings, 'window', 'document', 'console', 'localStorage', 'CustomEvent', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout']
+      mocks[fn] = new Function(...keys, code + '\nreturn ' + fn)(...keys.map(key => mocks[key]))
+    }
   }
   const script = parse(source(name)).descriptor.scriptSetup.content
   const imports = [...script.matchAll(/^import\s+(.+?)\s+from\s+['"][^'"]+['"]\s*$/gm)].flatMap(([, spec]) => spec.startsWith('{') ? spec.slice(1, -1).split(',').map(x => x.trim().split(/\s+as\s+/).at(-1)) : [spec.trim()])

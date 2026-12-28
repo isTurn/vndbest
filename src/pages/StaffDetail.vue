@@ -91,8 +91,7 @@ async function fetchStaffInfo() {
     if (!owns()) return
     detailError.value = translateError(err, t)
   } finally {
-    if (!owns()) return
-    isStaffLoading.value = false
+    if (owns()) isStaffLoading.value = false
   }
 }
 
@@ -125,8 +124,7 @@ async function fetchList(reset = true) {
     if (!owns()) return
     listError.value = translateError(err, t, 'list.error_fetching')
   } finally {
-    if (!owns()) return
-    isLoading.value = false
+    if (owns()) isLoading.value = false
   }
 }
 

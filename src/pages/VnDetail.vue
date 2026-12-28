@@ -18,15 +18,14 @@ const CharacterTab = defineAsyncComponent(() => import('@/components/detail/Char
 import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests } from '@/utils/detailRequests'
-import { manualLabelIds, labelSelectionPatch } from '@/utils/collection'
-import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
+import { captureAccountScope, onAccountScopeChange } from '@/utils/accountScope'
 import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
-import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getVnListItem, patchVnListItem, getUserListLabels, getSimilarVns } from '@/api/vndb'
+import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getSimilarVns } from '@/api/vndb'
 import OfflineButton from '@/components/OfflineButton.vue'
 import FollowButton from '@/components/FollowButton.vue'
 import PlayLog from '@/components/PlayLog.vue'
@@ -43,22 +42,22 @@ import { getLengthVote, formatPlayTime } from '@/utils/lengthVote'
 import { fetchVnStats, getCachedVnStats } from '@/utils/vnStats'
 import { usePrivacy, privacySettings } from '@/composables/usePrivacy'
 import { useTranslation } from '@/composables/useTranslation'
-import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
 import { PLATFORM_ICON_NAMES, APP_ICON_NAMES } from '@/icons/icon-names'
 import LinkedWorks from '@/components/LinkedWorks.vue'
-import { preferredTitle as getTitle } from '@/utils/persistedSettings'
+import { preferredTitle as getTitle, alternateTitle } from '@/utils/persistedSettings'
 import { customize } from '@/utils/sites'
 import { buildCrossSearchLinks, buildCrossSearchTitles, pickDefaultTitle, openCrossSearchSite } from '@/utils/crossSearch'
-import { openExternalUrl, getReleaseLinkBrowserMode, getCrossSearchBrowserMode } from '@/utils/linkOpener'
+import { openExternalUrl, getReleaseLinkBrowserMode } from '@/utils/linkOpener'
 import { useClipboard } from '@/composables/useClipboard'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useUlistStatus } from '@/composables/useUlistStatus'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
-import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
-
-const PhotoGallery = registerPlugin('PhotoGallery')
+import { CapacitorHttp } from '@capacitor/core'
+import { useVnLightbox } from '@/composables/useVnLightbox'
+import { useVnSections } from '@/composables/useVnSections'
+import { useVnCollection } from '@/composables/useVnCollection'
 
 const { getImageAction } = usePrivacy()
 const { copyText } = useClipboard()
@@ -103,13 +102,11 @@ const {
   toggleChinese, toggleCompare
 } = useVnReleases(getReleaseList)
 const comparedIds = computed(() => new Set(compared.value.map(r => r.id)))
-const characters = ref([])
-const quotes = ref([])
+const {
+  characters, charactersLoading, charactersError, loadCharacters,
+  quotes, quotesLoading, quotesError, loadQuotes, resetSections
+} = useVnSections(requests, getVnCharacters, getVnQuotes, err => translateError(err, t, 'list.error_fetching'))
 const loading = ref(true)
-const charactersLoading = ref(true)
-const quotesLoading = ref(true)
-const charactersError = ref('')
-const quotesError = ref('')
 const error = ref(null)
 const quoteTranslations = ref({})
 
@@ -177,13 +174,7 @@ const showTraitSpoilerConfirm = ref(false)
 // 控制剧透警告确认弹窗的展示
 const showSpoilerConfirm = ref(false)
 
-// 控制大图查看器的展示
-const showImageLightbox = ref(false)
-const lightboxImageIndex = ref(0) // 记录当前查看的图片索引
-const lightboxImagesList = ref([]) // 大图画廊的数据列表（可以是截图，也可以是封面等）
-const scrollContainer = ref(null) // 滚动容器的 DOM 引用
-const ionContentRef = ref(null) // ion-content 的 DOM 引用
-let ignoreNextOverlayPopState = false
+const overlay = { ignoreNextPop: false }
 
 // 控制简介展开/收起
 const isDescriptionExpanded = ref(false)
@@ -217,14 +208,6 @@ const expandedCharIds = ref(new Set())
 
 // ==================== 收藏状态管理 ====================
 
-// 用户收藏列表条目（null 表示不在列表中）
-const collectionEntry = ref(null)
-const collectionLoading = ref(true)
-const statusLoading = ref(false)
-
-// 收藏状态加载标记：用于区分"尚未加载"和"加载完毕但无数据"
-const collectionLoaded = ref(false)
-
 // Toast 提示
 const toastVisible = ref(false)
 const toastMessage = ref('')
@@ -241,438 +224,22 @@ const showToast = (message, type = 'success') => {
   }, 2500)
 }
 
-// 预定义标签 ID 到原名的映射（VNDB 默认标签，用户可自定义）
-const LABEL_NAMES = {
-  1: 'Playing',
-  2: 'Finished',
-  3: 'Stalled',
-  4: 'Dropped',
-  5: 'Wishlist',
-  6: 'Blacklist',
-  7: 'Voted'
-}
+onUnmounted(() => clearTimeout(toastTimer))
 
-// 预定义标签的多语言 i18n 映射
-const getLabelI18n = (id, fallback) => {
-  return getLabelName(id, fallback, t)
-}
+const {
+  showImageLightbox, lightboxImageIndex, lightboxImagesList, scrollContainer, ionContentRef,
+  handleLightboxReveal, canSaveCurrentLightboxImage, openLightbox, closeLightbox, savingImage,
+  saveImageToPhone, handleScroll, nextImage, prevImage, zoom, handleTouchStart, handleTouchMove,
+  handleTouchEnd
+} = useVnLightbox({ getImageAction, privacySettings, t, showToast, overlay })
 
-// 用户所有的标签列表（包括系统预定义与自定义）
-const userLabels = ref([])
-const userLabelsLoading = ref(false)
-
-// 加载用户的全部标签
-const loadUserLabels = async () => {
-  if (!requests.activeId()) return
-  const scope = captureAccountScope()
-  const currentRequest = requests.begin('userLabels')
-  const owns = () => currentRequest() && isCurrentAccountScope(scope)
-  const token = localStorage.getItem('vndb_api_token')
-  if (!token) {
-    userLabels.value = []
-    return
-  }
-  userLabelsLoading.value = true
-  try {
-    const data = await getUserListLabels()
-    if (!owns()) return
-    if (Array.isArray(data?.labels)) {
-      userLabels.value = data.labels.map(label => ({ ...label, id: Number(label.id) }))
-    }
-  } catch (err) {
-    if (!owns()) return
-    console.error('获取用户全部标签失败:', err)
-  } finally {
-    if (!owns()) return
-    userLabelsLoading.value = false
-  }
-}
-
-// 当前 VN 的状态标签 ID 数组
-const currentLabelIds = computed(() => {
-  if (!collectionEntry.value?.labels) return []
-  return collectionEntry.value.labels.map(l => Number(l.id))
-})
-const editableLabelIds = computed(() => manualLabelIds(currentLabelIds.value))
-
-// 获取当前所有选中的标签展示信息列表
-const currentSelectedLabels = computed(() => {
-  if (currentLabelIds.value.length === 0) return []
-  return currentLabelIds.value.map(id => {
-    const userLbl = userLabels.value.find(l => l.id === id)
-    const entryLbl = collectionEntry.value?.labels?.find(l => l.id === id)
-    const rawName = userLbl?.label || entryLbl?.label || entryLbl?.name || LABEL_NAMES[id] || ''
-    const name = getLabelI18n(id, rawName)
-    return {
-      id,
-      name,
-      isSystem: id <= SYSTEM_LABEL_MAX_ID,
-      icon: getLabelIcon(id, 'lucide:tag'),
-      color: getLabelColor(id, 'text-neutral-400 dark:text-neutral-500')
-    }
-  })
-})
-
-// 获取当前主要状态（展示在详情页主按钮文字）
-const currentStatusLabel = computed(() => {
-  if (currentSelectedLabels.value.length === 0) return null
-  // 如果有多个标签，拼接显示或显示主要标签
-  if (currentSelectedLabels.value.length === 1) {
-    return currentSelectedLabels.value[0]
-  }
-  // 多个标签时，优先找优先级最高的主标签，并附带计数，例如 "Playing (+2)"
-  const priority = [1, 2, 3, 4, 5, 6]
-  for (const id of priority) {
-    const found = currentSelectedLabels.value.find(l => l.id === id)
-    if (found) {
-      return {
-        id: found.id,
-        icon: found.icon,
-        color: found.color,
-        name: `${found.name} (+${currentSelectedLabels.value.length - 1})`
-      }
-    }
-  }
-  const first = currentSelectedLabels.value[0]
-  return {
-    id: first.id,
-    icon: first.icon,
-    color: first.color,
-    name: `${first.name} (+${currentSelectedLabels.value.length - 1})`
-  }
-})
-
-// 控制 ActionSheet 状态选择器的展示
-const showStatusActionSheet = ref(false)
-
-// 状态选项列表（供 ActionSheet / 弹窗使用）
-const statusOptions = computed(() => {
-  const options = []
-  
-  // 1. "从列表移除 / 无" 选项
-  options.push({
-    value: 0,
-    label: t('vn.status.none'),
-    icon: 'lucide:trash-2',
-    destructive: true
-  })
-
-  // Include existing assignments even when the label endpoint omits one.
-  const available = userLabels.value.length ? userLabels.value :
-    Object.entries(LABEL_NAMES).map(([id, label]) => ({ id: Number(id), label }))
-  const seen = new Set()
-  for (const row of [...available, ...(collectionEntry.value?.labels || [])]) {
-    const id = Number(row.id)
-    if (!Number.isSafeInteger(id) || id <= 0 || isVotedLabel(id) || seen.has(id)) continue
-    seen.add(id)
-    options.push({
-      value: id,
-      label: getLabelI18n(id, row.label || row.name),
-      count: row.count,
-      icon: getLabelIcon(id, 'lucide:tag'),
-      color: getLabelColor(id, null),
-      description: row.private ? t('vn.status.private') : ''
-    })
-  }
-
-  return options
-})
-
-// 加载当前 VN 的收藏状态
-const loadCollectionStatus = async (vnId) => {
-  if (requests.activeId() !== vnId) return
-  const scope = captureAccountScope()
-  const currentRequest = requests.begin('collection')
-  const owns = () => currentRequest() && isCurrentAccountScope(scope)
-  const token = localStorage.getItem('vndb_api_token')
-  if (!token) {
-    collectionLoading.value = false
-    collectionLoaded.value = true
-    return
-  }
-  collectionLoading.value = true
-  collectionLoaded.value = false
-  try {
-    const data = await getVnListItem(vnId)
-    if (!owns()) return
-    if (!Array.isArray(data?.results)) throw new Error('Invalid collection response')
-    if (data && data.results && data.results.length > 0) {
-      collectionEntry.value = data.results[0]
-      // 顺手把收藏标签与评分写进 VnList 的状态缓存，相关作品列表就能立刻显示状态与自己的评分
-      setStatusLabels(vnId, data.results[0].labels || [], data.results[0].vote ?? null, scope)
-    } else {
-      collectionEntry.value = null
-      setStatusLabels(vnId, [], null, scope)
-    }
-    collectionLoaded.value = true
-  } catch (err) {
-    if (!owns()) return
-    console.error('获取收藏状态失败:', err)
-  } finally {
-    if (!owns()) return
-    collectionLoading.value = false
-  }
-}
-
-// Clearing manual labels must not delete the entry's vote, notes or dates.
-const handleMultipleLabelsChange = async (selectedLabelIds) => {
-  const id = vn.value?.id
-  if (!id || requests.activeId() !== id || statusLoading.value || editSaving.value || !collectionLoaded.value) return
-  if (!localStorage.getItem('vndb_api_token')) {
-    router.push('/login')
-    return
-  }
-  const scope = captureAccountScope()
-  const currentRequest = requests.begin('collectionWrite')
-  const owns = () => currentRequest() && isCurrentAccountScope(scope)
-  const selected = manualLabelIds(selectedLabelIds || [])
-  const payload = collectionEntry.value
-    ? labelSelectionPatch(currentLabelIds.value, selected)
-    : selected.length ? { labels: selected } : {}
-  statusLoading.value = true
-  try {
-    if (Object.keys(payload).length) {
-      const response = await patchVnListItem(id, payload)
-      const succeeded = response?._status === 204
-      // The write belongs to the captured account, not to this Ionic view.
-      // Notify other views even after navigation; UI/toast/reload stay view-owned.
-      if (succeeded) notifyCollection(id, scope)
-      if (!owns()) return
-      if (!succeeded) throw new Error('Invalid collection response')
-    }
-    if (!owns()) return
-    await Promise.all([loadCollectionStatus(id), loadUserLabels()])
-    if (!owns()) return
-    showToast(t(selected.length ? 'vn.status.update_success' : 'vn.status.remove_success'), 'success')
-  } catch (err) {
-    if (!owns()) return
-    console.error('更新多标签状态失败:', err)
-    const unauthorized = err?.status === 401 || err?.message?.includes('401')
-    showToast(t(unauthorized ? 'vn.status.no_permission' : 'vn.status.update_error'), 'error')
-  } finally {
-    if (owns()) statusLoading.value = false
-  }
-}
-
-// ==================== 收藏编辑弹窗 ====================
-
-const showEditModal = ref(false)
-const editSaving = ref(false)
-
-// 弹窗表单数据
-const editForm = ref({
-  selectedLabelIds: [], // 状态标签 ID 列表
-  vote: '',            // 评分 1-10（支持小数），空字符串表示未评分
-  notes: '',           // 笔记
-  started: '',         // 开始日期 YYYY-MM-DD
-  finished: ''         // 结束日期 YYYY-MM-DD
-})
-
-// 星星悬停预览
-const hoverVote = ref(null)
-
-// 设置评分（点击星星）
-const setVote = (val) => {
-  const current = editForm.value.vote === '' ? null : Number(editForm.value.vote)
-  if (current !== null && current === val) {
-    // 再次点击同一个星星 = 取消评分
-    editForm.value.vote = ''
-  } else {
-    editForm.value.vote = val
-  }
-}
-
-// 清除评分
-const clearVote = () => {
-  editForm.value.vote = ''
-}
-
-// 把表单里的 1-10（可含小数）换算成 API 需要的 10-100 整数
-const voteToApi = (raw) => {
-  if (raw === '' || raw === null || raw === undefined) return null
-  const num = Number(raw)
-  if (!Number.isFinite(num)) return null
-  return Math.min(100, Math.max(10, Math.round(num * 10)))
-}
-
-// 手写评分输入归一：支持小数，限制在 1-10，保留一位小数
-const normalizeVoteInput = () => {
-  const raw = editForm.value.vote
-  if (raw === '' || raw === null || raw === undefined) {
-    editForm.value.vote = ''
-    return
-  }
-  const num = Number(raw)
-  if (!Number.isFinite(num)) {
-    editForm.value.vote = ''
-    return
-  }
-  editForm.value.vote = Math.min(10, Math.max(1, Math.round(num * 10) / 10))
-}
-
-// 切换编辑弹窗内的标签勾选状态
-const toggleEditModalLabel = (opt) => {
-  if (opt.value === 0 || opt.destructive) {
-    editForm.value.selectedLabelIds = []
-    return
-  }
-  const current = [...editForm.value.selectedLabelIds]
-  const idx = current.indexOf(opt.value)
-  if (idx >= 0) {
-    current.splice(idx, 1)
-  } else {
-    current.push(opt.value)
-  }
-  editForm.value.selectedLabelIds = current
-}
-
-// 格式化评分显示
-const formattedVote = computed(() => {
-  const vote = collectionEntry.value?.vote
-  if (!vote) return null
-  return vote / 10  // API 返回 10-100，显示为 1.0-10.0
-})
-
-// 打开编辑弹窗，用当前收藏数据填充表单
-const openEditModal = () => {
-  if (showEditModal.value || !collectionLoaded.value || statusLoading.value || editSaving.value) return
-  const rawVote = collectionEntry.value?.vote
-  editForm.value = {
-    selectedLabelIds: [...editableLabelIds.value],
-    vote: rawVote ? rawVote / 10 : '',
-    notes: collectionEntry.value?.notes || '',
-    started: collectionEntry.value?.started || '',
-    finished: collectionEntry.value?.finished || ''
-  }
-  hoverVote.value = null
-  window.history.pushState({ vnEditModal: true }, '')
-  showEditModal.value = true
-  document.body.style.overflow = 'hidden'
-}
-
-// 关闭编辑弹窗
-const closeEditModal = (fromPopState = false) => {
-  if (!showEditModal.value) return
-
-  if (!fromPopState) {
-    ignoreNextOverlayPopState = true
-  }
-
-  showEditModal.value = false
-  document.body.style.overflow = showImageLightbox.value ? 'hidden' : ''
-
-  if (!fromPopState) {
-    window.history.back()
-  }
-}
-
-// 保存编辑弹窗表单
-const saveEditForm = async () => {
-  const id = vn.value?.id
-  if (!id || requests.activeId() !== id || editSaving.value || statusLoading.value || !collectionLoaded.value) return
-  const scope = captureAccountScope()
-  const currentRequest = requests.begin('editWrite')
-  const owns = () => currentRequest() && isCurrentAccountScope(scope)
-
-  const token = localStorage.getItem('vndb_api_token')
-  if (!token) {
-    router.push('/login')
-    return
-  }
-
-  editSaving.value = true
-  try {
-    const form = editForm.value
-    let patchResponse = null
-
-    // 处理状态标签变更
-    const newSelectedLabelIds = manualLabelIds(form.selectedLabelIds || [])
-
-    if (!collectionEntry.value) {
-      // 不在列表中 → 创建新条目
-      const patchData = {}
-      if (newSelectedLabelIds.length > 0) {
-        patchData.labels = newSelectedLabelIds
-      }
-      const createdVote = voteToApi(form.vote)
-      if (createdVote !== null) {
-        patchData.vote = createdVote
-      }
-      if (form.notes) {
-        patchData.notes = form.notes
-      }
-      if (form.started) {
-        patchData.started = form.started
-      }
-      if (form.finished) {
-        patchData.finished = form.finished
-      }
-      if (Object.keys(patchData).length > 0) {
-        patchResponse = await patchVnListItem(id, patchData, { timeout: 15000 })
-      }
-    } else {
-      // 已在列表中 → 更新（仅发送实际变更的字段）
-      const entry = collectionEntry.value
-      const patchData = labelSelectionPatch(currentLabelIds.value, newSelectedLabelIds)
-
-      // 评分变更（仅在实际变更时发送）
-      const oldVote = entry.vote  // 原始值为整数 10-100 或 null
-      const newVote = voteToApi(form.vote)
-      if (oldVote !== newVote) {
-        patchData.vote = newVote
-      }
-
-      // 笔记变更（仅在实际变更时发送）
-      const oldNotes = entry.notes || null
-      const newNotes = form.notes || null
-      if (oldNotes !== newNotes) {
-        patchData.notes = newNotes
-      }
-
-      // 开始日期变更（仅在实际变更时发送）
-      const oldStarted = entry.started || null
-      const newStarted = form.started || null
-      if (oldStarted !== newStarted) {
-        patchData.started = newStarted
-      }
-
-      // 完成日期变更（仅在实际变更时发送）
-      const oldFinished = entry.finished || null
-      const newFinished = form.finished || null
-      if (oldFinished !== newFinished) {
-        patchData.finished = newFinished
-      }
-
-      if (Object.keys(patchData).length > 0) {
-        patchResponse = await patchVnListItem(id, patchData, { timeout: 15000 })
-      }
-    }
-
-    const succeeded = patchResponse?._status === 204 || patchResponse === null
-    if (patchResponse?._status === 204) notifyCollection(id, scope)
-    if (!owns()) return
-    if (succeeded) {
-      closeEditModal()
-      showToast(t('vn.status.save_success'), 'success')
-      await Promise.all([
-        loadCollectionStatus(id),
-        loadUserLabels()
-      ])
-      return
-    }
-
-    throw new Error(t('vn.status.save_error'))
-  } catch (err) {
-    if (!owns()) return
-    console.error('保存收藏信息失败:', err)
-    const isUnauthorized = err?.status === 401 || err?.message?.includes('401')
-    const message = isUnauthorized ? t('vn.status.no_permission') : t('vn.status.save_error')
-    showToast(message, 'error')
-  } finally {
-    if (!owns()) return
-    editSaving.value = false
-  }
-}
+const {
+  collectionEntry, collectionLoading, statusLoading, collectionLoaded, userLabels, userLabelsLoading,
+  loadUserLabels, editableLabelIds, currentSelectedLabels, currentStatusLabel, showStatusActionSheet,
+  statusOptions, loadCollectionStatus, handleMultipleLabelsChange, showEditModal, editSaving,
+  editForm, hoverVote, setVote, clearVote, normalizeVoteInput, toggleEditModalLabel, formattedVote,
+  openEditModal, closeEditModal, saveEditForm
+} = useVnCollection({ requests, vn, router, t, setStatusLabels, showToast, showImageLightbox, overlay })
 
 const toggleCharExpansion = (id) => {
   if (expandedCharIds.value.has(id)) {
@@ -816,43 +383,6 @@ const filteredCovers = computed(() => {
   return allCovers.value.filter(cover => !isCoverHidden(cover))
 })
 
-const lightboxImageOptions = (img) => ({
-  context: img?.image ? 'card' : 'screenshot',
-  type: img?.image ? 'release' : 'vn'
-})
-
-const getLightboxImageAction = (img) => getImageAction(img?.image || img, lightboxImageOptions(img))
-
-// 获取当前大图的 URL
-const currentLightboxImage = computed(() => lightboxImagesList.value[lightboxImageIndex.value] || null)
-
-const currentLightboxImageUrl = computed(() => currentLightboxImage.value?.url || '')
-
-// Explicit reveal is scoped to this image, index and current privacy policy.
-const lightboxRevealKey = computed(() => {
-  const img = currentLightboxImage.value
-  if (!img) return ''
-  return `${lightboxImageIndex.value}|${img.url || ''}|${img.image ? 'card:release' : 'screenshot:vn'}|${getLightboxImageAction(img)}|${JSON.stringify(privacySettings)}`
-})
-
-const revealedLightboxKey = ref('')
-watch(lightboxRevealKey, () => { revealedLightboxKey.value = '' }, { flush: 'sync' })
-
-const handleLightboxReveal = () => {
-  const img = currentLightboxImage.value
-  if (!showImageLightbox.value || !img || getLightboxImageAction(img) === 'hide') return
-  revealedLightboxKey.value = lightboxRevealKey.value
-}
-
-const canSaveCurrentLightboxImage = computed(() => {
-  const img = currentLightboxImage.value
-  if (!img?.url) return false
-  const action = getLightboxImageAction(img)
-  if (action === 'hide') return false
-  if (action === 'show') return true
-  return !!revealedLightboxKey.value && revealedLightboxKey.value === lightboxRevealKey.value
-})
-
 // 处理切换剧透级别的点击事件
 const handleSelectSpoiler = (level) => {
   if (level === 2) {
@@ -869,75 +399,9 @@ const confirmSpoilerLevel = () => {
   showSpoilerConfirm.value = false
 }
 
-// 点开大图查看器
-const openLightbox = (index, imagesArray) => {
-  if (showImageLightbox.value) return
-  const selected = imagesArray[index]
-  const allowed = imagesArray.filter(img => getLightboxImageAction(img) !== 'hide')
-  const selectedIndex = allowed.indexOf(selected)
-  if (!selected || selectedIndex < 0) return
-  lightboxImagesList.value = allowed
-  lightboxImageIndex.value = selectedIndex
-  revealedLightboxKey.value = ''
-  window.history.pushState({ vnLightbox: true }, '')
-  showImageLightbox.value = true
-  
-  // 锁定背景滚动（同时处理 body 和 ion-content）
-  document.body.style.overflow = 'hidden'
-  // Ionic 的实际滚动容器在 ion-content 内部，需要单独禁用
-  nextTick(() => {
-    if (!showImageLightbox.value) return
-    const ionContent = ionContentRef.value?.$el || ionContentRef.value
-    if (ionContent) {
-      ionContent.style.setProperty('--overflow', 'hidden')
-      // 同时禁用 ion-content 内部的滚动容器
-      const scrollEl = ionContent.querySelector?.('.inner-scroll, ion-scroll, [class*="scroll"]')
-      if (scrollEl) {
-        scrollEl.style.overflow = 'hidden'
-      }
-    }
-  })
-  
-  // 绑定键盘监听
-  window.addEventListener('keydown', handleKeyDown)
-  
-  // 等待 DOM 渲染完成后，滚动到过滤后列表中的对应位置
-  nextTick(() => {
-    scrollToIndex(selectedIndex, 'auto')
-  })
-}
-
-// 关闭大图查看器
-const closeLightbox = (fromPopState = false) => {
-  if (!showImageLightbox.value) return
-
-  if (!fromPopState) {
-    ignoreNextOverlayPopState = true
-  }
-
-  showImageLightbox.value = false
-  cancelAnimationFrame(pendingScrollRaf)
-  revealedLightboxKey.value = ''
-  // 恢复背景滚动
-  document.body.style.overflow = ''
-  const ionContent = ionContentRef.value?.$el || ionContentRef.value
-  if (ionContent) {
-    ionContent.style.removeProperty('--overflow')
-    const scrollEl = ionContent.querySelector?.('.inner-scroll, ion-scroll, [class*="scroll"]')
-    if (scrollEl) {
-      scrollEl.style.overflow = ''
-    }
-  }
-  window.removeEventListener('keydown', handleKeyDown)
-
-  if (!fromPopState) {
-    window.history.back()
-  }
-}
-
 const handlePopState = () => {
-  if (ignoreNextOverlayPopState) {
-    ignoreNextOverlayPopState = false
+  if (overlay.ignoreNextPop) {
+    overlay.ignoreNextPop = false
     return
   }
 
@@ -951,10 +415,6 @@ const handlePopState = () => {
   }
 }
 
-function notifyCollection(id, scope) {
-  if (scope && !isCurrentAccountScope(scope)) return
-  window.dispatchEvent(new CustomEvent('vndb:ulist-changed', { detail: { id, source: 'vn-detail' } }))
-}
 function collectionChanged({ detail }) {
   invalidateSimilar()
   if (detail?.source !== 'vn-detail' && vn.value?.id && detail?.id === vn.value.id) {
@@ -970,200 +430,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('vndb:ulist-changed', collectionChanged)
   window.removeEventListener('popstate', handlePopState)
-  window.removeEventListener('keydown', handleKeyDown)
 })
-
-const getImageSaveInfo = (url) => {
-  try {
-    const urlPath = new URL(url).pathname
-    const rawName = decodeURIComponent(urlPath.split('/').pop() || '')
-    const hasExtension = /\.(jpe?g|png|webp|gif)$/i.test(rawName)
-    const fileName = hasExtension ? rawName : `vndbest_${Date.now()}.jpg`
-    const extension = fileName.split('.').pop()?.toLowerCase()
-    const mimeTypeMap = {
-      jpg: 'image/jpeg',
-      jpeg: 'image/jpeg',
-      png: 'image/png',
-      webp: 'image/webp',
-      gif: 'image/gif'
-    }
-
-    return {
-      fileName,
-      mimeType: mimeTypeMap[extension] || 'image/jpeg'
-    }
-  } catch {
-    return {
-      fileName: `vndbest_${Date.now()}.jpg`,
-      mimeType: 'image/jpeg'
-    }
-  }
-}
-
-// 保存当前截图到手机相册
-const savingImage = ref(false)
-const saveImageToPhone = async () => {
-  const url = currentLightboxImageUrl.value
-  if (!url || savingImage.value || !canSaveCurrentLightboxImage.value) return
-
-  // 仅在原生平台（Android/iOS）上可用
-  if (!Capacitor.isNativePlatform()) {
-    showToast(t('vn.lightbox.save_not_supported'), 'error')
-    return
-  }
-
-  savingImage.value = true
-  try {
-    const { fileName, mimeType } = getImageSaveInfo(url)
-    await PhotoGallery.saveImage({
-      url,
-      fileName,
-      mimeType
-    })
-
-    showToast(t('vn.lightbox.save_success'), 'success')
-  } catch (err) {
-    console.error('保存图片失败:', err)
-    showToast(t('vn.lightbox.save_failed'), 'error')
-  } finally {
-    savingImage.value = false
-  }
-}
-
-// 将容器滚动到对应的图片索引
-// 注意：弹层刚挂载时容器可能还没有布局（clientWidth 为 0），此时滚动会被
-// 忽略，画面停在第一张，等布局完成后再滚动就会看到「从第一张快速翻页过去」
-// 的动画。所以这里用 rAF 轮询等布局就绪，并且用直接赋值 scrollLeft 的方式
-// 做无动画跳转（容器上的 scroll-smooth 会让 scrollTo({behavior:'auto'}) 也走动画）。
-let pendingScrollRaf = 0
-const scrollToIndex = (index, behavior = 'smooth', attempt = 0) => {
-  if (!scrollContainer.value) return
-  const el = scrollContainer.value
-  const containerWidth = el.clientWidth
-
-  if (containerWidth <= 0) {
-    // 最多等约 30 帧（约 0.5s），避免异常情况下无限重试
-    if (attempt > 30) return
-    cancelAnimationFrame(pendingScrollRaf)
-    pendingScrollRaf = requestAnimationFrame(() => scrollToIndex(index, behavior, attempt + 1))
-    return
-  }
-
-  isProgrammaticScroll = true
-
-  if (behavior === 'auto') {
-    // 容器带 scroll-smooth，CSS 的 scroll-behavior 会连 scrollLeft 直接赋值
-    // 也走动画，所以这里临时把 scroll-behavior 关掉做真正的瞬时跳转。
-    const prevBehavior = el.style.scrollBehavior
-    el.style.scrollBehavior = 'auto'
-    el.scrollLeft = index * containerWidth
-    // 强制读一次布局，确保跳转已经生效
-    void el.scrollLeft
-    el.style.scrollBehavior = prevBehavior
-    requestAnimationFrame(() => {
-      isProgrammaticScroll = false
-    })
-  } else {
-    el.scrollTo({ left: index * containerWidth, behavior })
-    setTimeout(() => {
-      isProgrammaticScroll = false
-    }, 350)
-  }
-}
-
-let isProgrammaticScroll = false
-
-// 监听容器滚动事件，实时更新当前图片索引
-const handleScroll = () => {
-  if (isProgrammaticScroll || !scrollContainer.value) return
-  const scrollLeft = scrollContainer.value.scrollLeft
-  const containerWidth = scrollContainer.value.clientWidth
-  if (containerWidth > 0) {
-    const index = Math.round(scrollLeft / containerWidth)
-    if (index !== lightboxImageIndex.value && index >= 0 && index < lightboxImagesList.value.length) {
-      lightboxImageIndex.value = index
-    }
-  }
-}
-
-// 切换下一张图片
-const nextImage = () => {
-  if (lightboxImagesList.value.length === 0) return
-  const nextIdx = (lightboxImageIndex.value + 1) % lightboxImagesList.value.length
-  lightboxImageIndex.value = nextIdx
-  scrollToIndex(nextIdx, 'smooth')
-}
-
-// 切换上一张图片
-const prevImage = () => {
-  if (lightboxImagesList.value.length === 0) return
-  const prevIdx = (lightboxImageIndex.value - 1 + lightboxImagesList.value.length) % lightboxImagesList.value.length
-  lightboxImageIndex.value = prevIdx
-  scrollToIndex(prevIdx, 'smooth')
-}
-
-// 处理键盘快捷键
-const handleKeyDown = (e) => {
-  if (e.key === 'ArrowRight' || e.key === 'Right') {
-    nextImage()
-  } else if (e.key === 'ArrowLeft' || e.key === 'Left') {
-    prevImage()
-  } else if (e.key === 'Escape') {
-    closeLightbox()
-  }
-}
-
-// 触摸滑动控制：一次只能滑动一格
-let touchStartX = 0
-let touchStartY = 0
-let isScrolling = false
-const zoom = ref(1)
-let pinchDistance = 0, initialZoom = 1
-function distance(touches) {
-  return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
-}
-watch([lightboxImageIndex, showImageLightbox], () => { zoom.value = 1 })
-
-const handleTouchStart = (e) => {
-  pinchDistance = e.touches.length === 2 ? distance(e.touches) : 0
-  initialZoom = zoom.value
-  touchStartX = e.touches[0].clientX
-  touchStartY = e.touches[0].clientY
-  isScrolling = false
-}
-
-const handleTouchMove = (e) => {
-  if (pinchDistance && e.touches.length === 2) {
-    zoom.value = Math.max(1, Math.min(4, initialZoom * distance(e.touches) / pinchDistance))
-    return e.preventDefault()
-  }
-  const deltaX = Math.abs(e.touches[0].clientX - touchStartX)
-  const deltaY = Math.abs(e.touches[0].clientY - touchStartY)
-  if (deltaX > deltaY) {
-    isScrolling = true
-  }
-  // 始终阻止默认触摸行为，防止 Android 上背景页面滚动
-  e.preventDefault()
-}
-
-const handleTouchEnd = (e) => {
-  if (pinchDistance || zoom.value > 1) return
-  if (!isScrolling && e.changedTouches[0].clientY - touchStartY > 100) return closeLightbox()
-  if (!isScrolling) return
-  
-  const touchEndX = e.changedTouches[0].clientX
-  const deltaX = touchEndX - touchStartX
-  
-  if (deltaX > 40) {
-    prevImage()
-  } else if (deltaX < -40) {
-    nextImage()
-  } else {
-    scrollToIndex(lightboxImageIndex.value, 'smooth')
-  }
-}
-
-// BBCode 渲染函数
 
 // 格式化时长（对齐 VNDB 官网风格：Medium (11h from 4 votes)）
 const formatLength = (vnData) => {
@@ -1192,11 +459,6 @@ const formatLength = (vnData) => {
   if (category && duration) return `${category} (${duration})`
   // 只有分类，或只有平均时长
   return category || duration
-}
-
-// 翻译关系说明
-const translateRelation = (relationType) => {
-  return t(`metadata.relation.${relationType}`) || relationType
 }
 
 // 翻译角色性别（sex 可能为数组 ["f","f"] 或字符串 "f,f"）
@@ -1308,8 +570,7 @@ const translateQuote = async (quote) => {
       }
     }
   } finally {
-    if (!owns()) return
-    if (quoteTranslations.value[quote.id]?.loading) {
+    if (owns() && quoteTranslations.value[quote.id]?.loading) {
       quoteTranslations.value = {
         ...quoteTranslations.value,
         [quote.id]: {
@@ -1364,8 +625,7 @@ const translateDescription = async () => {
     console.error('简介翻译失败:', err)
     translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
-    if (!owns()) return
-    translationLoading.value = false
+    if (owns()) translationLoading.value = false
   }
 }
 
@@ -1398,10 +658,8 @@ const loadVnDetail = async (id) => {
   }
   currentLoadedId.value = null
   vn.value = null
-  charactersError.value = quotesError.value = ''
-  charactersLoading.value = quotesLoading.value = true
-  characters.value = []
-  quotes.value = []
+  resetSections()
+  loadReleases(null)
   collectionEntry.value = null
   collectionLoaded.value = false
   statusLoading.value = false
@@ -1421,8 +679,9 @@ const loadVnDetail = async (id) => {
     if (data && data.results && data.results.length > 0) {
       vn.value = data.results[0]
       currentLoadedId.value = id
-      // 记录到「最近浏览」（标题/封面用当前语言偏好解析后的结果）
+      // 保存当前显示标题和多语言标题，允许首页按新的语言顺序重新显示。
       recordRecent({
+        vn: vn.value,
         id: vn.value.id,
         type: 'vn',
         title: getTitle(vn.value),
@@ -1555,48 +814,6 @@ watch(
   { immediate: true, flush: 'sync' }
 )
 
-// 加载 角色（Characters）列表
-const loadCharacters = async (id) => {
-  if (!requests.activeId() || (id && requests.activeId() !== id)) return
-  const owns = requests.begin('characters')
-  charactersLoading.value = true
-  charactersError.value = ''
-  try {
-    const data = await getVnCharacters(id)
-    if (!owns()) return
-    if (!Array.isArray(data?.results)) throw new Error()
-    const roleWeight = { main: 4, primary: 3, side: 2, appears: 1 }
-    const weight = character => roleWeight[character.vns?.find(v => v.id === id)?.role] || 1
-    characters.value = [...data.results].sort((a, b) => weight(b) - weight(a))
-  } catch (err) {
-    if (!owns()) return
-    charactersError.value = translateError(err, t, 'list.error_fetching')
-  } finally {
-    if (!owns()) return
-    charactersLoading.value = false
-  }
-}
-
-// 加载 摘录（Quotes）列表
-const loadQuotes = async (id) => {
-  if (!requests.activeId() || (id && requests.activeId() !== id)) return
-  const owns = requests.begin('quotes')
-  quotesLoading.value = true
-  quotesError.value = ''
-  try {
-    const data = await getVnQuotes(id)
-    if (!owns()) return
-    if (!Array.isArray(data?.results)) throw new Error()
-    quotes.value = data.results
-  } catch (err) {
-    if (!owns()) return
-    quotesError.value = translateError(err, t, 'list.error_fetching')
-  } finally {
-    if (!owns()) return
-    quotesLoading.value = false
-  }
-}
-
 // 加载 评分统计（Tab「统计」）：Kana API 没有分布数据，需要抓 vndb.org 页面
 const statsData = ref(null)
 const statsLoading = ref(false)
@@ -1643,8 +860,7 @@ const loadStats = async (id, force = false) => {
     if (!owns()) return
     statsError.value = translateStatsError(String(err?.message || err))
   } finally {
-    if (!owns()) return
-    statsLoading.value = false
+    if (owns()) statsLoading.value = false
   }
 }
 
@@ -1723,11 +939,7 @@ function getPlatformIcon(platform) {
 }
 
 function getAltTitle(v) {
-  if (!v) return ''
-  const mainTitle = getTitle(v)
-  if (v.alttitle && v.alttitle !== mainTitle) return v.alttitle
-  if (v.title && v.title !== mainTitle) return v.title
-  return ''
+  return alternateTitle(v, getTitle(v))
 }
 
 // 登录状态检查
@@ -2179,7 +1391,7 @@ onUnmounted(stopAccountScope)
     <!-- 收藏编辑弹窗 -->
     <CollectionForm v-if="showEditModal"
       :showEditModal="showEditModal" :closeEditModal="closeEditModal" :statusOptions="statusOptions"
-      :toggleEditModalLabel="toggleEditModalLabel" :editForm="editForm" :normalizeVoteInput="normalizeVoteInput"
+      :toggleEditModalLabel="toggleEditModalLabel" v-model:editForm="editForm" :normalizeVoteInput="normalizeVoteInput"
       :clearVote="clearVote" :setVote="setVote" :saveEditForm="saveEditForm" :editSaving="editSaving"
       v-model:hoverVote="hoverVote" />
     <!-- 游戏时长填写小卡（与收藏信息弹窗同形态） -->

@@ -1,0 +1,40 @@
+# VNDBest 架构与验证
+
+## 从页面定位代码
+
+`src/main.js` 初始化语言、网络调度和路由。`src/App.vue` 负责应用级监听和双栏预览。Ionic 会缓存离开的页面，同一页面的多个实例可能同时挂载。页面离开时需要清理弹层、监听器和过期请求，不能只依赖组件卸载。
+
+| 场景 | 主要文件 | 需要保持的行为 |
+| --- | --- | --- |
+| 作品详情 | `src/pages/VnDetail.vue`、`src/utils/detailRequests.js` | 同一 ID 返回时保留已完成的数据，旧访问的结果不能覆盖当前页面 |
+| 版本、角色、引言 | `useVnReleases.js`、`useVnSections.js`、`src/utils/asyncResource.js` | 中文发行和全部发行各有游标，支持并发。角色和引言独立重试，继续使用共享 API 缓存 |
+| 在线收藏 | `useVnCollection.js` | 读取成功后才能编辑，写入前后校验账号。清空手工标签时保留投票、备注和日期 |
+| 图库 | `useVnLightbox.js` | 隐藏图片不进入画廊，切换图片或隐私策略后需重新确认，离场时恢复滚动 |
+| 设置 | `src/pages/Settings.vue`、`src/components/settings/` | 每个路由传入固定的 `activeSection`，浏览器选择器只在链接设置页初始化 |
+| 设置操作 | `useTitlePriority.js`、`useFavoriteSettings.js`、`useBackgroundPicker.js` | 重新进场读取语言偏好，敏感封面按当前策略处理，更换背景失败时保留旧图 |
+| 搜索和列表 | `useSearchPages.js`、`useCollectionPages.js`、`useListWindow.js` | 请求使用已提交的筛选条件，翻页成功后才推进游标，失败时保留已有结果 |
+
+表中 `use*.js` 位于 `src/composables/`。调用 `src/api/vndb.js` 时，传入调用方的 `signal` 会禁用共享缓存。独占请求可以主动中止。共享请求需要在写入页面状态前校验访问序号、路由和账号。
+
+## 本地数据与兼容性
+
+- `src/utils/title.js` 负责主副标题选择和旧收藏转换。`persistedSettings.js` 读取设备上的语言优先级。最近浏览仅保留标题显示需要的多语言字段。旧记录没有这些字段时沿用原先的显示标题。
+- `src/utils/storedLists.js` 校验收藏、文件夹、最近浏览和标题优先级。旧收藏可从 VNDB ID 推断类型。迁移在读取时进行，正常保存时仍写入兼容旧客户端的数组。读取或校验失败时，普通编辑不能覆盖损坏的原文。
+- `src/utils/accountScope.js` 按环境和已验证账号区分数据。生产环境首次导入旧收藏时会保留原始数据、重映射冲突文件夹 ID，并在写入失败时回滚。未验证账号和沙盒不能导入生产环境旧收藏。
+- `src/utils/backup.js` 维护版本为 1 的全量、设备和账号备份，按白名单验证，大小上限为 5 MiB。常规备份排除凭据和活动计时器。损坏数据可先从备份页导出原始恢复文件，再使用已验证备份恢复。恢复文件可能含个人数据，应保存在本地。
+
+## 本地和 CI 验证
+
+`npm run verify` 包括 ESLint、`vue-tsc`、测试、构建、版本和体积检查。现有 TypeScript 使用严格检查。JavaScript 使用 `// @ts-check` 逐个模块接入，当前覆盖标题、存储列表和异步资源。Vue 模板另由编译测试和 ESLint 检查。
+
+`npm run check:bundle` 检查构建产物的未压缩字节数。单个 JS 文件默认不超过 480000 字节，HTML 中入口与预加载脚本去重后不超过 830000 字节。可用 `VNDBEST_MAX_CHUNK_BYTES` 和 `VNDBEST_MAX_STARTUP_BYTES` 调整。此指标不含按需加载的语言、字典、页面和图片。英文随入口提供，中文和日文按选择加载。
+
+`npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records` 使用新构建的生产文件。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。
+
+## Android 和发布
+
+`@capgo/inappbrowser` 固定为 8.6.13。`npm ci` 会预检两份 Java 文件和四处修改，再应用工具栏与下载补丁。升级插件时需同步检查补丁锚点、更新支持版本和运行 `npm run patch:inappbrowser` 验证幂等性。Android 同步、插件检查和调试包命令见[贡献指南](../CONTRIBUTING.md)。浏览器测试无法验证设备上的下载分发、相册写入和系统应用选择器。
+
+[发布工作流](../.github/workflows/release.yml) 先以只读权限复用[测试工作流](../.github/workflows/test.yml)，通过后才运行签名和发布任务。`scripts/check-version.mjs` 核对包版本、锁文件、更新提示、Gradle 默认版本、发布说明和标签，并输出 Android 版本编码。
+
+[主分支规则模板](../.github/main-checks.ruleset.json) 只匹配 `main`，默认禁用。工作流合入并成功运行后，在仓库 Settings → Rules → Rulesets 导入模板，核对 `test`、`android-debug`、`browser-smoke` 三个检查名称和现有规则，再将规则设为 Active。模板文件本身不会修改 GitHub 配置。启用后，缺少必需检查的提交会被阻止合入。

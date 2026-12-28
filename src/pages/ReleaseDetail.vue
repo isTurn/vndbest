@@ -2,7 +2,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests } from '@/utils/detailRequests'
-import { preferredTitle as getTitle } from '@/utils/persistedSettings'
+import { preferredTitle as getTitle, alternateTitle } from '@/utils/persistedSettings'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateError } from '@/utils/errorMessage'
@@ -80,8 +80,7 @@ const fetchReleaseDetail = async () => {
     console.error('Failed to fetch release detail:', err)
     error.value = translateError(err, t, 'list.error_fetching')
   } finally {
-    if (!owns()) return
-    loading.value = false
+    if (owns()) loading.value = false
   }
 }
 
@@ -111,11 +110,7 @@ const formatDate = (dateStr) => {
 }
 
 function getAltTitle(v) {
-  if (!v) return ''
-  const mainTitle = getTitle(v)
-  if (v.alttitle && v.alttitle !== mainTitle) return v.alttitle
-  if (v.title && v.title !== mainTitle) return v.title
-  return ''
+  return alternateTitle(v, getTitle(v))
 }
 
 const { isFavorite, toggleFavorite } = useFavorites()

@@ -36,7 +36,7 @@ function loadIncludeCloud(scope = captureAccountScope()) {
 }
 loadIncludeCloud()
 const year = ref(new Date().getFullYear())
-const priority = computed(() => readTitleLanguagePriority().value)
+const priority = ref(readTitleLanguagePriority().value)
 const library = computed(() => collectTitles(rows.value, localItems.value, books.value, lengthVotes.value, priority.value))
 const years = computed(() => reportYears(library.value, new Date().getFullYear()))
 const report = computed(() => buildReport(library.value, year.value))
@@ -188,7 +188,11 @@ const unsubscribeScope = onAccountScopeChange(() => {
   isLoggedIn.value = /^u\d+$/.test(captureAccountScope().account)
   if (active) load()
 })
-onIonViewWillEnter(() => { active = true; load() })
+onIonViewWillEnter(() => {
+  priority.value = readTitleLanguagePriority().value
+  active = true
+  load()
+})
 onIonViewWillLeave(() => { active = false; ++generation; ++metadataGeneration; invalidateExport(); loading.value = false; metadataLoading.value = false })
 onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; invalidateExport(); stopPrivacyWatch(); unsubscribeScope() })
 </script>

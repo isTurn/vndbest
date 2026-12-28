@@ -23,8 +23,9 @@
 
 ## 自检
 
-- [ ] `npm run build` 构建通过
-- [ ] 改到原生侧时跑过 `npx cap sync android` + `./gradlew assembleDebug`
+- [ ] `npm run verify` 通过
+- [ ] 页面、存储或同步变更已通过 `npm run test:browser`
+- [ ] 改到原生侧时跑过 `npx cap sync android`、`npm run check:android`、单元测试、Lint 和调试包构建
 - [ ] 新增界面文案已补齐中 / 英 / 日 三语言
 - [ ] 改到 `proguard-rules.pro` 或插件反射用法时，确认 release 包不会因 R8 裁类而崩溃
 

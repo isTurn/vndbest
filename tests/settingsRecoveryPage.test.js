@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { useTitlePriority } from '../src/composables/useTitlePriority.js'
+import { useBackgroundPicker } from '../src/composables/useBackgroundPicker.js'
 import * as Vue from 'vue'
 import { createI18n } from 'vue-i18n'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import * as settings from '../src/utils/persistedSettings.js'
-import { favoriteVn } from '../src/utils/collection.js'
-import { resolveVndbInput } from '../src/utils/vndbLink.js'
+import { useFavoriteSettings } from '../src/composables/useFavoriteSettings.js'
 
 const filename = 'Settings.vue'
 const source = readFileSync(new URL('../src/pages/Settings.vue', import.meta.url), 'utf8')
@@ -60,6 +61,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
   const passthrough = { setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) }
   const hidden = { render: () => null }
   const env = {
+    useTitlePriority, useBackgroundPicker, loadLocale: async () => {},
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onMounted: Vue.onMounted,
     useRoute: () => route, useRouter: () => ({ push: path => navigation.push(path), back: () => {} }),
     useI18n: () => ({ t: translate, locale: i18n.global.locale }),
@@ -74,7 +76,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
     useBackground: () => ({}),
     usePrivacy: () => ({ privacySettings: { cardList: {}, detail: {}, screenshots: {} }, getImageAction: () => 'show' }),
     useFavorites: () => ({ favorites: Vue.ref([]), counts: Vue.ref({ all: 0 }) }),
-    favoriteVn, resolveVndbInput, options: { subtitles: true },
+    useFavoriteSettings, options: { subtitles: true },
     preferredTitle: settings.preferredTitle, alternateTitle: settings.alternateTitle,
     useRecentViews: () => ({ enabled: Vue.ref(true) }),
     latestChineseEnabled: Vue.ref(true), setLatestChineseEnabled: () => {}, setRecentViewsEnabled: () => {},

@@ -8,7 +8,7 @@ import { clearCovers } from './utils/coverCache'
 import App from './App.vue'
 import router from './router'
 import { previewSources } from './utils/preview'
-import i18n from './i18n'
+import i18n, { initializeLocale } from './i18n'
 import { IonicVue, createAnimation } from '@ionic/vue'
 import { registerAppIcons } from './icons/register-icons'
 import { installLinkInterceptor, openWithSystemBrowser } from './utils/linkOpener'
@@ -225,7 +225,6 @@ app.use(IonicVue, {
   animated: true,
   navAnimation: pageTransition
 })
-app.use(router)
 app.use(i18n)
 
 // 全局错误兜底：避免单个组件异常导致整页白屏
@@ -284,4 +283,7 @@ router.afterEach(() => {
   })
 })
 
-app.mount('#app')
+initializeLocale().then(() => {
+  app.use(router)
+  app.mount('#app')
+})

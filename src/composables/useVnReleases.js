@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { createAsyncResource } from '../utils/asyncResource.js'
 
 const fields = 'id,title,alttitle,released,languages{lang,main},platforms,official,patch,freeware,notes,uncensored,minage,extlinks{url,label,name},images{url,dims,type,languages,sexual,thumbnail,thumbnail_dims},resolution,voiced,engine,media{medium,qty},producers{id,name,original},catalog'
 export const chineseLanguages = ['zh-Hans', 'zh-Hant', 'zh']
@@ -18,6 +19,10 @@ export function useVnReleases(getReleaseList) {
   const releases = computed(() => all.value.rows)
   const visible = computed(() => chineseOnly.value ? current.value.rows.filter(isChineseRelease) : releases.value)
   let id
+  // Independent cursors can fetch Chinese releases and covers concurrently.
+  const request = (filters, params, { signal }) => getReleaseList(filters, params, { signal })
+  const allRequest = createAsyncResource(request)
+  const chineseRequest = createAsyncResource(request)
 
   async function loadMore(covers = false) {
     const page = covers ? all.value : current.value
@@ -29,7 +34,9 @@ export function useVnReleases(getReleaseList) {
       ? ['and', filter, ['or', ['lang', '=', 'zh-Hans'], ['lang', '=', 'zh-Hant']]]
       : filter
     try {
-      const data = await getReleaseList(filters, { fields, sort: 'released', page: page.next, results: 50 })
+      const resource = page === chinese.value ? chineseRequest : allRequest
+      const data = await resource.run(filters, { fields, sort: 'released', page: page.next, results: 50 })
+      if (data === undefined || (page !== all.value && page !== chinese.value)) return
       if (!Array.isArray(data?.results)) throw new Error('Invalid release response')
       // A stale request only updates its own detached page after reset().
       const seen = new Set(page.rows.map(r => r.id))
@@ -49,6 +56,8 @@ export function useVnReleases(getReleaseList) {
   }
 
   function reset(vnId) {
+    allRequest.cancel()
+    chineseRequest.cancel()
     id = vnId
     all.value = newPage()
     chinese.value = newPage()

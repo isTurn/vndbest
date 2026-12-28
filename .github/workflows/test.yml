@@ -1,6 +1,8 @@
 name: Tests and web build
 
 on:
+  workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -19,8 +21,7 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - run: npm run verify
 
   android-debug:
     runs-on: ubuntu-latest
@@ -49,6 +50,26 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
+      - run: npm run check:android
       - name: Run debug unit tests, lint, and compile debug app
         working-directory: android
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+  browser-smoke:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Install Playwright
+        run: |
+          python -m pip install playwright==1.60.0
+          python -m playwright install --with-deps chromium
+      - run: npm run test:browser

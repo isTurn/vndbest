@@ -1,4 +1,5 @@
 import { getServerLabelName, isVotedLabel } from './ulistLabels.js'
+import { favoriteVn } from './title.js'
 
 // Voted is derived from vote by VNDB; never send it in manual label writes.
 export function manualLabelIds(ids = []) {
@@ -18,19 +19,7 @@ export function labelSelectionPatch(previous, selected) {
 
 export const systemLabels = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, label: getServerLabelName(i + 1) }))
 
-// Older favorites only saved the displayed title and a thumbnail.
-export function favoriteVn(fav) {
-  const extra = fav.extra || {}
-  const vn = extra.vn
-  return {
-    rating: extra.rating, released: extra.released,
-    image: fav.image ? { thumbnail: fav.image, url: fav.image } : null,
-    ...vn,
-    id: fav.id,
-    title: vn?.title || fav.title,
-    alttitle: vn?.alttitle || (fav.subtitle !== fav.id ? fav.subtitle : '')
-  }
-}
+export { favoriteVn }
 
 export function asListItem(fav, labels) {
   const extra = fav.extra || {}

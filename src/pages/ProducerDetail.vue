@@ -96,8 +96,7 @@ async function fetchProducerInfo() {
     if (!owns()) return
     detailError.value = translateError(err, t)
   } finally {
-    if (!owns()) return
-    isProducerLoading.value = false
+    if (owns()) isProducerLoading.value = false
   }
 }
 
@@ -131,8 +130,7 @@ async function fetchList(reset = true) {
     if (!owns()) return
     listError.value = translateError(err, t, 'list.error_fetching')
   } finally {
-    if (!owns()) return
-    isLoading.value = false
+    if (owns()) isLoading.value = false
   }
 }
 
@@ -223,8 +221,7 @@ async function loadProducerPage(force = false) {
     if (!owns()) return
     pageError.value = e?.message || String(e)
   } finally {
-    if (!owns()) return
-    pageLoading.value = false
+    if (owns()) pageLoading.value = false
   }
 }
 
@@ -272,8 +269,7 @@ async function openRelationCard(rel) {
     if (!owns()) return
     if (relationCard.value) relationCard.value.loading = false
   } finally {
-    if (!owns()) return
-    relationCardLoading.value = false
+    if (owns()) relationCardLoading.value = false
   }
 }
 

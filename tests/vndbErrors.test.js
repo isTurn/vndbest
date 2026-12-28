@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { requireApiEnvironment } from '../src/utils/persistedSettings.js'
 
 const NOW = Date.parse('Wed, 23 Dec 2026 12:00:00 GMT')
 class FixedDate extends Date {
@@ -30,9 +31,8 @@ function harness(platform, transport, extraBindings = {}) {
   manager.set = (...args) => { writes++; return originalSet(...args) }
   const invoke = async (...args) => { calls.push(args); return transport(...args) }
   const localStorage = { getItem: key => key === 'vndb_api_token' ? ' test-token ' : null }
-  const settings = load('src/utils/persistedSettings.js', ['requireApiEnvironment'])
   const api = load('src/api/vndb.js', ['request', 'getUserList', 'getVnListItem', 'getUserListTotal', 'getUserListLabels'], {
-    requireApiEnvironment: () => settings.requireApiEnvironment(localStorage),
+    requireApiEnvironment: () => requireApiEnvironment(localStorage),
     cacheManager: manager, CACHE_TTL: { SHORT: 300000, LONG: 86400000 },
     Capacitor: { isNativePlatform: () => platform === 'native' },
     CapacitorHttp: { request: invoke }, fetch: invoke,

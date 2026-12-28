@@ -6,8 +6,9 @@ import ContentSettings from '@/components/settings/ContentSettings.vue'
 import AboutSettings from '@/components/settings/AboutSettings.vue'
 defineOptions({ name: 'Settings' })
 
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { loadLocale } from '@/i18n'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import SettingMatches from '@/components/SettingMatches.vue'
@@ -18,6 +19,8 @@ import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { IonPage, IonContent, onIonViewWillLeave, onIonViewWillEnter } from '@ionic/vue'
 import { useTheme } from '@/composables/useTheme'
+import { useBackgroundPicker } from '@/composables/useBackgroundPicker'
+import { useTitlePriority } from '@/composables/useTitlePriority'
 import { useBackground } from '@/composables/useBackground'
 import { SETTINGS_SECTION_ICONS, THEME_OPTION_ICONS, APP_ICON_NAMES } from '@/icons/icon-names'
 
@@ -61,15 +64,10 @@ import {
   setCrossSearchBrowserMode,
   getReleaseLinkBrowserMode,
   setReleaseLinkBrowserMode,
-  getCustomBrowserPackage,
-  setCustomBrowserPackage,
   getTouchGalInAppEnabled,
   setTouchGalInAppEnabled,
-  listInstalledBrowsers,
   LINK_BROWSER_INAPP,
-  LINK_BROWSER_SYSTEM,
-  LINK_BROWSER_CHOOSER,
-  CHOOSER_MARKER
+  LINK_BROWSER_SYSTEM
 } from '@/utils/linkOpener'
 import { getTranslatorEnabled, setTranslatorEnabled } from '@/utils/vndbTranslator'
 import { useRecentViews, setRecentViewsEnabled } from '@/composables/useRecentViews'
@@ -77,10 +75,9 @@ import { latestChineseEnabled, setLatestChineseEnabled } from '@/composables/use
 import { refreshAllMyLengthVotes } from '@/utils/lengthVote'
 import {
   readApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority,
-  recoverApiEnvironment, preferredTitle, alternateTitle
+  recoverApiEnvironment
 } from '@/utils/persistedSettings'
-import { favoriteVn } from '@/utils/collection'
-import { resolveVndbInput } from '@/utils/vndbLink'
+import { useFavoriteSettings } from '@/composables/useFavoriteSettings'
 import { options } from '@/utils/options'
 import { refreshAccountScope } from '@/utils/accountScope'
 
@@ -107,34 +104,14 @@ const {
   clearBackgroundImage
 } = useBackground()
 
-const bgSelecting = ref(false)
-const bgError = ref('')
+const {
+  bgSelecting, bgError, handleSelectBackground, handleClearBackground
+} = useBackgroundPicker({ selectBackgroundImage, clearBackgroundImage, t })
 
-async function handleSelectBackground() {
-  if (bgSelecting.value) return
-  bgSelecting.value = true
-  bgError.value = ''
-  try {
-    await selectBackgroundImage()
-  } catch (err) {
-    if (err?.message === 'cancelled') {
-      // 用户取消选择，不提示错误
-    } else if (err?.name === 'QuotaExceededError' || /quota|storage/i.test(String(err?.message || err))) {
-      bgError.value = t('settings.background.error_quota')
-      clearBackgroundImage()
-    } else {
-      console.error('选择背景图失败:', err)
-      bgError.value = t('settings.background.error_select')
-    }
-  } finally {
-    bgSelecting.value = false
-  }
-}
-
-function handleClearBackground() {
-  bgError.value = ''
-  clearBackgroundImage()
-}
+const {
+  titleLangPriority, titlePriorityError, isSavingPriority, availableTitleLangOptions, moveLanguage,
+  removeLanguage, showAddLang, selectedNewLang, addLanguage
+} = useTitlePriority({ readTitleLanguagePriority, saveTitleLanguagePriority, confirm, t, showToast })
 
 function readUsername() {
   try { return localStorage.getItem('vndb_username') || '' }
@@ -230,29 +207,11 @@ const activeSectionMeta = computed(() => {
   return settingsSections.value.find(section => section.key === props.activeSection) || null
 })
 
-// 语言优先级列表
-const initialTitlePriority = readTitleLanguagePriority()
-const titleLangPriority = ref(initialTitlePriority.value)
-const titlePriorityError = ref(initialTitlePriority.error)
-const isSavingPriority = ref(false)
-
 const languageOptions = [
   { value: 'zh', label: '简体中文', flag: 'zh-Hans' },
   { value: 'en', label: 'English', flag: 'en' },
   { value: 'ja', label: '日本語', flag: 'ja' }
 ]
-
-// 可选的标题语言
-const availableTitleLangs = [
-  'ja', 'en', 'zh-Hans', 'zh-Hant', 'zh', 'ko', 'ru', 'fr', 'de', 'it', 'es', 'pt-br', 'vi'
-]
-
-const availableTitleLangOptions = computed(() => {
-  return availableTitleLangs.filter(lang => !titleLangPriority.value.includes(lang)).map(lang => ({
-    value: lang,
-    label: `settings.lang_names.${lang}`
-  }))
-})
 
 // ====== 游玩时长缓存（列表卡片上显示的「自己的游玩时长」） ======
 // 时长记录存在本地缓存里，平时后台每 6 小时自动从 VNDB 同步一次；
@@ -278,8 +237,6 @@ async function handleRefreshPlaytime() {
 
 onMounted(() => {
   username.value = readUsername()
-  // 已经选过自选浏览器时也要拉一次列表，才能把包名显示成应用名
-  if (props.activeSection === 'navigation' && customBrowserPkg.value) loadInstalledBrowsers()
 })
 
 function openSection(sectionKey) {
@@ -291,60 +248,6 @@ function goBackToRoot() {
   if (props.activeSection === 'root') return
   if (window.history.state?.back) router.back()
   else router.replace('/settings')
-}
-
-function moveLanguage(index, direction) {
-  if (isSavingPriority.value || !Number.isInteger(index) || index < 0 || index >= titleLangPriority.value.length) return
-  if (direction !== -1 && direction !== 1) return
-  const newIndex = index + direction
-  if (newIndex < 0 || newIndex >= titleLangPriority.value.length) return
-  const next = [...titleLangPriority.value]
-  const moved = next[index]
-  next[index] = next[newIndex]
-  next[newIndex] = moved
-  savePriority(next)
-}
-
-function removeLanguage(index) {
-  if (isSavingPriority.value || !Number.isInteger(index) || index < 0 || index >= titleLangPriority.value.length) return
-  const next = [...titleLangPriority.value]
-  next.splice(index, 1)
-  savePriority(next)
-}
-
-const showAddLang = ref(false)
-const selectedNewLang = ref('')
-watch(availableTitleLangOptions, choices => {
-  if (!choices.some(choice => choice.value === selectedNewLang.value)) {
-    selectedNewLang.value = choices[0]?.value || ''
-  }
-  if (!choices.length) showAddLang.value = false
-}, { immediate: true })
-
-function addLanguage() {
-  if (isSavingPriority.value || !availableTitleLangs.includes(selectedNewLang.value)) return
-  if (titleLangPriority.value.includes(selectedNewLang.value)) return
-  if (savePriority([...titleLangPriority.value, selectedNewLang.value])) showAddLang.value = false
-}
-
-function savePriority(next) {
-  if (isSavingPriority.value) return false
-  isSavingPriority.value = true
-  try {
-    // Recheck before every edit: another page/tab may have damaged the setting.
-    const current = readTitleLanguagePriority()
-    const recover = !!(titlePriorityError.value || current.error)
-    if (recover && !confirm(t('settings.recovery.title_confirm'))) return false
-    saveTitleLanguagePriority(next, { recover })
-    titleLangPriority.value = next
-    titlePriorityError.value = null
-    return true
-  } catch (_) {
-    showToast(t('settings.recovery.failed'), 'error')
-    return false
-  } finally {
-    isSavingPriority.value = false
-  }
 }
 
 // ====== 隐私与内容过滤设置 ======
@@ -376,11 +279,16 @@ const screenshotOptions = [
   { value: 2, label: 'settings.privacy.option_hide_screenshot' }
 ]
 
-function changeLanguage(newLang) {
+let languageRequest = 0
+async function changeLanguage(newLang) {
+  const request = ++languageRequest
   try {
+    await loadLocale(newLang)
+    if (languageRequest !== request) return
     localStorage.setItem('vndb_lang', newLang)
     locale.value = newLang
   } catch {
+    if (languageRequest !== request) return
     showToast(t('settings.recovery.failed'), 'error')
   }
 }
@@ -405,35 +313,9 @@ function savedPreference(read, write) {
 const crossSearchBrowserMode = savedPreference(getCrossSearchBrowserMode, setCrossSearchBrowserMode)
 const releaseLinkBrowserMode = savedPreference(getReleaseLinkBrowserMode, setReleaseLinkBrowserMode)
 
-// ====== 自选浏览器 ======
-// 用户从已安装的浏览器应用里选一个，选中后凡是用「系统浏览器」打开的外链都交给它。
-const customBrowserPkg = ref(getCustomBrowserPackage())
-const installedBrowsers = ref([])
-const browserListLoading = ref(false)
 const showBrowserPicker = ref(false)
-
-const currentBrowserLabel = computed(() => {
-  if (!customBrowserPkg.value) return t('settings.browser_default')
-  if (customBrowserPkg.value === CHOOSER_MARKER) return t('settings.browser_ask')
-  const found = installedBrowsers.value.find((b) => b.packageName === customBrowserPkg.value)
-  return found ? found.label : customBrowserPkg.value
-})
-
-async function loadInstalledBrowsers() {
-  browserListLoading.value = true
-  try {
-    installedBrowsers.value = await listInstalledBrowsers()
-  } finally {
-    browserListLoading.value = false
-  }
-}
-
-function openBrowserPicker() {
-  showBrowserPicker.value = true
-  if (!browserListLoading.value) loadInstalledBrowsers()
-}
-
 onIonViewWillLeave(() => {
+  languageRequest++
   showBrowserPicker.value = false
   revealedFavorites.value = new Set()
 })
@@ -445,18 +327,6 @@ onIonViewWillEnter(() => {
     titlePriorityError.value = priority.error
   }
 })
-
-function pickBrowser(pkg) {
-  // 统一成「实际写进 localStorage 的值」，否则选中态比较（CHOOSER_MARKER）
-  // 和 ref 里存的 'chooser' 对不上，点完勾不显示
-  const stored = pkg === LINK_BROWSER_CHOOSER ? CHOOSER_MARKER : (pkg || '')
-  if (!setCustomBrowserPackage(stored)) {
-    showToast(t('settings.recovery.failed'), 'error')
-    return
-  }
-  customBrowserPkg.value = stored
-  showBrowserPicker.value = false
-}
 
 // 内置浏览器里的 VNDB 中文化（等同内置了「VNDB优先原文和中文化」油猴脚本）
 const translatorEnabled = savedPreference(getTranslatorEnabled, setTranslatorEnabled)
@@ -487,56 +357,12 @@ function goToLogin() {
   router.push('/login')
 }
 
-// ====== 本地收藏管理 ======
-const { favorites: favList, counts: favCounts, removalUndo, removeFavorite: removeFav, clearFavorites: clearFavs } = useFavorites()
-const favActiveType = ref('all')
-const favFilterTypes = computed(() => [
-  { key: 'all', label: `${t('favorites.all')} (${favCounts.value.all})` },
-  { key: 'vn', label: `${t('favorites.item_types.vn')} (${favCounts.value.vn})` },
-  { key: 'release', label: `${t('favorites.item_types.release')} (${favCounts.value.release})` },
-  { key: 'character', label: `${t('favorites.item_types.character')} (${favCounts.value.character})` },
-  { key: 'staff', label: `${t('favorites.item_types.staff')} (${favCounts.value.staff})` },
-  { key: 'producer', label: `${t('favorites.item_types.producer')} (${favCounts.value.producer})` }
-])
-
-const revealedFavorites = ref(new Set())
-watch([favList, () => privacySettings], () => { revealedFavorites.value = new Set() }, { deep: true, flush: 'sync' })
-function revealFavorite(item) { revealedFavorites.value = new Set([...revealedFavorites.value, item.id]) }
-function favoriteImage(item) {
-  if (!item.image) return null
-  return typeof item.image === 'object' ? item.image : { url: item.image, sexual: item.extra?.imageSexual ?? item.extra?.sexual }
-}
-function favoriteAction(item) {
-  return getImageAction(favoriteImage(item), { type: item.type === 'release' ? 'release' : 'vn' })
-}
-function favoriteCard(item) {
-  if (item.type !== 'vn') return item
-  const vn = favoriteVn(item)
-  const title = preferredTitle(vn, titleLangPriority.value)
-  const subtitle = options.subtitles ? alternateTitle(vn, title) : ''
-  return { ...item, title, subtitle }
-}
-const filteredFavorites = computed(() => favList.value.filter(item =>
-  (favActiveType.value === 'all' || item.type === favActiveType.value) && favoriteAction(item) !== 'hide'
-).map(favoriteCard))
-
-function handleNavigateFavorite(item) {
-  const path = resolveVndbInput(item?.id)
-  if (path) router.push(path)
-}
-
-function handleRemoveFavorite(id, event) {
-  event?.stopPropagation?.()
-  const undo = removalUndo(new Set([id]))
-  if (removeFav(id)) showToast(t('common.favorite_removed'), 'info', 4500, undo)
-}
-
-function handleClearAllFavorites() {
-  if (confirm(t('favorites.clear_confirm_message'))) {
-    const undo = removalUndo(new Set(favList.value.map(row => row.id)))
-    if (clearFavs('all')) showToast(t('favorites.empty'), 'info', 4500, undo)
-  }
-}
+const {
+  favList, favActiveType, favFilterTypes, filteredFavorites, favoriteAction, favoriteImage,
+  revealFavorite, revealedFavorites, handleRemoveFavorite, handleClearAllFavorites, handleNavigateFavorite
+} = useFavoriteSettings(useFavorites(), {
+  t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, confirm
+})
 
 const switches = [
   { key: 'vndb_translator', option: translatorEnabled },
@@ -872,8 +698,7 @@ const themeOptions = [
           :revealedFavorites="revealedFavorites" :handleRemoveFavorite="handleRemoveFavorite"
           v-model:favActiveType="favActiveType" />
         <LinkSettings v-else-if="activeSection === 'navigation'"
-          :linkBrowserOptions="linkBrowserOptions" :customBrowserPkg="customBrowserPkg"
-          :openBrowserPicker="openBrowserPicker" :currentBrowserLabel="currentBrowserLabel"
+          :linkBrowserOptions="linkBrowserOptions" v-model:showBrowserPicker="showBrowserPicker"
           v-model:crossSearchBrowserMode="crossSearchBrowserMode"
           v-model:releaseLinkBrowserMode="releaseLinkBrowserMode" v-model:touchGalInApp="touchGalInApp" />
         <StorageSettings v-else-if="activeSection === 'storage'"
@@ -889,95 +714,6 @@ const themeOptions = [
       </div>
     </ion-content>
 
-    <!-- 自选浏览器选择弹层 -->
-    <Teleport to="body">
-      <Transition name="actionsheet-fade">
-        <div
-          v-if="showBrowserPicker"
-          class="fixed inset-0 z-[250] flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="t('settings.browser_pick_title')"
-          @keydown.esc="showBrowserPicker = false"
-        >
-          <div class="fixed inset-0 bg-black/50 backdrop-blur-xs" @click="showBrowserPicker = false"></div>
-          <div class="relative z-10 flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl dark:bg-neutral-900 sm:max-w-md sm:rounded-2xl">
-            <div class="flex items-start justify-between gap-3 border-b border-neutral-100 px-5 pt-3 pb-2.5 dark:border-neutral-800">
-              <div class="min-w-0">
-                <h3 class="text-sm font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{{ t('settings.browser_pick_title') }}</h3>
-                <p class="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{{ t('settings.browser_pick_desc') }}</p>
-              </div>
-              <button
-                type="button"
-                @click="showBrowserPicker = false"
-                :aria-label="t('common.cancel')"
-                class="shrink-0 cursor-pointer rounded-full p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
-              >
-                <Icon icon="lucide:x" class="h-4 w-4" />
-              </button>
-            </div>
-
-            <div class="sheet-safe-bottom flex-1 space-y-1 overflow-y-auto px-2 py-2">
-              <!-- 系统默认 -->
-              <button
-                type="button"
-                @click="pickBrowser('')"
-                class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition"
-                :class="!customBrowserPkg ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800/80 dark:text-neutral-100' : 'text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800/50'"
-              >
-                <span class="flex min-w-0 items-center gap-3">
-                  <Icon icon="lucide:monitor" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
-                  <span class="truncate text-sm">{{ t('settings.browser_default') }}</span>
-                </span>
-                <Icon v-if="!customBrowserPkg" icon="lucide:check" class="h-4 w-4 shrink-0 text-emerald-500" />
-              </button>
-
-              <!-- 每次询问：系统选择框不受包可见性限制，能列出全部浏览器 -->
-              <button
-                type="button"
-                @click="pickBrowser(LINK_BROWSER_CHOOSER)"
-                class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition"
-                :class="customBrowserPkg === CHOOSER_MARKER ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800/80 dark:text-neutral-100' : 'text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800/50'"
-              >
-                <span class="flex min-w-0 items-center gap-3">
-                  <Icon icon="lucide:layers" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
-                  <span class="min-w-0">
-                    <span class="block truncate text-sm">{{ t('settings.browser_ask') }}</span>
-                    <span class="block wrap-anywhere text-xs text-[var(--muted)]">{{ t('settings.browser_ask_desc') }}</span>
-                  </span>
-                </span>
-                <Icon v-if="customBrowserPkg === CHOOSER_MARKER" icon="lucide:check" class="h-4 w-4 shrink-0 text-emerald-500" />
-              </button>
-
-              <div v-if="browserListLoading" class="flex items-center justify-center gap-2 py-6 text-xs text-neutral-400 dark:text-neutral-500">
-                <Icon icon="eos-icons:loading" class="h-4 w-4" />
-              </div>
-              <div v-else-if="!installedBrowsers.length" class="px-3 py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
-                {{ t('settings.browser_none') }}
-              </div>
-
-              <button
-                v-for="b in installedBrowsers"
-                :key="b.packageName"
-                type="button"
-                @click="pickBrowser(b.packageName)"
-                class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition"
-                :class="customBrowserPkg === b.packageName ? 'bg-neutral-100 font-medium text-neutral-900 dark:bg-neutral-800/80 dark:text-neutral-100' : 'text-neutral-700 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800/50'"
-              >
-                <span class="flex min-w-0 items-center gap-3">
-                  <Icon icon="lucide:globe" class="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
-                  <span class="min-w-0">
-                    <span class="block truncate text-sm">{{ b.label }}</span>
-                    <span class="block wrap-anywhere text-xs text-[var(--muted)]">{{ b.packageName }}</span>
-                  </span>
-                </span>
-                <Icon v-if="customBrowserPkg === b.packageName" icon="lucide:check" class="h-4 w-4 shrink-0 text-emerald-500" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
   </ion-page>
 </template>
 

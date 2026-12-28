@@ -1,3 +1,5 @@
+import { decodeList, encodeList } from '../utils/storedLists.js'
+import { titleSnapshot } from '../utils/title.js'
 /**
  * 最近浏览 Composable
  *
@@ -30,24 +32,21 @@ const ROUTE_PREFIX = {
 
 function loadFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const data = JSON.parse(raw)
-    if (Array.isArray(data)) {
-      return data
-        .filter((it) => it && it.id && RECENT_TYPES.includes(it.type))
-        .slice(0, MAX_ITEMS)
-    }
+    return decodeList(STORAGE_KEY, localStorage.getItem(STORAGE_KEY))
+      .filter(item => RECENT_TYPES.includes(item.type)).slice(0, MAX_ITEMS)
   } catch {
-    // 存储损坏按空足迹处理，不阻塞页面
+    return []
   }
-  return []
 }
 
 function saveToStorage(list) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    const raw = encodeList(STORAGE_KEY, localStorage.getItem(STORAGE_KEY), list)
+    localStorage.setItem(STORAGE_KEY, raw)
+    recent.value = list
+    return true
   } catch {
-    // 隐私模式 / 配额满时静默失败
+    return false
   }
 }
 
@@ -93,7 +92,7 @@ export function useRecentViews() {
    * 开关关掉时不写任何东西：既不记录新足迹，也不动既有数据，
    * 这样用户重新打开开关后历史还在。
    *
-   * @param {{ id: string, type: string, title?: string, subtitle?: string, image?: string }} item
+   * @param {{ id: string, type: string, title?: string, subtitle?: string, image?: string, vn?: object, sexual?: number }} item
    */
   function record(item) {
     if (!enabled.value) return
@@ -105,11 +104,11 @@ export function useRecentViews() {
       subtitle: item.subtitle || '',
       image: item.image || '',
       sexual: item.sexual,
+      ...(item.type === 'vn' && item.vn ? { vn: titleSnapshot(item.vn) } : {}),
       viewedAt: Date.now()
     }
     const next = [entry, ...recent.value.filter((it) => !(it.id === entry.id && it.type === entry.type))]
-    recent.value = next.slice(0, MAX_ITEMS)
-    saveToStorage(recent.value)
+    return saveToStorage(next.slice(0, MAX_ITEMS))
   }
 
   /**
@@ -120,14 +119,12 @@ export function useRecentViews() {
   function remove(type, id) {
     const next = recent.value.filter((it) => !(it.type === type && it.id === id))
     if (next.length === recent.value.length) return
-    recent.value = next
-    saveToStorage(recent.value)
+    return saveToStorage(next)
   }
 
   /** 清空全部足迹 */
   function clear() {
-    recent.value = []
-    saveToStorage(recent.value)
+    return saveToStorage([])
   }
 
   /**

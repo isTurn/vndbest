@@ -1,3 +1,5 @@
+import { decodeList, encodeList } from './storedLists.js'
+
 // Private local data is partitioned by API environment and verified account.
 // Unscoped legacy data has unknown ownership. Private caches remain device-only.
 // Only favorites/folders are explicitly copied locally into verified production accounts;
@@ -62,6 +64,12 @@ export function writeAccountStorage(base, value, scope = captureAccountScope()) 
   localStorage.setItem(accountStorageKey(base, scope), value)
 }
 
+export function writeAccountList(base, rows, scope = captureAccountScope()) {
+  if (!isCurrentAccountScope(scope)) throw new Error('账号或环境已变更，请重试。')
+  const previous = readAccountStorage(base, { scope, legacyDevice: true })
+  writeAccountStorage(base, encodeList(base, previous, rows), scope)
+}
+
 // A one-time LOCAL copy, not a cloud sync or a generic private-data fallback.
 // Commit all three keys before publishing collection state. Keep the durable marker
 // separate from the arrays so replacing/clearing favorites cannot resurrect deletions.
@@ -75,15 +83,7 @@ export function importLegacyLocalCollection(scope = captureAccountScope()) {
   const legacyFoldersRaw = localStorage.getItem('vndb_local_folders')
   if (legacyFavoritesRaw === null && legacyFoldersRaw === null) return
   const previous = new Map([favoritesKey, foldersKey, markerKey].map(key => [key, localStorage.getItem(key)]))
-  const parseRows = (raw, folder = false) => {
-    const rows = JSON.parse(raw ?? '[]')
-    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' ||
-      (folder ? !Number.isSafeInteger(row.id) || row.id <= 7 || typeof row.label !== 'string' : typeof row.id !== 'string'))) {
-      throw new Error('Invalid local collection; legacy data was not imported.')
-    }
-    if (folder && new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('Duplicate local folder IDs')
-    return rows
-  }
+  const parseRows = (raw, folder = false) => decodeList(folder ? 'vndb_local_folders' : 'vndb_local_favorites', raw)
   const existing = parseRows(previous.get(favoritesKey))
   const legacy = parseRows(legacyFavoritesRaw)
   const folders = parseRows(previous.get(foldersKey), true)

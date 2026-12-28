@@ -103,8 +103,7 @@ async function fetchTrait() {
     console.error('获取特征详情失败:', err)
     traitError.value = translateError(err, t, 'common.error')
   } finally {
-    if (!owns()) return
-    traitLoading.value = false
+    if (owns()) traitLoading.value = false
   }
 }
 
@@ -135,8 +134,7 @@ async function fetchChars(reset = true) {
     console.error('获取特征角色失败:', err)
     charsError.value = translateError(err, t, 'list.error_fetching')
   } finally {
-    if (!owns()) return
-    charsLoading.value = false
+    if (owns()) charsLoading.value = false
   }
 }
 
@@ -175,8 +173,7 @@ async function translateDescription() {
     console.error('翻译特征简介失败:', err)
     translateErr.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
-    if (!owns()) return
-    translating.value = false
+    if (owns()) translating.value = false
   }
 }
 

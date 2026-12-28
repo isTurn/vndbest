@@ -251,8 +251,7 @@ const translateDescription = async () => {
     console.error('角色简介翻译失败:', err)
     translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
   } finally {
-    if (!owns()) return
-    translationLoading.value = false
+    if (owns()) translationLoading.value = false
   }
 }
 
@@ -358,8 +357,7 @@ async function fetchCharacterInfo() {
     console.error('获取角色详情失败:', err)
     error.value = translateError(err, t, 'common.error')
   } finally {
-    if (!owns()) return
-    loading.value = false
+    if (owns()) loading.value = false
   }
 }
 
@@ -380,8 +378,7 @@ async function fetchQuotes() {
     console.error('获取角色台词失败:', err)
     quotesError.value = translateError(err, t, 'common.error')
   } finally {
-    if (!owns()) return
-    quotesLoading.value = false
+    if (owns()) quotesLoading.value = false
   }
 }
 
@@ -422,8 +419,7 @@ async function fetchVoiceActors() {
     vaError.value = translateError(err, t, 'list.error_fetching')
     voiceActors.value = []
   } finally {
-    if (!owns()) return
-    vaLoading.value = false
+    if (owns()) vaLoading.value = false
   }
 }
 

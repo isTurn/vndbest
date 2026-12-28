@@ -16,8 +16,8 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'ionic', test: /[\\/]node_modules[\\/]@ionic[\\/]/ },
             { name: 'icons', test: /[\\/]node_modules[\\/]@iconify-icons[\\/]/ },
-            { name: 'locales', test: /[\\/]src[\\/]i18n[\\/]locales[\\/](zh|en|ja)\.json$/ },
           ],
         },
       },

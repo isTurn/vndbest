@@ -39,9 +39,10 @@ async def read_snapshots(page):
       return rows.map(row => ({ reason: row.reason, keys: Object.keys(row.data.values || {}).length }));
     }""")
 
-async def open_backup_page(context):
+async def open_backup_page(context, errors):
     page = await context.new_page()
-    page.on("pageerror", lambda error: print(f"PAGEERROR: {error}"))
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    await page.route("https://**/*", lambda route: route.abort())
     await page.goto(f"{BASE_URL}/#/backup", wait_until="domcontentloaded")
     await page.wait_for_function("document.querySelector('#app')?.innerHTML.length > 100", timeout=20000)
     return page
@@ -52,7 +53,8 @@ async def main():
         context = await browser.new_context(accept_downloads=True)
 
         # Seed once. An init script would re-seed on every reload and hide real results.
-        page = await open_backup_page(context)
+        errors = []
+        page = await open_backup_page(context, errors)
         await page.evaluate("seed => { for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v) }", SEED)
         await page.reload(wait_until="domcontentloaded")
         await page.wait_for_function("document.querySelector('#app')?.innerHTML.length > 100", timeout=20000)
@@ -117,8 +119,10 @@ async def main():
             assert "v9" not in state["playLog"]["books"], state["playLog"]
             assert state["playLog"]["timer"] is None, state["playLog"]
             results["replaceRestore"] = "passed"
-            results["rollbackSnapshotWritten"] = "passed" if len(await read_snapshots(page)) >= 2 else "missing"
+            assert len(await read_snapshots(page)) >= 2, "Missing rollback snapshot"
+            results["rollbackSnapshotWritten"] = "passed"
 
+            assert not errors, errors
             print(json.dumps(results, ensure_ascii=False))
         await browser.close()
 

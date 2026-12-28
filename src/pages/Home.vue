@@ -16,6 +16,7 @@ import LanguageFlag from '@/components/LanguageFlag.vue'
 import { getStats, getReleaseList, getRandomVn, getVnList, getCharacterList, getProducerList, getStaffList, getTagList, getTraitList, searchTags, searchTraits } from '@/api/vndb'
 import { useLazyEditor } from '@/composables/useLazyEditor'
 import { useSavedSearches, SEARCH_TYPE_MAP } from '@/composables/useSavedSearches'
+import { preferredTitle, readTitleLanguagePriority } from '@/utils/persistedSettings'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { useTranslation, loadDictionaries } from '@/composables/useTranslation'
@@ -98,7 +99,9 @@ function syncContext() {
   refreshAlerts()
 }
 syncContext()
+const titlePriority = ref([])
 onIonViewWillEnter(() => {
+  titlePriority.value = readTitleLanguagePriority().value
   homeVisible.value = true
   syncContext()
 })
@@ -207,7 +210,9 @@ async function load(job, state) {
 }
 
 function recentCards(count) {
-  return recent.value.flatMap(item => {
+  return recent.value.flatMap(entry => {
+    const item = entry.type === 'vn' && entry.vn
+      ? { ...entry, title: preferredTitle(entry.vn, titlePriority.value) || entry.title } : entry
     if (!item.image) return [item]
     // 最近浏览的旧记录可能没有保存 sexual；交给统一隐私判定，
     // 这样用户把 NSFW 封面设置为显示后，旧记录也能恢复封面。
@@ -232,7 +237,7 @@ function display(type, item) {
   if (action === 'blur_card') return { id: item.id, title: item.id, langs: [], action }
   const name = type === 'tags' ? translateTagName(item.name) : type === 'traits' ? translateTraitName(item.name) : item.name
   return {
-    id: item.id, title: item.alttitle || item.title || name || item.id,
+    id: item.id, title: (type === 'vn' ? preferredTitle(item, titlePriority.value) : item.alttitle || item.title) || name || item.id,
     subtitle: item.released || item.type || item.role || item.group_name,
     langs: (item.languages || []).map(l => l.lang || l).slice(0, 3), action,
     image: release ? getReleaseImageUrl(item) : image?.thumbnail || image?.url
@@ -323,7 +328,7 @@ function closeUpdate(options) {
           </template>
           <template #recent="{ section }">
             <div class="panel">
-              <header><h2>{{ t('home.recent_views') }} ({{ recent.length }})</h2><button @click="clear(); showToast(t('home.recent_cleared'), 'info')">{{ t('common.clear') }}</button></header>
+              <header><h2>{{ t('home.recent_views') }} ({{ recent.length }})</h2><button @click="clear() && showToast(t('home.recent_cleared'), 'info')">{{ t('common.clear') }}</button></header>
               <div class="flex gap-3 overflow-x-auto">
                 <button v-for="item in recentCards(section.count)" :key="item.type + item.id" class="w-20 shrink-0 text-left" @click="router.push(toPath(item))">
                   <div class="relative aspect-[3/4] rounded-lg bg-neutral-100 dark:bg-neutral-800 overflow-hidden grid place-items-center">
