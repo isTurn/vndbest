@@ -6,9 +6,9 @@ import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import { getAuthInfo } from '@/api/vndb'
-import { cacheManager } from '@/utils/cacheManager'
+import { cacheManager } from '@/utils/storage/cacheManager'
 import { IonPage, IonContent } from '@ionic/vue'
-import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/accountScope'
+import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/storage/accountScope'
 
 const router = useRouter()
 const { t } = useI18n()

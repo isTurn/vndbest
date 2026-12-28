@@ -1,8 +1,6 @@
 // 生成 public/vndb-translator.js —— 内置浏览器用的 VNDB 中文化脚本
 //
-// 来源：
-//   /tmp/lib2.js                        VNDBTranslatorLib_.js v5.0.0（311592 B，字典 + 规则）
-//   VNDB优先原文和中文化.js             v5.0.1（840 行，业务逻辑）
+// 脚本和翻译词典均来自 scripts/vendor/，版本号从各自的 UserScript 头读取。
 //
 // 处理：
 //   - 去掉两边的 UserScript 元数据块（@require 已内联，不能再让 Tampermonkey 解析）
@@ -28,17 +26,14 @@ function stripMeta(src) {
   return out.join('\n')
 }
 
-const lib = stripMeta(fs.readFileSync(path.join(ROOT, 'scripts', 'vendor', 'VNDBTranslatorLib.user.js'), 'utf8'))
-const userscript = stripMeta(fs.readFileSync(path.join(ROOT, 'VNDB优先原文和中文化.js'), 'utf8'))
-
-// 版本号直接从源脚本的 UserScript 头里读，避免 banner 写死后过期
-function readVersion(file) {
-  const head = fs.readFileSync(file, 'utf8').slice(0, 4000)
-  const m = head.match(/@version\s+([^\s]+)/)
-  return m ? m[1] : 'unknown'
+function readVendor(name) {
+  const source = fs.readFileSync(path.join(__dirname, 'vendor', name), 'utf8')
+  const version = source.slice(0, 4000).match(/@version\s+([^\s]+)/)?.[1] ?? 'unknown'
+  return { code: stripMeta(source), version }
 }
-const libVersion = readVersion(path.join(ROOT, 'scripts', 'vendor', 'VNDBTranslatorLib.user.js'))
-const usVersion = readVersion(path.join(ROOT, 'VNDB优先原文和中文化.js'))
+
+const { code: lib, version: libVersion } = readVendor('VNDBTranslatorLib.user.js')
+const { code: userscript, version: usVersion } = readVendor('VNDB优先原文和中文化.js')
 
 const shims = `
 // GM_* 空实现（userscript 仅在 开发者模式=true 时调用，默认关闭）
@@ -69,7 +64,11 @@ ${userscript}
 }
 `
 
-const dest = path.join(ROOT, 'public', 'vndb-translator.js')
-fs.mkdirSync(path.dirname(dest), { recursive: true })
-fs.writeFileSync(dest, output, 'utf8')
-console.log(`wrote ${dest} (${Buffer.byteLength(output, 'utf8')} bytes)`)
+if (require.main === module) {
+  const dest = path.join(ROOT, 'public', 'vndb-translator.js')
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.writeFileSync(dest, output, 'utf8')
+  console.log(`wrote ${dest} (${Buffer.byteLength(output, 'utf8')} bytes)`)
+}
+
+module.exports = output

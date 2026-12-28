@@ -1,8 +1,8 @@
-import { decodeList } from '../utils/storedLists.js'
+import { decodeList } from '../utils/storage/storedLists.js'
 import { computed, ref } from 'vue'
 import { useFavorites } from './useFavorites.js'
-import { asListItem, applyAction, systemLabels } from '../utils/collection.js'
-import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange } from '../utils/accountScope.js'
+import { asListItem, applyAction, systemLabels } from '../utils/collection/collection.js'
+import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange } from '../utils/storage/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')

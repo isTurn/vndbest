@@ -6,10 +6,10 @@ import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { getImageAction } from '@/composables/usePrivacy'
 import { getUserList } from '@/api/vndb'
-import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
-import { getLabelName } from '@/utils/ulistLabels'
-import { matchesCollectionText, systemLabels } from '@/utils/collection'
-import { fetchDrawRows, matchesSmartFolder, pickRandomId, readSmartFolders, saveSmartFolders, smartLanguages } from '@/utils/smartFolders'
+import { captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
+import { getLabelName } from '@/utils/collection/ulistLabels'
+import { matchesCollectionText, systemLabels } from '@/utils/collection/collection'
+import { fetchDrawRows, matchesSmartFolder, pickRandomId, readSmartFolders, saveSmartFolders, smartLanguages } from '@/utils/collection/smartFolders'
 
 const props = defineProps({
   cloud: Boolean, partial: Boolean, disabled: Boolean, labels: Array, searchText: String,

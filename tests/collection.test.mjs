@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyAction, diffEntry, filterAndSort, systemLabels } from '../src/utils/collection.js'
+import { applyAction, diffEntry, filterAndSort, systemLabels } from '../src/utils/collection/collection.js'
 import { useCollectionPages } from '../src/composables/useCollectionPages.js'
-import { accountStorageKey } from '../src/utils/accountScope.js'
+import { accountStorageKey } from '../src/utils/storage/accountScope.js'
 
 const labels = [...systemLabels, { id: 12, label: 'Backlog' }, { id: 100, label: 'Studio A' }]
 const row = {

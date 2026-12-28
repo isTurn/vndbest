@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { ref, computed, watch, nextTick } from 'vue'
 import { parse } from '@vue/compiler-sfc'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
-import { searchByImage, prepareImageFile, MAX_IMAGE_BYTES } from '../src/utils/imageSearch.js'
-import { searchByImageOnSearchBox, prepareImageForSearchBox } from '../src/utils/searchboxSearch.js'
+import { searchByImage, prepareImageFile, MAX_IMAGE_BYTES } from '../src/utils/search/imageSearch.js'
+import { searchByImageOnSearchBox, prepareImageForSearchBox } from '../src/utils/search/searchboxSearch.js'
 
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
@@ -119,7 +119,7 @@ test('late provider status/results and VNDB lookups cannot mutate reset or newer
 })
 
 test('shared-image JS rejects declared and streamed payloads above 20MiB before File construction', async () => {
-  const source = readFileSync(new URL('../src/utils/sharedImage.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '')
+  const source = readFileSync(new URL('../src/utils/search/sharedImage.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '')
   for (const declared of [true, false]) {
     let cancelled = false, files = 0
     const env = {
@@ -140,7 +140,7 @@ test('shared-image JS rejects declared and streamed payloads above 20MiB before 
 })
 
 test('overlapping native shares drain after the current read, including a failed read', async () => {
-  const source = readFileSync(new URL('../src/utils/sharedImage.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '')
+  const source = readFileSync(new URL('../src/utils/search/sharedImage.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replace(/^export /gm, '')
   for (const failed of [false, true]) {
     const first = deferred(), delivered = [], paths = []
     let listener, nativePending = { path: 'first', name: 'first.jpg', mimeType: 'image/jpeg' }

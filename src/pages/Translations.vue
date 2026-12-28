@@ -6,7 +6,7 @@ import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@io
 import AppHeader from '@/components/AppHeader.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
-import { tracking, mark, markRead, translations, trackedIds } from '@/utils/tracker'
+import { tracking, mark, markRead, translations, trackedIds } from '@/utils/collection/tracker'
 import { localDay } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'

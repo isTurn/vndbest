@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { getUserList } from '@/api/vndb'
-import { captureAccountScope, isCurrentAccountScope, accountStorageKey, readAccountStorage, writeAccountStorage, onAccountScopeChange } from '../utils/accountScope.js'
+import { captureAccountScope, isCurrentAccountScope, accountStorageKey, readAccountStorage, writeAccountStorage, onAccountScopeChange } from '../utils/storage/accountScope.js'
 
 const CACHE_KEY = 'vndb_ulist_status_cache'
 const TTL = 10 * 60 * 1000

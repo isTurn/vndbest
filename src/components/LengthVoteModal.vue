@@ -356,7 +356,7 @@
 
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
-import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -368,9 +368,9 @@ import {
   fetchLengthVotes,
   fetchMyLengthVote,
   formatPlayTime
-} from '@/utils/lengthVote'
+} from '@/utils/records/lengthVote'
 import { useToast } from '@/composables/useToast'
-import { openExternalUrl } from '@/utils/linkOpener'
+import { openExternalUrl } from '@/utils/browser/linkOpener'
 
 const props = defineProps({
   show: { type: Boolean, default: false },

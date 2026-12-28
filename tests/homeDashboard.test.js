@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import { normalizeLayout, presetLayout, visibleSearches } from '../src/utils/homeLayout.js'
-import { buildSavedSearchQuery } from '../src/utils/homeSearch.js'
-import { buildVnFilters } from '../src/utils/advancedFilters.js'
+import { buildSavedSearchQuery } from '../src/utils/search/homeSearch.js'
+import { buildVnFilters } from '../src/utils/search/advancedFilters.js'
 import { dashboardMessages } from '../src/i18n/homeDashboard.js'
 
 test('saved searches keep edits isolated, move pinned rows first and persist changes', async () => {

@@ -4,7 +4,7 @@ import { onIonViewWillLeave } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
 import { useWords } from '@/composables/useWords'
 import { useFollowing } from '@/composables/useFollowing'
-import { readJson } from '@/utils/options'
+import { readJson } from '@/utils/storage/options'
 import { useToast } from '@/composables/useToast'
 const { showToast } = useToast()
 const w = useWords()

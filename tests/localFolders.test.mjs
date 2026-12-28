@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { ref, computed } from 'vue'
 import { createI18n } from 'vue-i18n'
-import * as scope from '../src/utils/accountScope.js'
-import * as collectionUtils from '../src/utils/collection.js'
+import * as scope from '../src/utils/storage/accountScope.js'
+import * as collectionUtils from '../src/utils/collection/collection.js'
 import messages from '../src/i18n/collection.js'
 
 const storage = new Map()

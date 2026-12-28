@@ -5,8 +5,8 @@ import { Icon } from '@iconify/vue'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { enqueueOffline, useOfflineQueue } from '@/composables/useOfflineQueue'
-import { archive } from '@/utils/localArchive'
-import { bookKey, isBookId } from '@/utils/offline'
+import { archive } from '@/utils/storage/localArchive'
+import { bookKey, isBookId } from '@/utils/storage/offline'
 
 const props = defineProps({ vn: Object })
 const w = useWords()

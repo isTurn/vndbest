@@ -1,4 +1,4 @@
-import { preferredTitle, readTitleLanguagePriority } from '../src/utils/persistedSettings.js'
+import { preferredTitle, readTitleLanguagePriority } from '../src/utils/storage/persistedSettings.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

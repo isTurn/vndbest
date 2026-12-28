@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeList, encodeList } from '../src/utils/storedLists.js'
+import { decodeList, encodeList } from '../src/utils/storage/storedLists.js'
 import { preferredTitle } from '../src/utils/title.js'
 
 const favorites = 'vndb_local_favorites'

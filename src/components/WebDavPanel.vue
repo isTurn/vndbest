@@ -3,9 +3,9 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { messages } from '../i18n/webdav.js'
-import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '../utils/accountScope.js'
-import { exportScopedBackup } from '../utils/scopedBackup.js'
-import { runWebDav, webDavDebugging, webDavError, webDavFile } from '../utils/webdav.js'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '../utils/storage/accountScope.js'
+import { exportScopedBackup } from '../utils/backup/scopedBackup.js'
+import { runWebDav, webDavDebugging, webDavError, webDavFile } from '../utils/sync/webdav.js'
 
 const props = defineProps({ busy: Boolean })
 const emit = defineEmits(['preview'])

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { captureAccountScope, refreshAccountScope } from '../src/utils/accountScope.js'
+import { captureAccountScope, refreshAccountScope } from '../src/utils/storage/accountScope.js'
 
 const storage = new Map()
 globalThis.localStorage = {
@@ -17,11 +17,12 @@ function account(id = 'u123') {
   return refreshAccountScope()
 }
 account()
-let source = readFileSync(new URL('../src/utils/lengthVote.js', import.meta.url), 'utf8')
+const lengthVoteUrl = new URL('../src/utils/records/lengthVote.js', import.meta.url)
+let source = readFileSync(lengthVoteUrl, 'utf8')
   .replace("import { Capacitor } from '@capacitor/core'", 'const Capacitor = { isNativePlatform: () => true }')
   .replaceAll('await runHiddenPage(', 'await globalThis.__lengthSessionPage(')
 source = source.replace(/from (['"])([^'"]+)\1/g, (_, quote, specifier) => {
-  const url = specifier === 'vue' ? new URL('../node_modules/vue/dist/vue.runtime.esm-bundler.js', import.meta.url) : new URL(specifier, new URL('../src/utils/', import.meta.url))
+  const url = specifier === 'vue' ? new URL('../node_modules/vue/dist/vue.runtime.esm-bundler.js', import.meta.url) : new URL(specifier, lengthVoteUrl)
   return `from ${quote}${url.href}${quote}`
 })
 const length = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)

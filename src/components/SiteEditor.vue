@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { CROSS_SEARCH_GROUPS } from '@/utils/crossSearch'
-import { sites, saveSites, validTemplate } from '@/utils/sites'
+import { CROSS_SEARCH_GROUPS } from '@/utils/search/crossSearch'
+import { sites, saveSites, validTemplate } from '@/utils/search/sites'
 import { useWords } from '@/composables/useWords'
 
 const w = useWords()

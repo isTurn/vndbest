@@ -1,4 +1,4 @@
-import { diskCover } from '../utils/coverCache'
+import { diskCover } from '../utils/storage/coverCache'
 import { reactive, onScopeDispose } from 'vue'
 
 /**

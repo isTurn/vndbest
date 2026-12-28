@@ -8,9 +8,9 @@ import { useSavedSearches, SEARCH_TYPE_MAP, DEFAULT_LATEST_CHINESE_ID } from '@/
 import { dashboardMessages } from '@/i18n/homeDashboard'
 import { useWords } from '@/composables/useWords'
 import { useTranslation } from '@/composables/useTranslation'
-import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
-import { readAlerts, enableAlert, disableAlert, clearUnread, recordAlertCheck, recordAlertError, searchSignature } from '@/utils/savedSearchAlerts'
-import { checkSavedSearch, savedSearchErrorCode } from '@/utils/savedSearchCheck'
+import { captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
+import { readAlerts, enableAlert, disableAlert, clearUnread, recordAlertCheck, recordAlertError, searchSignature } from '@/utils/search/savedSearchAlerts'
+import { checkSavedSearch, savedSearchErrorCode } from '@/utils/search/savedSearchCheck'
 
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['close'])

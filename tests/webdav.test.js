@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { runWebDav, webDavError, webDavFetch, webDavFile } from '../src/utils/webdav.js'
+import { runWebDav, webDavError, webDavFetch, webDavFile } from '../src/utils/sync/webdav.js'
 
 const scope = { environment: 'sandbox', account: 'u123' }
 const options = {

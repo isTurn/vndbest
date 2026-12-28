@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACKUP_KEYS, capture, captureRaw, inspectBackup, restore, snapshotBackup, backupBytes } from '../src/utils/backup.js'
+import { BACKUP_KEYS, capture, captureRaw, inspectBackup, restore, snapshotBackup, backupBytes } from '../src/utils/backup/backup.js'
 
 class Storage {
   data = new Map()
@@ -488,7 +488,7 @@ test('restored import marker prevents legacy resurrection in an active verified 
     storage.setItem('vndb_api_token', 'verified-token')
     storage.setItem('vndb_user_id', 'u99')
     await restore(backup({ vndb_local_favorites: [{ id: 'v1', type: 'vn' }], [favorites]: [], [marker]: 1 }), 'replace', storage, async () => {})
-    const { importLegacyLocalCollection } = await import('../src/utils/accountScope.js')
+    const { importLegacyLocalCollection } = await import('../src/utils/storage/accountScope.js')
     const before = storage.writes.length
     importLegacyLocalCollection()
     assert.equal(storage.writes.length, before)
@@ -558,7 +558,7 @@ test('automatic backups are due-only and coalesce foreground checks; snapshots r
   }
   globalThis.indexedDB = { open() { const req = { result:db }; queueMicrotask(() => { req.onupgradeneeded?.(); req.onsuccess?.() }); return req } }
   globalThis.localStorage = new Storage()
-  const { autoBackup, snapshot } = await import('../src/utils/localArchive.js')
+  const { autoBackup, snapshot } = await import('../src/utils/storage/localArchive.js')
   try {
     await autoBackup()
     assert.equal(stores.snapshots.size, 0)

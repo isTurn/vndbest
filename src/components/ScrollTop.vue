@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
-import { options } from '@/utils/options'
+import { options } from '@/utils/storage/options'
 import { useWords } from '@/composables/useWords'
 const props = defineProps({ preview: Boolean })
 const w = useWords()

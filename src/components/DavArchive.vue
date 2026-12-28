@@ -1,11 +1,11 @@
 <script setup>
 import { ref, reactive, onBeforeUnmount, watch } from 'vue'
-import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, status, pack, unpack } from '@/utils/davArchive'
+import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, status, pack, unpack } from '@/utils/sync/davArchive'
 import { useWords } from '@/composables/useWords'
 import { saveFile } from '@/utils/saveFile'
-import { exportScopedBackup } from '@/utils/backup'
+import { exportScopedBackup } from '@/utils/backup/backup'
 import { useRoute } from 'vue-router'
-import { onAccountScopeChange, captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
+import { onAccountScopeChange, captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
 const w = useWords()
 const emit = defineEmits(['preview'])
 defineProps({ busy:Boolean })

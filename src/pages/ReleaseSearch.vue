@@ -15,7 +15,7 @@ import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
 import { useSearchRoute } from '@/composables/useSearchRoute'
 import { useSearchLabels } from '@/i18n/searchExtras'
-import { buildReleaseFilters, validDateRange } from '@/utils/releaseFilters'
+import { buildReleaseFilters, validDateRange } from '@/utils/search/releaseFilters'
 
 const { t, locale } = useI18n()
 const labels = useSearchLabels(locale)

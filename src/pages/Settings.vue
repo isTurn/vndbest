@@ -54,7 +54,7 @@ const THIRD_PARTY_CREDITS = [
 
 // 完善者（本项目 fork 的维护者）
 const MAINTAINERS = ['isTurn', 'Hatsube01']
-import { cacheManager } from '@/utils/cacheManager'
+import { cacheManager } from '@/utils/storage/cacheManager'
 import { useToast } from '@/composables/useToast'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useFavorites } from '@/composables/useFavorites'
@@ -68,18 +68,18 @@ import {
   setTouchGalInAppEnabled,
   LINK_BROWSER_INAPP,
   LINK_BROWSER_SYSTEM
-} from '@/utils/linkOpener'
-import { getTranslatorEnabled, setTranslatorEnabled } from '@/utils/vndbTranslator'
+} from '@/utils/browser/linkOpener'
+import { getTranslatorEnabled, setTranslatorEnabled } from '@/utils/browser/vndbTranslator'
 import { useRecentViews, setRecentViewsEnabled } from '@/composables/useRecentViews'
 import { latestChineseEnabled, setLatestChineseEnabled } from '@/composables/useSavedSearches'
-import { refreshAllMyLengthVotes } from '@/utils/lengthVote'
+import { refreshAllMyLengthVotes } from '@/utils/records/lengthVote'
 import {
   readApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority,
   recoverApiEnvironment
-} from '@/utils/persistedSettings'
+} from '@/utils/storage/persistedSettings'
 import { useFavoriteSettings } from '@/composables/useFavoriteSettings'
-import { options } from '@/utils/options'
-import { refreshAccountScope } from '@/utils/accountScope'
+import { options } from '@/utils/storage/options'
+import { refreshAccountScope } from '@/utils/storage/accountScope'
 
 // Ionic 同时缓存多个设置页，离场时也要保留本页路由指定的内容。
 const props = defineProps({ activeSection: { type: String, required: true } })

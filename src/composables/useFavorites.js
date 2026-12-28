@@ -1,11 +1,11 @@
-import { decodeList } from '../utils/storedLists.js'
+import { decodeList } from '../utils/storage/storedLists.js'
 /**
  * 本地收藏管理 Composable
  * 使用 localStorage 持久化存储用户的本地收藏（作品/版本/人物/角色/会社）
  */
 
 import { ref, computed } from 'vue'
-import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/accountScope.js'
+import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/storage/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')

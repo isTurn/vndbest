@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { getCustomBrowserPackage, setCustomBrowserPackage, listInstalledBrowsers, LINK_BROWSER_CHOOSER, CHOOSER_MARKER } from '@/utils/linkOpener'
+import { getCustomBrowserPackage, setCustomBrowserPackage, listInstalledBrowsers, LINK_BROWSER_CHOOSER, CHOOSER_MARKER } from '@/utils/browser/linkOpener'
 import { useToast } from '@/composables/useToast'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'

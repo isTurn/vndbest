@@ -4,10 +4,10 @@
  */
  
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
-import { cacheManager, CACHE_TTL } from '@/utils/cacheManager'
+import { cacheManager, CACHE_TTL } from '@/utils/storage/cacheManager'
 import { similarWorks } from '@/utils/recommend'
-import { requireApiEnvironment } from '@/utils/persistedSettings'
-import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/accountScope'
+import { requireApiEnvironment } from '@/utils/storage/persistedSettings'
+import { captureAccountScope, isCurrentAccountScope, refreshAccountScope } from '@/utils/storage/accountScope'
 
 let dispatch = operation => operation()
 export function installScheduler(schedule) {

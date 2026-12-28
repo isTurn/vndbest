@@ -41,9 +41,18 @@ cd android
 
 ## 代码风格
 
+- 页面和组件采用移动端优先布局，沿用现有 Tailwind 中性色、圆角和深色模式样式。路径别名 `@` 指向 `src/`。
+- 图标优先使用 Lucide。先在 [icon-names.js](src/icons/icon-names.js) 查找现有名称，新增图标按需导入并在 [register-icons.js](src/icons/register-icons.js) 注册，确保离线可用。
 - 提交信息用约定式前缀：`feat:` / `fix:` / `docs:` / `chore:` / `ci:`
 - `.vue` 文件的 `<template>` 里，**一行 `@click` 不要写多条语句** —— 格式化工具折行后模板表达式会解析失败，请抽成方法
 - 本项目 `.vue` 文件行尾混用 CRLF/LF，批量脚本改动前先探测 `'\r\n' in content`
+
+## 脚本和测试目录
+
+- [scripts/vendor](scripts/vendor) 保存第三方用户脚本和词典。更新中文化脚本或词典后，运行 `node scripts/build-vndb-translator.cjs` 并一并提交生成的 `public/vndb-translator.js`。跨站搜索脚本只用于对照站点规则。
+- [scripts/screenshots](scripts/screenshots) 保存截图程序和示例数据。生成步骤见[截图说明](docs/screenshots/README.md)。
+- 在 [tests](tests) 根目录新增 `*.test.js` 或 `*.test.mjs` 即可由 `npm test` 自动发现。该命令还会编译 Vue 组件，并单独运行 [加载性能检查](tests/performance/loading.mjs)。
+- [浏览器场景](tests/browser) 由 `npm run test:browser` 执行。增加场景时在 [test-browser.mjs](scripts/test-browser.mjs) 注册名称。
 
 ## 需要留意的坑
 

@@ -2,7 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { pick, picks } from '@/utils/picks'
+import { pick, picks } from '@/utils/collection/picks'
 const { t } = useI18n()
 const router = useRouter()
 defineProps([

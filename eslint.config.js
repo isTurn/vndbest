@@ -3,7 +3,8 @@ import globals from 'globals'
 import ts from 'typescript-eslint'
 
 export default [
-  { ignores: ['**/generated/**'] },
+  // Vendored userscripts share globals supplied by their host and companion library.
+  { ignores: ['**/generated/**', 'scripts/vendor/**'] },
   ...vue.configs['flat/essential'],
   {
     files: ['**/*.{js,mjs,cjs,ts,vue}'],
@@ -19,7 +20,7 @@ export default [
       'vue/multi-word-component-names': 'off',
     }
   },
-  { files: ['scripts/**'], languageOptions: { globals: globals.node } },
+  { files: ['scripts/**', 'tests/**'], languageOptions: { globals: globals.node } },
   { files: ['**/*.ts'], languageOptions: { parser: ts.parser }, rules: { 'no-undef': 'off' } },
   { files: ['**/*.vue'], languageOptions: { parserOptions: { parser: ts.parser } } },
 ]

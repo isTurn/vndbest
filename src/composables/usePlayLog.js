@@ -1,6 +1,6 @@
 import { computed, shallowRef, ref, watch } from 'vue'
 
-import { accountStorageKey, onAccountScopeChange, captureAccountScope } from '../utils/accountScope.js'
+import { accountStorageKey, onAccountScopeChange, captureAccountScope } from '../utils/storage/accountScope.js'
 export const PLAY_LOG_KEY = 'vndb_play_log'
 const state = shallowRef({ books: {}, timer: null })
 const readError = ref(false)

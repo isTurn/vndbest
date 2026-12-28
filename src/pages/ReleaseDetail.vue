@@ -2,7 +2,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests } from '@/utils/detailRequests'
-import { preferredTitle as getTitle, alternateTitle } from '@/utils/persistedSettings'
+import { preferredTitle as getTitle, alternateTitle } from '@/utils/storage/persistedSettings'
 import { useI18n } from 'vue-i18n'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { translateError } from '@/utils/errorMessage'
@@ -18,7 +18,7 @@ import { getReleaseImage, getReleaseImageUrl } from '@/utils/releaseImage'
 import { useClipboard } from '@/composables/useClipboard'
 import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
-import { openExternalUrl, getReleaseLinkBrowserMode } from '@/utils/linkOpener'
+import { openExternalUrl, getReleaseLinkBrowserMode } from '@/utils/browser/linkOpener'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 
 const { getImageAction } = usePrivacy()

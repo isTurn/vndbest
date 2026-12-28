@@ -9,9 +9,9 @@ import SettingsNav from '@/components/SettingsNav.vue'
 import { useWords, scopeLabel } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
-import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
-import { lengthVoteRevision, listLengthDrafts } from '@/utils/lengthVote'
-import { readListTasksReport, retryListTask, MAX_LIST_TASKS } from '@/utils/syncTasks'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
+import { lengthVoteRevision, listLengthDrafts } from '@/utils/records/lengthVote'
+import { readListTasksReport, retryListTask, MAX_LIST_TASKS } from '@/utils/sync/syncTasks'
 import { getAuthInfo, getVnListItem, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 
 const { t } = useI18n()

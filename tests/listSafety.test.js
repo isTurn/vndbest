@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useCollectionPages } from '../src/composables/useCollectionPages.js'
-import { applyAction, diffEntry, filterAndSort, matchesCollectionText, systemLabels } from '../src/utils/collection.js'
+import { applyAction, diffEntry, filterAndSort, matchesCollectionText, systemLabels } from '../src/utils/collection/collection.js'
 
 const source = readFileSync(new URL('../src/pages/List.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source, { filename: 'List.vue' })

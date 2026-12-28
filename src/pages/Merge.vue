@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import AppHeader from '@/components/AppHeader.vue'
-import { preview, applyRow, log } from '@/utils/listMerge'
-import { captureAccountScope, accountStorageKey } from '@/utils/accountScope'
+import { preview, applyRow, log } from '@/utils/collection/listMerge'
+import { captureAccountScope, accountStorageKey } from '@/utils/storage/accountScope'
 import { useWords } from '@/composables/useWords'
 const w = useWords()
 const labels = computed(() => ({ status:w('状态','Status','状態'), folders:w('标签','Labels','ラベル'), vote:w('评分','Vote','評価'), notes:w('笔记','Notes','メモ'), started:w('开始','Started','開始'), finished:w('结束','Finished','終了') }))

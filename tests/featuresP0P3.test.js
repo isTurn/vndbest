@@ -15,16 +15,16 @@ const storage = {
   clear() { store.clear() }
 }
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
-const scope = await import('../src/utils/accountScope.js')
-const backup = await import('../src/utils/backup.js')
-const scoped = await import('../src/utils/scopedBackup.js')
-const smart = await import('../src/utils/smartFolders.js')
-const sync = await import('../src/utils/syncTasks.js')
-const links = await import('../src/utils/linkedEntries.js')
-const alerts = await import('../src/utils/savedSearchAlerts.js')
-const stats = await import('../src/utils/playStatistics.js')
+const scope = await import('../src/utils/storage/accountScope.js')
+const backup = await import('../src/utils/backup/backup.js')
+const scoped = await import('../src/utils/backup/scopedBackup.js')
+const smart = await import('../src/utils/collection/smartFolders.js')
+const sync = await import('../src/utils/sync/syncTasks.js')
+const links = await import('../src/utils/collection/linkedEntries.js')
+const alerts = await import('../src/utils/search/savedSearchAlerts.js')
+const stats = await import('../src/utils/records/playStatistics.js')
 const win = await import('../src/utils/listWindow.js')
-const searchCheck = await import('../src/utils/savedSearchCheck.js')
+const searchCheck = await import('../src/utils/search/savedSearchCheck.js')
 
 const u1 = { environment: 'production', account: 'u1', generation: 1 }
 function signIn(environment = 'production', account = 'u1', token = 'synthetic-token') {

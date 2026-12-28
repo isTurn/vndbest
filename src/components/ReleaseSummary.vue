@@ -4,7 +4,7 @@ import { Icon } from '@iconify/vue'
 import { useWords } from '@/composables/useWords'
 import { isChineseRelease } from '@/composables/useVnReleases'
 import { getVnList } from '@/api/vndb'
-import { getReleaseLinkBrowserMode, openExternalUrl } from '@/utils/linkOpener'
+import { getReleaseLinkBrowserMode, openExternalUrl } from '@/utils/browser/linkOpener'
 const props = defineProps({ vn: Object, releases: Array, more: Boolean })
 defineEmits(['copy'])
 const w = useWords()

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { requireApiEnvironment } from '../src/utils/persistedSettings.js'
+import { requireApiEnvironment } from '../src/utils/storage/persistedSettings.js'
 
 const NOW = Date.parse('Wed, 23 Dec 2026 12:00:00 GMT')
 class FixedDate extends Date {
@@ -24,7 +24,7 @@ function load(path, names, bindings = {}) {
   return context.result
 }
 function harness(platform, transport, extraBindings = {}) {
-  const manager = load('src/utils/cacheManager.js', ['cacheManager']).cacheManager
+  const manager = load('src/utils/storage/cacheManager.js', ['cacheManager']).cacheManager
   const calls = []
   let writes = 0
   const originalSet = manager.set.bind(manager)
@@ -77,7 +77,7 @@ for (const platform of ['web', 'native']) {
   test(`${platform}: list and detail share identity recovery after an upgrade`, async () => {
     const storage = new Map([['vndb_api_token', 'sample']])
     const localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
-    const scopes = load('src/utils/accountScope.js', ['captureAccountScope', 'refreshAccountScope', 'isCurrentAccountScope'], { localStorage })
+    const scopes = load('src/utils/storage/accountScope.js', ['captureAccountScope', 'refreshAccountScope', 'isCurrentAccountScope'], { localStorage })
     const h = harness(platform, async (request, options) => {
       const url = options ? request : request.url
       if (url.endsWith('/authinfo')) return reply(platform, { status: 200, body: { id: 'u123' } })

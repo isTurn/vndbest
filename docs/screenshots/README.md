@@ -24,11 +24,11 @@ npm run dev -- --host 127.0.0.1 --port 5188 --strictPort
 ```bash
 python -m pip install playwright Pillow
 python -m playwright install chromium
-python scripts/screenshot-readme.py
-python scripts/screenshot-readme.py translations compare merge preferences
+python scripts/screenshots/screenshot-readme.py
+python scripts/screenshots/screenshot-readme.py translations compare merge preferences
 ```
 
 - 以空格分隔文件名即可重截指定页面。加上 `--png-only` 可先在 `.shots/` 检查原图。默认还会更新本目录中的 JPEG。
 - `SHOT_BASE` 指定 Vite 地址，`SHOT_CONCURRENCY` 控制并发页数（默认 4），`SHOT_PROXY` 可指定浏览器代理。离线资料截图通过 Vite 加载项目源码，需使用开发服务器。
-- 每页使用独立浏览器上下文。脚本通过[示例数据](../../scripts/screenshot-seed.json)填充本地收藏，并生成游玩记录、提醒和关注动态。双向收藏同步使用本地模拟的账号和列表响应，只演示差异预览。
+- 每页使用独立浏览器上下文。脚本通过[示例数据](../../scripts/screenshots/screenshot-seed.json)填充本地收藏，并生成游玩记录、提醒和关注动态。双向收藏同步使用本地模拟的账号和列表响应，只演示差异预览。
 - 搜索、推荐、发售日历、汉化动态和作品详情等依赖实时数据与封面。提交前检查可见封面、加载状态、错误提示和统计数值。遇到限流可降低并发数并单独重截受影响的页面。

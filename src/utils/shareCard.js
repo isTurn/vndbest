@@ -1,6 +1,6 @@
 import { saveFile } from './saveFile'
 import { getImageAction } from '../composables/usePrivacy'
-import { diskCover, fetchCover } from './coverCache'
+import { diskCover, fetchCover } from './storage/coverCache'
 export async function shareCard(vn, subtitle = '') {
   const canvas = document.createElement('canvas')
   canvas.width = 960

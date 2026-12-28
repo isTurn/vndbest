@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { runHiddenPage } from './lengthVote'
+import { runHiddenPage } from './records/lengthVote'
 
 /**
  * 会社（producer）关联会社。

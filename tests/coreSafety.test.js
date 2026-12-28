@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { requireApiEnvironment } from '../src/utils/persistedSettings.js'
+import { requireApiEnvironment } from '../src/utils/storage/persistedSettings.js'
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const deferred = () => {
@@ -29,7 +29,7 @@ function load(path, exports, bindings = {}) {
   return context.result
 }
 function cache() {
-  return load('src/utils/cacheManager.js', ['cacheManager']).cacheManager
+  return load('src/utils/storage/cacheManager.js', ['cacheManager']).cacheManager
 }
 function api(manager, fetch) {
   return load('src/api/vndb.js', ['request'], {

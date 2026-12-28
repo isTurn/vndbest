@@ -18,8 +18,8 @@ import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
 import { useSearchRoute } from '@/composables/useSearchRoute'
-import { validDateRange } from '@/utils/releaseFilters'
-import { buildVnFilters, normalizeRating } from '@/utils/advancedFilters'
+import { validDateRange } from '@/utils/search/releaseFilters'
+import { buildVnFilters, normalizeRating } from '@/utils/search/advancedFilters'
 import { useSearchLabels } from '@/i18n/searchExtras'
 
 const { t, locale } = useI18n()

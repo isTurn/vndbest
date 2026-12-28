@@ -1,8 +1,8 @@
 import { ref, computed } from 'vue'
-import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
+import { captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
 import { getVnListItem, patchVnListItem, getUserListLabels } from '@/api/vndb'
-import { manualLabelIds, labelSelectionPatch } from '@/utils/collection'
-import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/ulistLabels'
+import { manualLabelIds, labelSelectionPatch } from '@/utils/collection/collection'
+import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/collection/ulistLabels'
 
 export function useVnCollection({ requests, vn, router, t, setStatusLabels, showToast, showImageLightbox, overlay }) {
   // 用户收藏列表条目（null 表示不在列表中）

@@ -1,5 +1,5 @@
 import { getReleaseList, getUserList, getVnList } from '@/api/vndb'
-import { createFollowing } from '@/utils/following'
+import { createFollowing } from '@/utils/collection/following'
 
 let following
 

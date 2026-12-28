@@ -9,7 +9,7 @@ import { getCharacterList, getReleaseList, getVnList } from '@/api/vndb.js'
 import { useFavorites } from '@/composables/useFavorites'
 import { useToast } from '@/composables/useToast'
 import { translateError } from '@/utils/errorMessage'
-import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/accountScope'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
 import { saveFile } from '@/utils/saveFile'
 import messages from '@/i18n/calendar.js'
 import {

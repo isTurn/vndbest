@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue'
-import { preferredTitle, alternateTitle } from '../utils/persistedSettings.js'
+import { preferredTitle, alternateTitle } from '../utils/storage/persistedSettings.js'
 import { favoriteVn } from '../utils/title.js'
-import { resolveVndbInput } from '../utils/vndbLink.js'
+import { resolveVndbInput } from '../utils/browser/vndbLink.js'
 
 export function useFavoriteSettings(favorites, {
   t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, confirm

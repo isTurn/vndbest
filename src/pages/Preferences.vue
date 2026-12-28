@@ -11,12 +11,12 @@ import { useTheme } from '@/composables/useTheme'
 import AppHeader from '@/components/AppHeader.vue'
 import SiteEditor from '@/components/SiteEditor.vue'
 import Profiles from '@/components/Profiles.vue'
-import { options, defaults, setOption } from '@/utils/options'
-import { trimCovers, clearCovers } from '@/utils/coverCache'
+import { options, defaults, setOption } from '@/utils/storage/options'
+import { trimCovers, clearCovers } from '@/utils/storage/coverCache'
 import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
-import { picks, pick } from '@/utils/picks'
+import { picks, pick } from '@/utils/collection/picks'
 const w = useWords(), { showToast } = useToast()
 const { timer, reload } = usePlayLog()
 const route = useRoute()

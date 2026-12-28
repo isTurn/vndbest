@@ -4,9 +4,9 @@ import { spawnSync } from 'node:child_process'
 const tests = readdirSync(new URL('../tests/', import.meta.url))
   .filter(name => /\.test\.(?:js|mjs)$/.test(name)).sort().map(name => `tests/${name}`)
 const groups = [
-  ['--test', ...tests, 'scripts/test-calendar.mjs', 'scripts/test-following.mjs'],
+  ['--test', ...tests],
   ['scripts/test-vue.mjs'],
-  ['scripts/test-loading-performance.mjs']
+  ['tests/performance/loading.mjs']
 ]
 for (const args of groups) {
   const result = spawnSync(process.execPath, args, { stdio: 'inherit', cwd: new URL('../', import.meta.url) })

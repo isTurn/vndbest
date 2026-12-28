@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { readApiEnvironment, requireApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority, recoverApiEnvironment } from '../src/utils/persistedSettings.js'
+import { readApiEnvironment, requireApiEnvironment, readTitleLanguagePriority, saveTitleLanguagePriority, recoverApiEnvironment } from '../src/utils/storage/persistedSettings.js'
 
 const environmentKey = 'vndb_use_sandbox'
 const priorityKey = 'vndb_title_lang_priority'

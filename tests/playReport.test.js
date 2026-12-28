@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { loadLibrary, collectTitles, reportYears, buildReport, chartHeight } from '../src/utils/playReport.js'
+import { loadLibrary, collectTitles, reportYears, buildReport, chartHeight } from '../src/utils/records/playReport.js'
 import { usePlayLog, localDay, totalTime, validDay } from '../src/composables/usePlayLog.js'
 import { getImageAction, setPrivacySettings, refreshPrivacySettings } from '../src/composables/usePrivacy.js'
 
@@ -9,7 +9,7 @@ import { getImageAction, setPrivacySettings, refreshPrivacySettings } from '../s
 // replace its bridge call. Evaluate the actual module with explicit platform stubs.
 const Capacitor = { isNativePlatform: () => false }
 const CapacitorHttp = { get: () => { throw new Error('Unmocked native request') } }
-const posterSource = readFileSync(new URL('../src/utils/playReport.js', import.meta.url), 'utf8')
+const posterSource = readFileSync(new URL('../src/utils/records/playReport.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '')
 const renderPoster = new Function('localDay', 'totalTime', 'validDay', 'Capacitor', 'CapacitorHttp', 'getImageAction',
   `${posterSource}\nreturn renderPoster`)(localDay, totalTime, validDay, Capacitor, CapacitorHttp, getImageAction)

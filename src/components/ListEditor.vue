@@ -1,8 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getLabelName, isVotedLabel } from '@/utils/ulistLabels'
-import { systemLabels } from '@/utils/collection'
+import { getLabelName, isVotedLabel } from '@/utils/collection/ulistLabels'
+import { systemLabels } from '@/utils/collection/collection'
 import messages from '@/i18n/collection'
 
 const props = defineProps({ item: { type: Object, required: true }, labels: Array, busy: Boolean, error: String })

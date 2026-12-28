@@ -9,7 +9,7 @@ const address = { host: '127.0.0.1', port: 4178, strictPort: true }
 function run(name) {
   console.log('[browser]', name)
   return new Promise((resolve, reject) => {
-    const child = spawn(process.env.PYTHON || 'python', ['-X', 'utf8', 'scripts/smoke-' + name + '-browser.py'], { stdio: 'inherit' })
+    const child = spawn(process.env.PYTHON || 'python', ['-X', 'utf8', 'tests/browser/smoke-' + name + '-browser.py'], { stdio: 'inherit' })
     child.on('error', reject)
     child.on('exit', code => code === 0 ? resolve() : reject(new Error(name + ' failed, exit ' + code)))
   })

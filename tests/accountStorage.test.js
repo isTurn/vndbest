@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { pathToFileURL } from 'node:url'
 import { reactive, nextTick } from 'vue'
-import * as scope from '../src/utils/accountScope.js'
+import * as scope from '../src/utils/storage/accountScope.js'
 
 const storage = new Map()
 let failWrites = false
@@ -43,9 +43,10 @@ test('private storage and length safety regressions', async t => {
   storage.set('vndb_length_votes', JSON.stringify({ v1: { minutes: 30, updatedAt: 1, notes: 'unknown owner' } }))
   const favorites = (await import('../src/composables/useFavorites.js')).useFavorites()
   const local = (await import('../src/composables/useLocalCollection.js')).useLocalCollection()
-  let lengthSource = readFileSync(new URL('../src/utils/lengthVote.js', import.meta.url), 'utf8')
+  const lengthVoteUrl = new URL('../src/utils/records/lengthVote.js', import.meta.url)
+  let lengthSource = readFileSync(lengthVoteUrl, 'utf8')
   lengthSource = lengthSource.replace("import { Capacitor } from '@capacitor/core'", 'const Capacitor = { isNativePlatform: () => true }').replaceAll('await runHiddenPage(', 'await globalThis.__hiddenPage(')
-  const length = await dataModule(resolveImports(lengthSource, new URL('../src/utils/', import.meta.url)))
+  const length = await dataModule(resolveImports(lengthSource, lengthVoteUrl))
 
   await t.test('legacy favorites copy locally into verified live accounts; private data and environments stay separate', () => {
     assert.equal(favorites.favorites.value[0].title, 'Legacy')
@@ -391,7 +392,7 @@ test('private storage and length safety regressions', async t => {
       .replace('watch, onUnmounted', 'watch')
     source = `const onUnmounted = () => {};\n${source}`
     // Keep real state/watch code, replacing only transport/UI dependencies and compiler macros.
-    source = source.replace(/import \{\s*getLengthVote,[\s\S]*?\} from '@\/utils\/lengthVote'/,
+    source = source.replace(/import \{\s*getLengthVote,[\s\S]*?\} from '@\/utils\/records\/lengthVote'/,
       'const { getLengthVote, isLengthVoteDirty, saveLengthVote, syncLengthVote, formatPlayTime } = globalThis.__length; const fetchMyLengthVote = (...args) => globalThis.__mine(...args); const fetchLengthVotes = async () => ({ok:true})')
       .replace("import { useI18n } from 'vue-i18n'", 'const useI18n = () => ({t: key => key})')
       .replace("import { useToast } from '@/composables/useToast'", 'const useToast = () => ({showToast(){}})')

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useWords } from '@/composables/useWords.js'
-import { hours } from '@/utils/playReport.js'
+import { hours } from '@/utils/records/playReport.js'
 
 const props = defineProps({
   summary: { type: Object, required: true },

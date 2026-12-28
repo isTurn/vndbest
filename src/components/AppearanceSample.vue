@@ -1,5 +1,5 @@
 <script setup>
-import { options } from '@/utils/options'
+import { options } from '@/utils/storage/options'
 import { useWords } from '@/composables/useWords'
 import { Icon } from '@iconify/vue'
 const w = useWords()

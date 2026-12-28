@@ -5,7 +5,7 @@ import * as Vue from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createI18n, useI18n } from 'vue-i18n'
 import { messages } from '../src/i18n/webdav.js'
-import * as dav from '../src/utils/webdav.js'
+import * as dav from '../src/utils/sync/webdav.js'
 
 const filename = 'WebDavPanel.vue'
 const source = readFileSync(new URL(`../src/components/${filename}`, import.meta.url), 'utf8')
@@ -149,6 +149,6 @@ test('unverified account remains closed; no logging or persistent credential sto
   assert.ok(panel.text().includes(messages.en.scope))
   assert.equal(panel.inputs().length, 0)
   assert.equal(panel.sent.length, 0)
-  const utility = readFileSync(new URL('../src/utils/webdav.js', import.meta.url), 'utf8')
+  const utility = readFileSync(new URL('../src/utils/sync/webdav.js', import.meta.url), 'utf8')
   assert.doesNotMatch(source + utility, /\b(console\.|localStorage|sessionStorage|indexedDB|CapacitorHttp)\b/)
 })

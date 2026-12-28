@@ -6,9 +6,9 @@ import { ref, computed, watch, nextTick, effectScope, reactive } from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
 import { useSearchPages } from '../src/composables/useSearchPages.js'
 import { useSearchRoute } from '../src/composables/useSearchRoute.js'
-import { buildReleaseFilters, validDateRange } from '../src/utils/releaseFilters.js'
-import { buildSavedSearchQuery } from '../src/utils/homeSearch.js'
-import { buildVnFilters, normalizeRating } from '../src/utils/advancedFilters.js'
+import { buildReleaseFilters, validDateRange } from '../src/utils/search/releaseFilters.js'
+import { buildSavedSearchQuery } from '../src/utils/search/homeSearch.js'
+import { buildVnFilters, normalizeRating } from '../src/utils/search/advancedFilters.js'
 
 function deferred() {
   let resolve, reject

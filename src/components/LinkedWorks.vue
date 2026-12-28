@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useWords } from '../composables/useWords.js'
-import { captureAccountScope, onAccountScopeChange } from '../utils/accountScope.js'
-import { siteNames, readLinks, updateLink } from '../utils/linkedEntries.js'
-import { openExternalUrl, getCrossSearchBrowserMode } from '../utils/linkOpener.js'
+import { captureAccountScope, onAccountScopeChange } from '../utils/storage/accountScope.js'
+import { siteNames, readLinks, updateLink } from '../utils/collection/linkedEntries.js'
+import { openExternalUrl, getCrossSearchBrowserMode } from '../utils/browser/linkOpener.js'
 
 const props = defineProps({ vnId: { type: String, required: true } })
 const w = useWords()

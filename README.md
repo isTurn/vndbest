@@ -149,9 +149,11 @@ Android 的内置浏览器工具栏按钮、下载分发和 `MainActivity` 注�
 | --- | --- |
 | [src/pages](src/pages) · [src/components](src/components) | 页面、作品详情、设置和可复用组件 |
 | [src/api](src/api) · [src/composables](src/composables) | VNDB 接口、账号、收藏、搜索和游玩记录 |
-| [src/utils](src/utils) | 收藏差异合并、汉化追踪、统计、离线资料与备份 |
+| [src/utils](src/utils) | [按功能查找工具模块](docs/architecture.md#工具模块)，包括收藏、搜索、浏览器、记录、存储、备份和同步 |
 | [src/i18n](src/i18n) · [src/router](src/router) | 多语言资源与路由 |
-| [android](android) · [scripts](scripts) · [tests](tests) | Android 工程、构建工具和回归测试 |
+| [android](android) · [ios](ios) | Capacitor 原生工程 |
+| [scripts](scripts) · [tests](tests) | 构建和检查脚本、单元测试、[浏览器回归](tests/browser)和[加载性能检查](tests/performance) |
+| [scripts/vendor](scripts/vendor) · [scripts/screenshots](scripts/screenshots) | 第三方用户脚本与词典、[截图工具和示例数据](docs/screenshots/README.md) |
 | [docs](docs) | [Kana API 中文参考](docs/vndb-api-kana.md)、截图和历次发布说明 |
 
 ## 发布与签名

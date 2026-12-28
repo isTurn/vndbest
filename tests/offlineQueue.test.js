@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isRef } from 'vue'
-import { accountStorageKey, refreshAccountScope } from '../src/utils/accountScope.js'
-import { changeBooks } from '../src/utils/localArchive.js'
+import { accountStorageKey, refreshAccountScope } from '../src/utils/storage/accountScope.js'
+import { changeBooks } from '../src/utils/storage/localArchive.js'
 
 const store = new Map()
 const storage = {
@@ -12,7 +12,7 @@ const storage = {
 }
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
 const { createOfflineQueue, enqueueOffline, useOfflineQueue } = await import('../src/composables/useOfflineQueue.js')
-const { bookKey, downloadBook, isBookId, isBookStale, listBooks } = await import('../src/utils/offline.js')
+const { bookKey, downloadBook, isBookId, isBookStale, listBooks } = await import('../src/utils/storage/offline.js')
 const { setPrivacySettings } = await import('../src/composables/usePrivacy.js')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const queueKey = () => accountStorageKey('vndbest_offline_queue')

@@ -1,4 +1,4 @@
-import { decodeList, encodeList } from '../utils/storedLists.js'
+import { decodeList, encodeList } from '../utils/storage/storedLists.js'
 import { titleSnapshot } from '../utils/title.js'
 /**
  * 最近浏览 Composable

@@ -1,8 +1,8 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { systemLabels } from '@/utils/collection'
-import { getLabelName } from '@/utils/ulistLabels'
+import { systemLabels } from '@/utils/collection/collection'
+import { getLabelName } from '@/utils/collection/ulistLabels'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useFavorites } from '@/composables/useFavorites'
 import { useWords } from '@/composables/useWords'

@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import * as labelUtils from '../src/utils/ulistLabels.js'
+import * as labelUtils from '../src/utils/collection/ulistLabels.js'
 import * as vue from 'vue'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createDetailRequests, mergeDetailPage } from '../src/utils/detailRequests.js'
-import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection.js'
+import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection/collection.js'
 import { useVnSections } from '../src/composables/useVnSections.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 

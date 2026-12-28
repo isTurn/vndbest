@@ -6,7 +6,7 @@ import { useBackgroundPicker } from '../src/composables/useBackgroundPicker.js'
 import * as Vue from 'vue'
 import { createI18n } from 'vue-i18n'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
-import * as settings from '../src/utils/persistedSettings.js'
+import * as settings from '../src/utils/storage/persistedSettings.js'
 import { useFavoriteSettings } from '../src/composables/useFavoriteSettings.js'
 
 const filename = 'Settings.vue'

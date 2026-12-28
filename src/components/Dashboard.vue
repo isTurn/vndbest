@@ -1,15 +1,15 @@
 <script setup>
 import { computed, ref, onBeforeUnmount } from 'vue'
 import { Icon } from '@iconify/vue'
-import { options } from '@/utils/options'
+import { options } from '@/utils/storage/options'
 import { usePlayLog, localDay } from '@/composables/usePlayLog'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useFavorites } from '@/composables/useFavorites'
 import { useFollowing } from '@/composables/useFollowing'
 import { useWords } from '@/composables/useWords'
-import { readListTasks } from '@/utils/syncTasks'
+import { readListTasks } from '@/utils/sync/syncTasks'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
-import { listLengthDrafts } from '@/utils/lengthVote'
+import { listLengthDrafts } from '@/utils/records/lengthVote'
 import { getImageAction } from '@/composables/usePrivacy'
 import { onIonViewWillEnter } from '@ionic/vue'
 const { books } = usePlayLog()

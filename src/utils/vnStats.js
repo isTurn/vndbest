@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { runHiddenPage } from './lengthVote'
+import { runHiddenPage } from './records/lengthVote'
 
 /**
  * 游戏详情页「统计」选项卡：用户评分分布（柱状图）。

@@ -5,9 +5,9 @@ import { Icon } from '@iconify/vue'
 import { onIonViewWillEnter } from '@ionic/vue'
 import { useWords } from '../composables/useWords.js'
 import { useToast } from '../composables/useToast.js'
-import { cacheManager, formatBytes } from '../utils/cacheManager.js'
-import { archive } from '../utils/localArchive.js'
-import { captureAccountScope, onAccountScopeChange, readAccountStorage } from '../utils/accountScope.js'
+import { cacheManager, formatBytes } from '../utils/storage/cacheManager.js'
+import { archive } from '../utils/storage/localArchive.js'
+import { captureAccountScope, onAccountScopeChange, readAccountStorage } from '../utils/storage/accountScope.js'
 
 const w = useWords(), { t } = useI18n(), { showToast } = useToast()
 const info = ref({}), clearing = ref(false), loading = ref(false)

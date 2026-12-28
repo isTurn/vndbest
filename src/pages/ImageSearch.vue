@@ -268,11 +268,11 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { getImageAction, privacySettings } from '@/composables/usePrivacy'
-import { searchByImage, prepareImageFile } from '@/utils/imageSearch'
-import { searchByImageOnSearchBox, prepareImageForSearchBox } from '@/utils/searchboxSearch'
+import { searchByImage, prepareImageFile } from '@/utils/search/imageSearch'
+import { searchByImageOnSearchBox, prepareImageForSearchBox } from '@/utils/search/searchboxSearch'
 import { getVnList } from '@/api/vndb'
 import { translateError } from '@/utils/errorMessage'
-import { pendingSharedImage } from '@/utils/sharedImage'
+import { pendingSharedImage } from '@/utils/search/sharedImage'
 
 defineOptions({ name: 'ImageSearch' })
 

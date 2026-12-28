@@ -2,9 +2,9 @@ import { ref, shallowRef } from 'vue'
 import {
   captureAccountScope, isCurrentAccountScope, onAccountScopeChange,
   readAccountStorage, writeAccountStorage
-} from '../utils/accountScope.js'
-import { bookKey, downloadBook, isBookId } from '../utils/offline.js'
-import { changeBooks } from '../utils/localArchive.js'
+} from '../utils/storage/accountScope.js'
+import { bookKey, downloadBook, isBookId } from '../utils/storage/offline.js'
+import { changeBooks } from '../utils/storage/localArchive.js'
 
 const key = 'vndbest_offline_queue'
 const reasons = ['storage', 'rate', 'download']

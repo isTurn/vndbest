@@ -1,16 +1,16 @@
 <script setup>
 import { ref } from 'vue'
 import { getAuthInfo } from '@/api/vndb'
-import { cacheManager } from '@/utils/cacheManager'
-import { captureAccountScope, accountStorageKey, isCurrentAccountScope } from '@/utils/accountScope'
-import { restoreScoped, exportScopedBackup } from '@/utils/backup'
-import { forgetMerge } from '@/utils/listMerge'
+import { cacheManager } from '@/utils/storage/cacheManager'
+import { captureAccountScope, accountStorageKey, isCurrentAccountScope } from '@/utils/storage/accountScope'
+import { restoreScoped, exportScopedBackup } from '@/utils/backup/backup'
+import { forgetMerge } from '@/utils/collection/listMerge'
 import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords, scopeLabel } from '@/composables/useWords'
-import { saveSecret, loadSecret, removeSecret } from '@/utils/deviceSecrets'
-import { forgetConnection } from '@/utils/davArchive'
-import { FOLLOWING_KEY } from '@/utils/following'
-import { readJson } from '@/utils/options'
+import { saveSecret, loadSecret, removeSecret } from '@/utils/storage/deviceSecrets'
+import { forgetConnection } from '@/utils/sync/davArchive'
+import { FOLLOWING_KEY } from '@/utils/collection/following'
+import { readJson } from '@/utils/storage/options'
 const w = useWords()
 const owner = captureAccountScope()
 const { timer } = usePlayLog()

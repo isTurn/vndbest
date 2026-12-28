@@ -1,7 +1,7 @@
 import { watch } from 'vue'
-import { options } from './options'
+import { options } from './storage/options'
 import { getImageAction } from '../composables/usePrivacy'
-import { diskCover } from './coverCache'
+import { diskCover } from './storage/coverCache'
 
 // Sample a small, already visible cover. Never fetch hidden or masked images.
 function sample(image) {

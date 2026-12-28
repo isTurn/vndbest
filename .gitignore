@@ -25,6 +25,10 @@ coverage/
 Thumbs.db
 
 # Editor directories and files
+/.zcode/
+/.roo/
+/vndbest-git-tools/
+__pycache__/
 .vscode/*
 !.vscode/extensions.json
 .idea

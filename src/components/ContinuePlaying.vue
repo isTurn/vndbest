@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
-import { options } from '@/utils/options'
+import { options } from '@/utils/storage/options'
 import { usePlayLog, totalTime, localDay } from '@/composables/usePlayLog'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useLocalCollection } from '@/composables/useLocalCollection'

@@ -3,9 +3,9 @@ import { computed, ref, watch, shallowRef } from 'vue'
 import Fuse from 'fuse.js'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useRecentViews } from '@/composables/useRecentViews'
-import { captureAccountScope, isCurrentAccountScope } from '@/utils/accountScope'
+import { captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
 import { getImageAction } from '@/composables/usePrivacy'
-import { listBooks } from '@/utils/offline'
+import { listBooks } from '@/utils/storage/offline'
 import { useWords } from '@/composables/useWords'
 const props = defineProps({ query: String, history: Array })
 const emit = defineEmits(['select'])
@@ -29,7 +29,7 @@ watch(() => props.query, async (value, _, cleanup) => {
   variant.value = ''
   if (!/[一-鿿]/.test(value)) return
   try {
-    converters ??= import('@/utils/chineseSearch').then(({ simplified, traditional }) => [simplified, traditional])
+    converters ??= import('@/utils/search/chineseSearch').then(({ simplified, traditional }) => [simplified, traditional])
     const [cn,tw] = await converters
     if (!current) return
     convert.value = cn

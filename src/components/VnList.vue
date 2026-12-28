@@ -5,19 +5,19 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import NovelActions from './NovelActions.vue'
 import { usePlayLog, totalTime } from '@/composables/usePlayLog'
-import { options } from '@/utils/options'
-import { preferredTitle, alternateTitle } from '@/utils/persistedSettings'
+import { options } from '@/utils/storage/options'
+import { preferredTitle, alternateTitle } from '@/utils/storage/persistedSettings'
 import BaseSelect from './BaseSelect.vue'
 import LanguageFlag from './LanguageFlag.vue'
 import { IonImg, IonSpinner } from '@ionic/vue'
 import { usePrivacy } from '@/composables/usePrivacy'
 import { useImageLoader } from '@/composables/useImageLoader'
 import { useListWindow } from '@/composables/useListWindow'
-import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/ulistLabels'
+import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/collection/ulistLabels'
 import SkeletonCard from './SkeletonCard.vue'
 import ErrorState from './ErrorState.vue'
 import { useUlistStatus } from '@/composables/useUlistStatus'
-import { getLengthVote, formatPlayTime, lengthVoteRevision, ensureAllMyLengthVotes } from '@/utils/lengthVote'
+import { getLengthVote, formatPlayTime, lengthVoteRevision, ensureAllMyLengthVotes } from '@/utils/records/lengthVote'
 
 const { getImageAction, privacySettings } = usePrivacy()
 const revealedCovers = ref(new Set())
@@ -425,7 +425,7 @@ function statusStyle(item) {
   return STATUS_STYLE[Number(lbl?.id)] || STATUS_STYLE[4]
 }
 
-// 每种收藏状态配一个语义化图标（映射表统一放在 utils/ulistLabels.js）
+// 每种收藏状态配一个语义化图标（映射表统一放在 utils/collection/ulistLabels.js）
 function statusIcon(item) {
   const lbl = getStatusLabel(item)
   if (!lbl) return null

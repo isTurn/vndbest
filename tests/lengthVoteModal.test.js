@@ -52,7 +52,7 @@ async function fixture(t, options = {}) {
     releases: [{ id: 'r999999', title: 'Synthetic release', released: '2020-01-01', languages: ['en'] }]
   })
   const dependencies = {
-    '@/utils/accountScope': {
+    '@/utils/storage/accountScope': {
       captureAccountScope: () => scope, isCurrentAccountScope: current => current === scope,
       onAccountScopeChange: () => () => {}
     },
@@ -60,10 +60,10 @@ async function fixture(t, options = {}) {
     '@iconify/vue': { Icon: { render: () => null } },
     '@/components/LanguageFlag.vue': { default: { render: () => null } },
     '@/composables/useToast': { useToast: () => ({ showToast: (...args) => toasts.push(args) }) },
-    '@/utils/linkOpener': {
+    '@/utils/browser/linkOpener': {
       openExternalUrl: (...args) => { calls.push(['open', ...args]); return options.open?.(...args) ?? Promise.resolve() }
     },
-    '@/utils/lengthVote': {
+    '@/utils/records/lengthVote': {
       getLengthVote: () => local,
       isLengthVoteDirty: entry => !!entry?.pending,
       saveLengthVote: (id, entry, current) => {
