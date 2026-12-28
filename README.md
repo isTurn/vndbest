@@ -1,35 +1,125 @@
 # VNDBest
 
 [![版本 1.2.1](https://img.shields.io/badge/version-1.2.1-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.2.1)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)](https://www.android.com/)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)](#安装与升级)
+[![main 分支检查](https://github.com/isTurn/vndbest/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/isTurn/vndbest/actions/workflows/test.yml)
 [![Vue 3.5](https://img.shields.io/badge/Vue-3.5-42b883.svg)](https://vuejs.org/)
 [![Capacitor 8](https://img.shields.io/badge/Capacitor-8-119EFF.svg)](https://capacitorjs.com/)
-[![许可证](https://img.shields.io/badge/license-未声明-lightgrey.svg)](#许可证)
 
-VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端。用中文查找视觉小说，追踪汉化和发售日期，整理收藏，记录每条路线的游玩进度。支持中文、英文和日文界面。
+VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端，支持中文、英文和日文界面。你可以用中文译名查找视觉小说，追踪汉化和发售日期，整理收藏，记录每条路线的进度。**无需登录即可使用本地收藏和游玩记录。**
 
-**[下载 1.2.1 APK](https://github.com/isTurn/vndbest/releases/download/v1.2.1/vndb-1.2.1.apk)** · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md) · [开发与构建](#开发与构建)
+**[下载 1.2.1 APK](https://github.com/isTurn/vndbest/releases/download/v1.2.1/vndb-1.2.1.apk)** · [发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.2.1) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
 
-需要 Android 7.0（API 24）及以上，包名为 `com.vndb`。使用本仓库 1.1.4 或 1.2.0 的用户可直接覆盖安装。旧版包名为 `com.cyancat.vndbest` 或签名不同时，请先导出可备份的数据，再迁移到新版。签名说明见[发布与签名](#发布与签名)。
+[安装与升级](#安装与升级) · [使用指南](#使用指南) · [收藏同步](#账号与收藏同步) · [备份与恢复](#离线与备份) · [隐私](#隐私与网络请求) · [截图](#截图) · [开发与构建](#开发与构建) · [许可证](#许可证)
+
+## 安装与升级
+
+最低系统版本为 Android 7.0（API 24），包名为 `com.vndb`。下载 APK 后，在 Android 文件管理器中打开安装包。若系统提示，请仅为打开该文件的应用授予安装权限。
+
+| 当前安装情况 | 升级到本仓库 1.2.1 的方式 |
+| --- | --- |
+| 本仓库发布的 1.1.4 或 1.2.0 | 三个版本的包名和签名证书一致，可直接覆盖安装。升级前建议先[导出备份](#离线与备份)。 |
+| 旧包名为 `com.cyancat.vndbest` | Android 会将它们视为两个应用。保留旧版，先导出可备份的数据，在新版导入并核对后再决定是否卸载旧版。 |
+| 包名相同但签名不同 | Android 会拒绝覆盖安装。先把备份保存到应用目录之外，确认文件可读后再卸载旧版。卸载会清除应用内数据。 |
+
+> **下载安全**　1.2.1 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
+
+## 使用指南
+
+### 查找作品与版本
+
+- **全局搜索**　输入中文译名或原文查看作品、发行版本和相关人物。输入 `v10957` 或粘贴 `https://vndb.org/v10957`，点按打开按钮即可直达详情。搜索历史保留最近 20 项，常用词可以固定。
+- **分类与筛选**　可搜索作品、版本、会社、职员、角色、标签和特征。作品可按标签组合、评分、票数、时长、发售时间和语言筛选。保存条件后可从首页复用，或开启新增结果提醒。
+- **以图搜作品**　在搜索页选择封面或截图，也可从 Android 相册分享图片。所选服务会收到图片。AnimeTrace 识别作品名后，应用再查询 VNDB。SearchBox 可返回作品和角色资料。
+- **跨站搜索**　内置 38 个站点，可切换原文、中文名、罗马音或作品编号。在「设置 → 偏好与数据 → 跨站搜索源」中可置顶、排序或停用站点。自定义搜索地址须使用 HTTPS 并包含 `{q}`，例如 `https://example.org/search?q={q}`。
+- **内置浏览器**　支持保留登录状态、将 VNDB 网页中文化，以及把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。
+
+### 作品对比与汉化追踪
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 比较不同作品 | 在作品详情点「加入对比」，或到首页「作品对比」输入编号、链接或收藏标题。默认最多 4 部，可调整为 2–10 部。左右滑动查看评分、时长、收藏状态和共同标签、声优、主创。 |
+| 比较同一作品的发行版本 | 在作品详情的版本列表中勾选 2–3 个版本，对照平台、语言和规格，也可只看差异。 |
+| 查找中文版本 | 首页「汉化动态」可看最近和即将发售的中文版本，按简繁、平台、官方或民间、是否为补丁筛选。可只看「本地想玩」或「本地收藏与追踪」。 |
+| 追踪某部作品 | 在作品详情点「追踪汉化」。如需通知，在「设置 → 偏好与数据 → 隐私与提醒」开启汉化提醒，并授予通知权限。 |
+
+### 收藏、关注与提醒
+
+- 本地收藏支持评分、笔记、自定义文件夹和智能收藏夹。列表可按多语言标题、罗马音和别名搜索，也可以从筛选结果或想玩列表中随机抽取作品。
+- 首页可调整模块顺序、显示数量和快捷入口。最近浏览保留 30 项。推荐榜单支持按综合、票数、年度、中文或冷门佳作浏览，也能按今晚、周末、长篇等条件挑选作品。
+- 关注会社、声优和主创后，可在「关注动态」查看新作。发售日历可按语言、平台和日期筛选，显示角色生日、作品周年和自设提醒，支持导出 `.ics` 文件。
+- 在「设置 → 偏好与数据」中可搜索选项，调整字号、字重、行距、强调色、OLED 模式和卡片字段。底部第三个标签可切换为列表、汉化、记录或发现。Android 还提供桌面小组件和长按图标快捷入口。
+
+### 账号与收藏同步
+
+1. 在 VNDB 网站登录，打开「My Profile → Applications」生成 API Token。检查收藏差异需要 `listread`，要写入 VNDB 列表还需要 `listwrite`。
+2. 在应用的「设置」页点「未登录」，输入 Token 登录。**本地收藏按账号和环境隔离**，游客、已登录账号、正式环境和沙盒环境看到的内容可能不同。若列表看起来为空，先核对当前账号和环境。
+3. 进入「设置 → 同步中心 → 双向收藏同步」，点「检查差异」。按字段选择保留本地或云端的状态、文件夹、评分、笔记和起止日期。上传自定义文件夹前，请在 VNDB 创建同名标签。
+4. 核对后再确认写入。开启自动同步后，应用只会自动处理已有同步基准、两端都存在且每个差异字段都能确定来源的作品。仅一端存在的作品或双方冲突的字段，仍需手动核对。
+
+收藏同步只处理列表字段。迁移游玩日志、搜索历史或偏好设置时，请使用[备份与恢复](#离线与备份)。汉化检查、自动收藏同步和自动上传 WebDAV 备份需要应用处于前台并联网，关闭应用后无法保证按时执行。
+
+### 游玩记录
+
+在作品详情启动计时器，或按日期补录时长。每条路线都可记录进度、评分和笔记。通知栏计时控制可在「偏好与数据 → 隐私与提醒」中开启。向 VNDB 提交时长投票还需在内置浏览器中登录对应账号，API Token 无法替代网页登录。
+
+「游玩统计」默认使用本地数据，可按需勾选「合并 VNDB 游戏库」。年度报告中，**通关数按通关日期统计，评分优先按评分日期统计**，没有评分日期时才用通关日期。同一作品有有效的每日时长日志时，统计不会再叠加该作的时长投票。支持查看跨年趋势、会社和主创偏好，导出年度十佳长图，或按月、季度和自选日期生成报告。
+
+### 离线与备份
+
+**离线阅读**　从首页「离线库」批量保存作品，可选角色、发行版本和封面。离线时仍能搜索已保存的资料、编辑本地收藏，联网后再核对同步。开启自动更新后，应用会在前台连接 Wi-Fi 时检查保存已满 30 天的资料。
+
+**换机或重装**　进入「设置 → 存储与缓存 → 管理备份」。先结束正在运行的计时器，再按用途选择导出范围。
+
+| 导出范围 | 适合的场景 | 主要内容 |
+| --- | --- | --- |
+| 当前账号和环境 | 只迁移一个账号或游客资料 | 本地收藏、文件夹、个人时长、独立日志、汉化追踪等。恢复时须匹配原账号和环境。 |
+| 设备共享数据 | 迁移通用偏好和默认日志 | 共享游玩日志、搜索历史、已保存的搜索和部分设置，不含账号私有收藏。 |
+| 完整设备备份 | 换机时保留多个账号的本地资料 | 本应用支持备份的各账号和设备共享数据。文件可能包含其他账号的私人记录，请妥善保管。 |
+
+- **导出**　普通 JSON 备份上限为 5 MiB。备份不含 API Token、登录凭据、网络缓存、离线资料库或正在运行的计时器。将文件复制到应用目录之外，换机后需重新登录并下载离线资料。
+- **恢复**　在「导入并恢复」中选择文件，核对预览和范围，再选「合并到本机」或「覆盖应用数据」。覆盖会替换所选范围内的数据，备份中缺失的项目也可能被清除。建议先导出当前数据。
+- **本机快照**　每日自动备份、手动导出完整备份和恢复前生成的快照共用最近 **5 份**的保留额度。开启自动备份后，应用在前台检查距上次快照是否已满 24 小时。卸载应用或清除应用数据会丢失本机快照。
+
+#### WebDAV 与加密导出
+
+两种 WebDAV 方式都使用 HTTPS，传输范围均为当前账号和环境。**HTTPS 保护传输过程，服务器上的备份文件是否加密取决于所选方式和口令。**
+
+| 入口 | 文件与凭据的处理方式 |
+| --- | --- |
+| WebDAV 手动备份 | 手动上传或下载，文件为明文。凭据只在面板打开期间使用。下载后先预览，再确认恢复。 |
+| 加密备份与 WebDAV 版本 | 填写加密口令后可加密导出或上传，**口令留空时远端文件为明文**。可设置仅 Wi-Fi、自动保存间隔和每台设备的版本保留数，也可选择在本机加密保存连接信息与口令。 |
+
+加密口令与 WebDAV 应用密码用途不同。请另行妥善保存加密口令，换机后解密仍需要它。若要迁移默认的共享游玩日志，请另行导出设备共享数据或完整设备备份。
+
+### 隐私与网络请求
+
+游玩日志默认在设备上共享。开启「偏好与数据 → 隐私与提醒 → 分账号使用独立日志」后可记录独立日志，切回即可查看共享日志。离线作品资料由本机同一环境的账号共享。列表、详情、截图和剧透可以分别设置显示规则。
+
+| 服务 | 何时使用、发送什么 |
+| --- | --- |
+| VNDB、Kana API 与图片服务 | 搜索和浏览时请求条目与图片。登录后可读取列表，确认同步或启用自动同步后可写入所选收藏字段。追踪检查也会请求相关条目。 |
+| GitHub Releases | 首页自动检查或在设置中手动检查新版本，按用户选择下载 APK。 |
+| `workers.hekinyan.vip/v1/translate` | 点按在线翻译时发送相应文本。 |
+| AnimeTrace 或 SearchBox | 以图搜索时向所选服务上传图片。请先裁掉截图中的个人信息。 |
+| 跨站搜索与外部链接 | 打开所选站点，搜索时传入标题或作品编号。 |
+| 用户配置的 WebDAV 服务器 | 使用连接凭据访问指定目录，上传、下载或管理备份文件。 |
 
 ## 截图
 
-### 1.2.0 新增页面
-
-| 汉化动态 | 作品对比 | 双向收藏同步 | 偏好与数据 |
-| --- | --- | --- | --- |
-| ![筛选官方中文版本](docs/screenshots/translations.jpg) | ![并排比较两部作品的评分、时长和中文支持](docs/screenshots/compare.jpg) | ![逐项选择本地或云端的评分、笔记与日期](docs/screenshots/merge.jpg) | ![调整字号、强调色和卡片字段](docs/screenshots/preferences.jpg) |
-
-- **汉化动态**　从首页查看最近发售和即将发售的中文版本。可只看本地想玩、收藏与追踪的作品，按简繁中文、平台、官方或民间版本、补丁筛选。点作品详情中的「追踪汉化」即可加入追踪。
-- **作品对比**　在作品详情点「加入对比」，也可在首页进入「作品对比」，输入作品编号、粘贴 VNDB 链接或搜索收藏标题。默认最多 4 部，可调至 2–10 部。左右滑动查看各作的评分、时长、个人收藏状态，以及共同标签、声优与主创。
-- **双向收藏同步**　进入「同步中心 → 双向收藏同步」，点「检查差异」，按字段选择保留本地或云端记录，再确认写入。启用自动同步后，应用会处理已对齐作品中仅一侧变更的字段。遇到双方冲突时，可在此手动选择。
-- **偏好与数据**　进入「设置 → 偏好与数据」，搜索选项，调整字号、字重、行距、强调色、OLED 模式和卡片内容。底部第三个标签可切换为列表、汉化、记录或发现。
+以下截图取自 1.2.0 的手机尺寸浏览器视口，收藏、游玩记录和同步差异使用示例数据。1.2.1 调整了部分布局。[截图生成方法](docs/screenshots/README.md)
 
 ### 首页与收藏
 
 | 首页仪表盘 | 收藏列表 | 作品详情 |
 | --- | --- | --- |
 | ![本月游玩概览、功能入口和最近浏览](docs/screenshots/home.jpg) | ![本地收藏、分组计数和列表搜索](docs/screenshots/list.jpg) | ![作品封面、评分和快捷操作](docs/screenshots/vn-detail.jpg) |
+
+### 汉化、对比与同步
+
+| 汉化动态 | 作品对比 | 双向收藏同步 | 偏好与数据 |
+| --- | --- | --- | --- |
+| ![筛选官方中文版本](docs/screenshots/translations.jpg) | ![并排比较两部作品的评分、时长和中文支持](docs/screenshots/compare.jpg) | ![逐项选择本地或云端的评分、笔记与日期](docs/screenshots/merge.jpg) | ![调整字号、强调色和卡片字段](docs/screenshots/preferences.jpg) |
 
 ### 游玩与统计
 
@@ -58,65 +148,24 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端。用中文
 
 </details>
 
-截图来自 1.2.0 的手机尺寸浏览器视口，收藏、游玩记录和同步差异使用示例数据。[截图生成方法](docs/screenshots/README.md)
-
-## 使用指南
-
-### 查找作品与版本
-
-- **全局搜索**支持中文译名、原文、作品编号和 VNDB 链接。输入「幸福噩梦」可同时查看作品、版本及关联角色和职员。输入 `v10957` 可直达作品详情。搜索历史保留最近 20 项，支持固定常用词。
-- **分类与筛选**覆盖作品、版本、会社、人物、角色、标签和特征。作品可按标签组合、评分、票数、时长、发售时间和语言筛选。保存条件后可从首页复用，或开启新增结果提醒。
-- **以图搜作品**可从搜索页选择封面或截图，也可从 Android 相册分享图片到应用。AnimeTrace 识别作品名后再查询 VNDB，SearchBox 可同时返回角色和作品资料。
-- **作品详情**可查看简介、标签、评分分布、角色、主创、截图、系列关系和相似作品。发行版本按语言分组，可勾选 2–3 个版本对照平台、语言和规格。角色、会社、职员及标签均有独立详情页。
-- **跨站搜索**内置 38 个站点，涵盖资源、攻略与补丁、数据库和社区。可切换原文、中文名、罗马音或 VN 编号。在「偏好与数据 → 跨站搜索源」中可置顶、排序、停用站点，或用 `https://example.org/search?q={q}` 格式添加搜索地址。
-- **内置浏览器**可保留登录状态、将 VNDB 网页中文化，并把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。
-
-### 收藏、关注与提醒
-
-- 游客可使用本地收藏、评分、笔记、自定义文件夹和游玩记录。列表显示各状态的作品数，支持多语言标题、罗马音和别名搜索。筛选面板可保存智能收藏夹，也能从筛选结果或想玩列表中随机抽取作品。
-- 使用 VNDB API Token 登录后可查看 VNDB 列表。检查收藏差异需要 `listread`，写入云端还需要 `listwrite`。上传自定义文件夹前，请在 VNDB 创建同名标签。同步中心可查看待处理任务、失败重试和离线下载进度。
-- 首页可调整模块顺序、显示数量与预设。最近浏览保留 30 项。推荐榜单可按综合、票数、年度、中文或冷门佳作浏览，也可以按今晚、周末、长篇等条件挑选作品。
-- 关注会社、声优和主创后，可集中查看新作动态。发售日历可按语言、平台和日期筛选，显示角色生日、作品周年及自设提醒，并导出 `.ics` 文件。
-- 在「偏好与数据 → 隐私与提醒」中开启汉化提醒或通知栏计时控制，并授予通知权限。自动检查会在应用处于前台且联网时进行。Android 还提供桌面小组件和长按图标快捷入口。
-
-### 游玩记录
-
-在作品详情启动计时器，或按日期补录时长。可为每条路线记录进度、评分和笔记。向 VNDB 提交游玩时长投票时，还需在内置浏览器中登录对应账号。
-
-「游玩统计」默认使用本地数据，可按账号选择合并 VNDB 游戏库。年度报告优先按评分日期统计，缺少评分日期时采用通关日期。时长优先使用每日日志。可查看跨年趋势、会社和主创偏好，导出年度十佳长图，或按月、季度和自选日期生成报告。
-
-### 离线与备份
-
-- **离线资料库**可批量保存作品，按需下载角色、发行版本和封面。离线时仍可搜索资料、编辑本地收藏，联网后再核对同步。可设置图片缓存上限，或在 Wi-Fi 下更新已保存满 30 天的资料。
-- **本地备份**支持导出当前账号与环境的私有数据、设备共享数据或完整设备数据。恢复时可选择合并或覆盖。每日自动备份和回滚快照保留最近 5 份。换机前请把导出的文件保存到其他设备或云盘。
-- **加密与 WebDAV**支持加密导出当前账号、解密导入，以及按设备保存多个备份版本。使用 HTTPS WebDAV 服务时，可选择仅 Wi-Fi、自动保存间隔和版本保留数量。连接信息与口令可选择在本机加密保存。
-
-### 隐私与网络请求
-
-本地收藏、文件夹和个人时长按账号及正式或沙盒环境分别存储。游玩日志默认在设备上共享，可在偏好中开启分账号日志。离线作品资料在本机同一环境的账号间共享。备份文件排除 API Token、登录凭据和网络缓存。应用可分别配置列表、详情、截图和剧透的显示规则。
-
-| 服务 | 用途 |
-| --- | --- |
-| VNDB、Kana API 与图片服务 | 浏览、加载图片、同步收藏、查询评分和时长投票，以及检查已开启的追踪任务 |
-| GitHub Releases | 首页检查更新、设置中手动检查和下载 APK |
-| `workers.hekinyan.vip/v1/translate` | 点按翻译时发送相应文本 |
-| AnimeTrace 或 SearchBox | 以图搜索时向所选服务发送图片 |
-| 跨站搜索与外部链接 | 打开选定站点，搜索时传入标题或作品编号 |
-| 用户配置的 WebDAV 服务器 | 连接、上传、下载和管理备份版本 |
-
 ## 开发与构建
 
-项目使用 Vue 3、Vite、Ionic Vue 和 Capacitor 8。开发环境建议使用 Node.js 22.12+ 或 24 LTS。构建 Android 还需要 JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0。
+以下步骤针对 `main` 分支。要查看与已发布 APK 对应的源码，请切换到 [v1.2.1 标签](https://github.com/isTurn/vndbest/tree/v1.2.1)。
 
 ### 本地运行与测试
 
+项目使用 Vue 3、Vite、Ionic Vue 和 Capacitor 8。建议使用 Node.js 22.12+ 或 24 LTS。克隆仓库后，在根目录执行以下命令。
+
 ```bash
 npm ci
-node scripts/build-vndb-translator.cjs
 npm run dev
 ```
 
-安装依赖时，`postinstall` 会自动应用内置浏览器补丁。开发服务器将 `/api/vndb` 代理至 VNDB Kana API。网页环境可预览主要页面，内置浏览器、通知和桌面组件等功能依赖 Android 原生插件。
+`npm ci` 的 `postinstall` 会自动应用 Android 内置浏览器补丁。仓库已包含生成好的中文化脚本。只有更新 [用户脚本或词典](scripts/vendor) 时，才需要运行 `node scripts/build-vndb-translator.cjs` 并提交更新后的 `public/vndb-translator.js`。
+
+开发服务器将 `/api/vndb` 和 `/api/vndb-sandbox` 分别代理到正式和沙盒 API。网页可预览主要页面，Android 内置浏览器补丁、通知栏控制和桌面小组件需要在设备或模拟器上验证。
+
+在另一个终端从根目录运行检查。浏览器测试可使用与 CI 相同的 Python 3.12。首次运行需安装 Playwright 和 Chromium。
 
 ```bash
 npm run verify
@@ -125,23 +174,43 @@ python -m playwright install chromium
 npm run test:browser
 ```
 
-`npm run verify` 依次执行 ESLint、渐进式类型检查、单元与回归测试、Vue 组件编译、加载性能检查、网页构建、版本一致性检查和脚本体积检查。`npm run test:browser` 会自动占用并释放本机 4178 端口。可用 `npm run test:browser -- navigation` 单独运行导航场景。README 截图脚本默认使用 5188 端口。参见[架构与测试说明](docs/architecture.md)和[截图与示例数据](docs/screenshots/README.md)。
+- `npm run verify` 执行 ESLint、类型检查、单元与回归测试、Vue 组件编译、加载性能检查、网页构建、版本一致性检查和脚本体积检查。
+- `npm run test:browser` 单独执行浏览器测试，会自行启动服务，请留出 `127.0.0.1:4178`。可用 `npm run test:browser -- navigation` 只跑导航场景。Linux CI 使用 Ubuntu 24.04 和 `python -m playwright install --with-deps chromium`。
+- [README 截图工具](docs/screenshots/README.md)另需 Pillow 和运行在 5188 端口的开发服务器。更多说明见[贡献指南](CONTRIBUTING.md)和[架构与验证](docs/architecture.md)。
 
 ### 构建 Android APK
 
-每次更新网页代码后，在仓库根目录重新生成并同步资源。Capacitor 同步时也会生成原生插件清单。
+先安装 JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0，并配置 Android SDK 路径。完成 `npm ci` 后，从仓库根目录执行以下命令。每次修改网页代码后都要重新构建并同步，确保 APK 包含最新资源。
 
 ```bash
 npm run build
 npx cap sync android
 npm run check:android
 cd android
-./gradlew assembleDebug
 ```
 
-Windows PowerShell 使用 `.\gradlew.bat assembleDebug`。调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。配置签名后，在 `android/` 下运行 `./gradlew assembleRelease`，产物为 `app/build/outputs/apk/release/app-release.apk`。Release 启用了 R8 压缩与资源裁剪。
+在 `android/` 目录中按终端选择一条命令。
 
-Android 的内置浏览器工具栏按钮、下载分发和 `MainActivity` 注册的本地插件依赖 Java 实现。网页预览和 iOS 工程不应用这些 Java 补丁。仓库也保留 iOS 工程。在 macOS 上安装 Xcode 后，可从根目录执行 `npx cap sync ios` 和 `npx cap open ios`。
+| 终端 | 构建调试包 |
+| --- | --- |
+| macOS / Linux | `./gradlew :app:assembleDebug` |
+| Windows PowerShell | `.\gradlew.bat :app:assembleDebug` |
+
+调试包位于仓库根目录下的 `android/app/build/outputs/apk/debug/app-debug.apk`。调试版与发布版使用相同包名，建议在模拟器或独立测试设备上安装，避免影响日常数据。
+
+配置[发布签名](#发布与签名)后，将上面的任务名替换为 `:app:assembleRelease`。发布包启用 R8 压缩和资源裁剪，输出到 `android/app/build/outputs/apk/release/app-release.apk`。
+
+### iOS 工程
+
+仓库保留了 iOS 工程。使用安装了 Xcode 的 macOS，在仓库根目录完成 `npm ci` 后执行以下命令。
+
+```bash
+npm run build
+npx cap sync ios
+npx cap open ios
+```
+
+当前 [CI](.github/workflows/test.yml) 覆盖网页、Chromium 和 Android。iOS 构建需在 Xcode 中单独验证，Android 的 Java 插件和浏览器补丁不适用于 iOS。
 
 ### 代码导航
 
@@ -158,28 +227,42 @@ Android 的内置浏览器工具栏按钮、下载分发和 `MainActivity` 注�
 
 ## 发布与签名
 
-1.2.1 沿用 1.2.0 的历史兼容签名。仓库中的 `android/app/debug.keystore` 是公开密钥，任何人都能用它签名。请从[本仓库的 Releases](https://github.com/isTurn/vndbest/releases) 下载安装包，可对照发布附件的 SHA-256 核验文件。
+1.2.1 沿用 1.2.0 的历史兼容签名。仓库中的 `android/app/debug.keystore` 包含公开可用的签名私钥，其他人也能用它签名。核验下载文件时，请将计算结果与 [GitHub 发布附件](https://github.com/isTurn/vndbest/releases/tag/v1.2.1)的 **APK 文件摘要** 对照。文件摘要和签名证书指纹是两个不同的值。
+
+`vndb-1.2.1.apk` 的 SHA-256 为
+
+```text
+9c7c1b18cd14da86e414354dfca7e8bf49eae66598604434eabb84ade8631068
+```
+
+在下载目录中执行对应命令。若摘要不一致，请停止安装并重新核对下载来源和版本。
+
+| 系统 | 计算 SHA-256 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\vndb-1.2.1.apk` |
+| macOS | `shasum -a 256 vndb-1.2.1.apk` |
+| Linux | `sha256sum vndb-1.2.1.apk` |
 
 <details>
 <summary>维护者构建与发布说明</summary>
 
-- 版本号需同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.1 对应 `1020100`。
-- 本地使用独立签名时，配置 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。历史兼容构建可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`，此开关与独立签名变量互斥，且仅在 CI 之外生效。更换签名会影响已安装用户覆盖升级。
-- [测试工作流](.github/workflows/test.yml) 在推送到 main 或向 main 提交拉取请求时执行网页、浏览器和 Android 检查，也可手动运行。[发布工作流](.github/workflows/release.yml) 由 `v*` 标签推送触发，复用上述检查，确认标签与项目版本一致后读取 `docs/release-notes/<版本>.md`，并校验 APK 签名后上传到 GitHub Releases。
-- CI 需要配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256` 五项 Secrets。签名材料缺失或指纹不匹配时工作流会停止。
-- 如只需修改已发布版本的说明，更新对应的 Markdown 文件并推送到 main。[说明同步工作流](.github/workflows/sync-release-notes.yml) 会更新已有 Release 的正文。
+1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.1 对应 `1020100`。
+2. **配置签名。** 本地发布构建使用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。如需复现历史兼容构建，可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`。该开关仅在 CI 之外且未配置独立签名变量时生效。更换证书前应考虑现有用户的升级路径。
+3. **区分测试与发布。** 推送到 `main` 或向 `main` 提交拉取请求会运行[测试工作流](.github/workflows/test.yml)。推送 `v*` 标签才会触发 [APK 发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.2.1`。发布流程复用测试，校验签名并上传 APK。
+4. **配置发布工作流的 Secrets。** 需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256`。最后一项是签名证书指纹。普通测试无需配置发布签名。发布后请同步核对 README 的版本、下载链接和文件摘要。
+5. **仅更正发布说明。** 修改对应的 `docs/release-notes/<版本>.md` 并推送到 `main`，[说明同步工作流](.github/workflows/sync-release-notes.yml)会更新已有 Release 的正文，保留原 APK。
 
 </details>
 
 ## 来源与致谢
 
-本项目 fork 自 [Cyancat000/vndbest](https://github.com/Cyancat000/vndbest)，由 [isTurn](https://github.com/isTurn/vndbest) 与 [Hatsube01](https://github.com/Hatsube01) 继续维护和发布。VNDBest 是独立开发的第三方客户端，资料来自 VNDB 及其贡献者。[VNDB 使用条款](https://vndb.org/d17)
+本项目 fork 自 [Cyancat000/vndbest](https://github.com/Cyancat000/vndbest)，由 [isTurn](https://github.com/isTurn/vndbest) 与 [Hatsube01](https://github.com/Hatsube01) 继续维护和发布。作品资料来自 VNDB 及其贡献者。使用数据前请阅读 [VNDB 数据许可](https://vndb.org/d17#4)。
 
 | 第三方资源 | 用途 |
 | --- | --- |
 | [VNDB优先原文和中文化 v5.0.1](https://greasyfork.org/zh-CN/scripts/442355) | 内置浏览器中的 VNDB 中文界面 |
 | [VNDBTranslatorLib v5.0.0](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 中文化脚本使用的翻译词典 |
-| [VNDB跨站搜索 v2.8.0](https://greasyfork.org/zh-CN/scripts/600569) | 跨站搜索的站点与搜索规则来源 |
+| [VNDB跨站搜索 v2.8.0](https://sleazyfork.org/zh-CN/scripts/600569) | 跨站搜索的站点与搜索规则来源 |
 
 ## 许可证
 
