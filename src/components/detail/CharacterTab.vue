@@ -116,11 +116,8 @@ const showTraitSexual = defineModel('showTraitSexual')
           </div>
 
           <!-- 各种身体三围与信息 (点击展开/收起) -->
-          <div
-            @click="toggleCharExpansion(char.id)"
-            class="cursor-pointer"
-          >
-            <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-neutral-400 dark:text-neutral-500 font-medium">
+          <div>
+            <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-neutral-400 dark:text-neutral-500 font-medium cursor-pointer" @click="toggleCharExpansion(char.id)">
               <span v-if="char.sex">{{ t('vn.characters.gender') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ translateGender(char.sex) }}</strong></span>
               <span v-if="char.age">{{ t('vn.characters.age') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.age }}</strong></span>
               <span v-if="char.blood_type">{{ t('vn.characters.blood_type') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold uppercase">{{ char.blood_type }}</strong></span>
@@ -136,7 +133,7 @@ const showTraitSexual = defineModel('showTraitSexual')
             <!-- 角色简述 -->
             <div v-if="char.description || (char.traits && char.traits.length > 0)">
               <DescriptionView v-if="char.description && expandedCharIds.has(char.id)" :text="char.description" translatable />
-              <p v-else-if="char.description" class="ui-note line-clamp-2">{{ visibleDescription(char.description) }}</p>
+              <button v-else-if="char.description && visibleDescription(char.description)" type="button" class="ui-note line-clamp-2 text-left w-full" @click="toggleCharExpansion(char.id)">{{ visibleDescription(char.description) }}</button>
 
               <!-- 角色特征标签 (Traits) - 仅在展开时显示 -->
               <div
@@ -174,9 +171,11 @@ const showTraitSexual = defineModel('showTraitSexual')
                 </div>
               </div>
 
-              <div class="flex justify-end mt-0.5">
-                <Icon :icon="expandedCharIds.has(char.id) ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3 w-3 text-neutral-300 dark:text-neutral-600" />
-              </div>
+              <button type="button" class="flex w-full items-center justify-end gap-1 min-h-9 text-xs text-[var(--accent-ink)]"
+                :aria-expanded="expandedCharIds.has(char.id)" @click="toggleCharExpansion(char.id)">
+                {{ expandedCharIds.has(char.id) ? t('vn.collapse') : t('vn.expand') }}
+                <Icon :icon="expandedCharIds.has(char.id) ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3 w-3" />
+              </button>
             </div>
           </div>
         </div>

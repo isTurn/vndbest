@@ -32,7 +32,8 @@ const modes = computed(() => [
 ])
 watch(translated, value => { mode.value = value ? 'translation' : 'original' })
 watch(() => props.text, () => { reader.value = false; mode.value = 'original'; revealed.value = {} })
-const spoilerLabel = computed(() => w('剧透内容 · 点击展开','Spoiler · Reveal','ネタバレ・表示'))
+const spoilerLabel = computed(() => w('展开剧透内容','Reveal spoiler','ネタバレを表示'))
+const hideLabel = computed(() => w('收起剧透内容','Hide spoiler','ネタバレを隠す'))
 const spoilers = computed(() => descriptionParts(props.text).filter(part => part.spoiler))
 const canTranslate = computed(() => props.translatable && !!visibleDescription(props.text))
 const spoilerOnly = computed(() => props.translatable && !canTranslate.value && spoilers.value.length && descriptionParts(props.text).every(part => part.spoiler))
@@ -75,7 +76,7 @@ async function copy(text) {
     <div v-for="(part, index) in (spoilerOnly ? [] : paragraphs)" :key="index" class="description-columns" :class="{ 'description-compare': mode === 'both' && translated }">
       <section v-if="mode !== 'translation' || !translated" class="min-w-0">
         <h3 v-if="mode === 'both' && translated && !index" class="ui-eyebrow">{{ modes[0][1] }}</h3>
-        <div class="description-prose selectable-text" v-html="parseBBCode(part.raw, { spoilerLabel })" />
+        <div class="description-prose selectable-text" v-html="parseBBCode(part.raw, { spoilerLabel, hideLabel })" />
         <button v-if="settings && visibleDescription(part.raw)" class="copy-paragraph" type="button" @click="copy(visibleDescription(part.raw))">{{ w('复制原文','Copy original','原文をコピー') }}</button>
       </section>
       <section v-if="translated && mode !== 'original'" class="min-w-0">
@@ -85,8 +86,8 @@ async function copy(text) {
       </section>
     </div>
     <template v-if="(mode === 'translation' && translated) || spoilerOnly">
-      <details v-for="(part, index) in spoilers" :key="index" class="reader-spoiler" @toggle="revealed[index] = $event.target.open">
-        <summary>{{ spoilerLabel }}</summary>
+      <details v-for="(part, index) in spoilers" :key="part.raw + index" class="reader-spoiler" @toggle="revealed[index] = $event.target.open; $event.target.open && emit('expand')">
+        <summary><span class="show-spoiler">{{ spoilerLabel }}</span><span class="hide-spoiler">{{ hideLabel }}</span></summary>
         <DescriptionView v-if="revealed[index]" :text="part.raw" translatable nested />
       </details>
     </template>

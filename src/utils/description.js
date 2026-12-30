@@ -2,8 +2,11 @@ const escape = text => String(text).replace(/[&<>"']/g, value => ({ '&': '&amp;'
 const tags = { b: 'strong', i: 'em', u: 'u', s: 's', quote: 'blockquote', list: 'ul', li: 'li' }
 
 // Generate fixed markup only. Escape all user text, labels and URL attributes.
-export function parseBBCode(text, { spoilerLabel = 'Spoiler · Reveal' } = {}) {
+export function parseBBCode(text, { spoilerLabel = 'Spoiler · Reveal', hideLabel } = {}) {
   if (!text) return ''
+  const summary = hideLabel
+    ? '<span class="show-spoiler">' + escape(spoilerLabel) + '</span><span class="hide-spoiler">' + escape(hideLabel) + '</span>'
+    : escape(spoilerLabel)
   const source = String(text)
   const tokens = /\[(\/?)(b|i|u|s|quote|spoiler|list|li|url)(?:=([^\]\r\n]*))?\]/gi
   const stack = []
@@ -20,7 +23,7 @@ export function parseBBCode(text, { spoilerLabel = 'Spoiler · Reveal' } = {}) {
     }
     if (stack.length >= 32) {
       if (name === 'spoiler') {
-        result += '<details><summary>' + escape(spoilerLabel) + '</summary>' + escape(source.slice(cursor)) + '</details>'
+        result += '<details><summary>' + summary + '</summary>' + escape(source.slice(cursor)) + '</details>'
         cursor = source.length
         break
       }
@@ -36,7 +39,7 @@ export function parseBBCode(text, { spoilerLabel = 'Spoiler · Reveal' } = {}) {
       cursor = end + 6
       tokens.lastIndex = cursor
     } else if (name === 'spoiler') {
-      result += '<details><summary>' + escape(spoilerLabel) + '</summary>'
+      result += '<details><summary>' + summary + '</summary>'
       stack.push({ name, end: '</details>' })
     } else {
       const tag = name === 'list' && argument === '1' ? 'ol' : tags[name]

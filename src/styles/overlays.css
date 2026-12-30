@@ -58,7 +58,12 @@
 .description-prose li { white-space: pre-wrap; padding-block: .2rem; }
 .description-prose details { white-space: pre-wrap; padding: .65rem .8rem; margin-block: .75rem; border-radius: .8rem; border: 1px solid var(--line); }
 .description-prose summary { cursor: pointer; color: var(--accent-ink); font-size: .8125rem; font-weight: 600; }
-.description-prose details[open] summary { margin-bottom: .6rem; }
+.description-view details[open] > summary { margin-bottom: .6rem; }
+.description-view details:not([open]) > summary > .hide-spoiler,
+.description-view details[open] > summary > .show-spoiler { display: none; }
+.description-view details > summary { min-height: 2.75rem; padding-block: .65rem; }
+.description-view .description-prose details { padding-block: 0; }
+.description-view .description-prose details[open] { padding-bottom: .65rem; }
 .description-error { color: #be3455; font-size: .8125rem; padding-block: .5rem; overflow-wrap: anywhere; }
 .dark .description-error { color: #f99db1; }
 .app-sheet-enter-active, .app-sheet-leave-active { transition: opacity .18s ease; }
