@@ -23,7 +23,7 @@ import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { IonPage, IonContent, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
-import { useDescriptionTranslation, requestTranslation } from '@/composables/useDescriptionTranslation'
+import { useDescriptionTranslation, useQuoteTranslations } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 
 const route = useRoute()
@@ -64,7 +64,7 @@ const vaError = ref('')
 const quotes = ref([])
 const quotesLoading = ref(false)
 const quotesError = ref(null)
-const quoteTranslations = ref({})
+const { quoteTranslations, resetQuoteTranslations, translateQuote } = useQuoteTranslations(requests, locale, t, CapacitorHttp)
 
 const translation = useDescriptionTranslation(() => character.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
 const { loading: translationLoading, reset: resetDescriptionTranslation } = translation
@@ -123,57 +123,6 @@ const translateTraitGroup = (groupName) => {
 // 翻译角色类型关系
 const translateCharRole = (role) => {
   return t(`metadata.role.${role.toLowerCase()}`) || role
-}
-
-const resetQuoteTranslations = () => {
-  for (const id of Object.keys(quoteTranslations.value)) requests.invalidate(`quote:${id}`)
-  quoteTranslations.value = {}
-}
-
-const translateQuote = async (quote) => {
-  if (!requests.activeId()) return
-  const sourceText = (quote?.quote || '').trim()
-  if (!sourceText || !quote?.id) return
-
-  const current = quoteTranslations.value[quote.id] || {}
-  if (current.loading) return
-  const owns = requests.begin(`quote:${quote.id}`, () => locale.value)
-
-  quoteTranslations.value = {
-    ...quoteTranslations.value,
-    [quote.id]: {
-      translated: current.translated || '',
-      error: '',
-      loading: true,
-      sourceText
-    }
-  }
-
-  try {
-    const content = await requestTranslation(CapacitorHttp, locale.value, sourceText, t('vn.translation.empty'))
-    if (!owns()) return
-    quoteTranslations.value = {
-      ...quoteTranslations.value,
-      [quote.id]: {
-        translated: content,
-        error: '',
-        loading: false,
-        sourceText
-      }
-    }
-  } catch (err) {
-    if (!owns()) return
-    console.error('角色摘录翻译失败:', err)
-    quoteTranslations.value = {
-      ...quoteTranslations.value,
-      [quote.id]: {
-        translated: current.translated || '',
-        error: err?.response?.data?.error || err?.message || t('vn.translation.failed'),
-        loading: false,
-        sourceText
-      }
-    }
-  }
 }
 
 const visibleInstances = computed(() => (character.value?.vns || []).filter(vn => (vn.spoiler || 0) <= traitSpoilerLevel.value))
@@ -825,6 +774,7 @@ watch(locale, () => {
                   class="inline-flex items-center justify-center rounded-md border border-neutral-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900 p-1.5 text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
                 >
                   <Icon :icon="quoteTranslations[quote.id]?.loading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': quoteTranslations[quote.id]?.loading }" />
+                  <small class="ml-1" aria-hidden="true">ZVO</small>
                 </button>
                 <div @click="copyQuote(quote)" class="flex items-center gap-1.5">
                   <template v-if="copiedQuoteId === quote.id">

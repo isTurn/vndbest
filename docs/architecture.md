@@ -42,7 +42,7 @@
 - `collection/releaseChanges.js` 每组最多检查 40 部作品，全部页面成功后才发布变更。失败后在同一次运行中最多保留一小时的分页进度，账号或追踪范围变化会使进度失效。`backgroundTasks.js` 处理前台任务。Android 的 `DeviceSettingsPlugin` 和 `ReleaseWorker` 使用 WorkManager 检查公开信息，无需后台登录或保存 API Token。
 - Android 的 MaintenanceWorker 通过本地 maintenance.html 复用相同来源的 WebView 存储。后台维护入口不注册原生桥，按当前环境读取过期离线资料，只有明确开启后台备份的账号才会读取保存的 WebDAV 连接。
 - 前台 WebDAV 双向同步由 davArchive.js 调度。davMirror.js 保留每个账号、环境和连接的上次同步基线，davDelta.js 使用强 ETag 和条件写入发布增量。接收变更前创建快照，删除和冲突需用户选择。
-- `desktop/Program.cs` 在 WebView2 中按构建文件清单提供本地页面。请求仅转发到 VNDB 正式与沙盒接口、封面服务和已支持的 Bangumi、Steam 和 DLsite 公开查询地址。仅 Kana 请求可带账号令牌，不转发浏览器 Cookie，外部链接通过系统打开。
+- `desktop/Program.cs` 在 WebView2 中按构建文件清单提供本地页面。请求仅转发到 VNDB 正式与沙盒接口、封面服务、已支持的 Bangumi、Steam 和 DLsite 公开查询地址，以及 ZVO 两个固定的翻译接口。翻译仅允许 POST 表单请求。仅 Kana 请求可带账号令牌，不转发浏览器 Cookie，外部链接通过系统打开。
 
 ## 本地和 CI 验证
 

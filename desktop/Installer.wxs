@@ -3,14 +3,18 @@
            UpgradeCode="2C235C71-5C56-4D33-9930-40133FCA3A3F" Scope="perMachine">
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of VNDBest is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="VNDBest.exe" SourceFile="$(Payload)\VNDBest.exe" />
+    <Property Id="ARPPRODUCTICON" Value="VNDBest.exe" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="VNDBest" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
     <Feature Id="Main" Title="VNDBest" Level="1">
       <Component Directory="INSTALLFOLDER">
         <File Id="Client" Source="$(Payload)\VNDBest.exe" KeyPath="yes">
-          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="VNDBest" Advertise="yes" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="VNDBest" Advertise="yes" WorkingDirectory="INSTALLFOLDER" Icon="VNDBest.exe" IconIndex="0" />
+          <Shortcut Id="Desktop" Directory="DesktopFolder" Name="VNDBest" Advertise="yes" WorkingDirectory="INSTALLFOLDER" Icon="VNDBest.exe" IconIndex="0" />
         </File>
       </Component>
       <Files Directory="INSTALLFOLDER" Include="$(Payload)\**">

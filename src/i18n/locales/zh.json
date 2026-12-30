@@ -446,11 +446,16 @@
     "length_from_votes": "{category} ({duration}，{count}人投票)",
     "description": "简介",
     "translation": {
-      "title": "AI 翻译",
+      "title": "ZVO 翻译",
       "action": "翻译简介",
       "retranslate": "重新翻译",
       "loading": "翻译中...",
       "failed": "翻译失败，请稍后重试",
+      "denied": "翻译服务授权失败，请稍后再试。",
+      "limited": "翻译请求过于频繁，请稍后再试。",
+      "timeout": "翻译请求超时，请重试。",
+      "unavailable": "翻译服务暂时不可用，请稍后再试。",
+      "network": "无法连接翻译服务，请检查网络。",
       "empty": "未获取到翻译结果"
     },
     "relations": "相关作品",

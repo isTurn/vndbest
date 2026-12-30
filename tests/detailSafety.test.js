@@ -8,7 +8,7 @@ import { createDetailRequests, mergeDetailPage } from '../src/utils/detailReques
 import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection/collection.js'
 import { useVnSections } from '../src/composables/useVnSections.js'
 import { visibleTraits } from '../src/utils/characterMatches.js'
-import { useDescriptionTranslation, requestTranslation } from '../src/composables/useDescriptionTranslation.js'
+import { useDescriptionTranslation, useQuoteTranslations } from '../src/composables/useDescriptionTranslation.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
 const names = ['Vn', 'Character', 'Release', 'Producer', 'Staff', 'Tag', 'Trait']
@@ -29,7 +29,7 @@ function mount(name, expose, overrides = {}) {
   const empty = async () => ({ results: [], more: false })
   const mocks = {
     ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
-    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, requestTranslation, visibleTraits,
+    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, useQuoteTranslations, visibleTraits,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),
     useI18n: () => ({ t: key => key, locale }),
     useTranslation: () => ({}), useImageLoader: () => ({}),
@@ -228,14 +228,14 @@ for (const name of ['Vn', 'Character', 'Tag', 'Trait']) test(`${name} translatio
   const pending = component.state.translation.translate()
   component.locale.value = 'ja'
   component.locale.value = 'en'
-  calls[0].resolve({ data: { choices: [{ message: { content: 'OLD' } }] } })
+  calls[0].resolve({ status: 200, data: { result: 1, text: ['OLD'] } })
   await pending
   const translated = component.state.translation.translated
   const loading = component.state.translation.loading
   assert.equal(translated.value, '')
   assert.equal(loading.value, false)
   const retry = component.state.translation.translate()
-  calls[1].resolve({ data: { choices: [{ message: { content: 'NEW' } }] } })
+  calls[1].resolve({ status: 200, data: { result: 1, text: ['NEW'] } })
   await retry
   assert.equal(translated.value, 'NEW')
   component.dispose()
@@ -370,9 +370,9 @@ for (const name of ['Vn', 'Character']) test(`${name} quote translations cannot 
   component.route.params.id = `${name[0].toLowerCase()}2`
   await flush()
   const current = component.state.translateQuote({ id: 'q1', quote: 'new text' })
-  requests[2].resolve({ data: { choices: [{ message: { content: 'NEW' } }] } })
+  requests[2].resolve({ status: 200, data: { result: 1, text: ['NEW'] } })
   await current
-  requests[1].resolve({ data: { choices: [{ message: { content: 'OLD' } }] } })
+  requests[1].resolve({ status: 200, data: { result: 1, text: ['OLD'] } })
   await oldEntity
   assert.equal(component.state.quoteTranslations.value.q1.translated, 'NEW')
   assert.equal(component.state.quoteTranslations.value.q1.loading, false)

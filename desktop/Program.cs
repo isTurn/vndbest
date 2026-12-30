@@ -18,7 +18,8 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        using var window = new Form { Text = "VNDBest", Width = 1240, Height = 850,
+        using var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        using var window = new Form { Text = "VNDBest", Icon = icon, Width = 1240, Height = 850,
             MinimumSize = new Size(400, 450), StartPosition = FormStartPosition.CenterScreen };
         using var browser = new WebView2 { Dock = DockStyle.Fill };
         window.Controls.Add(browser);
@@ -83,7 +84,7 @@ internal static class Program
         Application.Run(window);
     }
 
-    // Restrict outgoing requests to the two Kana endpoints and supported public lookups. Never pass cookies or follow HTTP redirects.
+    // Only Kana can receive account credentials. Translation requests use fixed destinations.
     private static async void ForwardApiRequest(CoreWebView2 web, CoreWebView2WebResourceRequestedEventArgs args)
     {
         if (!IsLocal(web.Source)) return;
@@ -92,6 +93,13 @@ internal static class Program
         var endpoint = url.AbsolutePath.StartsWith("/api/vndb/", StringComparison.Ordinal) ? "https://api.vndb.org/kana/" :
             url.AbsolutePath.StartsWith("/api/vndb-sandbox/", StringComparison.Ordinal) ? "https://beta.vndb.org/api/kana/" : null;
         bool kana = endpoint != null;
+        var translation = input.Method == "POST" ? url.PathAndQuery switch
+        {
+            "/api/translate" => "https://api-translate.zvo.cn/translate.json",
+            "/api/translate-backup" => "https://america.api.translate.zvo.cn/translate.json",
+            _ => null
+        } : null;
+        if (translation != null) endpoint = translation;
         var cover = input.Method == "GET" && Regex.IsMatch(url.AbsolutePath, @"^/api/cover/[a-z]{2,4}(?:\.t)?/[0-9]{2}/[0-9]+\.(?:jpg|png|webp|avif)$");
         if (cover) endpoint = "https://t.vndb.org/";
         if (input.Method == "GET" && Regex.IsMatch(url.AbsolutePath, "^/api/bangumi/[1-9][0-9]*$")) endpoint = "https://api.bgm.tv/v0/subjects/";
@@ -103,7 +111,7 @@ internal static class Program
         var deferral = args.GetDeferral();
         try
         {
-            var relative = dlsite.Success ? dlsite.Groups[2].Value : (kana ? url.PathAndQuery : url.AbsolutePath).Split('/', 4)[3];
+            var relative = translation != null ? "" : dlsite.Success ? dlsite.Groups[2].Value : (kana ? url.PathAndQuery : url.AbsolutePath).Split('/', 4)[3];
             using var request = new HttpRequestMessage(new HttpMethod(input.Method), endpoint + relative);
             request.Headers.UserAgent.ParseAdd("VNDBest (https://github.com/isTurn/vndbest)");
             if (kana && input.Headers.Contains("Authorization"))
@@ -113,11 +121,11 @@ internal static class Program
                 using var copy = new MemoryStream();
                 body.CopyTo(copy);
                 request.Content = new ByteArrayContent(copy.ToArray());
-                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue(translation == null ? "application/json" : "application/x-www-form-urlencoded");
             }
             using var response = await Api.SendAsync(request);
             var buffer = new MemoryStream(await response.Content.ReadAsByteArrayAsync());
-            var mime = cover ? response.Content.Headers.ContentType?.MediaType : "application/json";
+            var mime = cover ? response.Content.Headers.ContentType?.MediaType : translation != null ? "text/plain; charset=utf-8" : "application/json";
             if (cover && mime is not ("image/jpeg" or "image/png" or "image/webp" or "image/avif")) mime = "application/octet-stream";
             var headers = $"Content-Type: {mime}\r\nCache-Control: no-store\r\n";
             if (response.Headers.RetryAfter is { } delay) headers += $"Retry-After: {delay}\r\n";

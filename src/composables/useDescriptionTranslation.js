@@ -1,4 +1,5 @@
 import { ref, watch, onScopeDispose } from 'vue'
+import { requestTranslation, translationErrorMessage } from '../api/translation.js'
 import { openDB } from 'idb'
 import { visibleDescription } from '../utils/description.js'
 
@@ -24,30 +25,34 @@ async function remember(key, text) {
   await tx.done
 }
 
-export async function requestTranslation(http, locale, source, empty, signal) {
-  // Capacitor's native bridge does not forward AbortSignal. Stop awaiting the
-  // old call immediately and bound the native connection and read separately.
-  let timer, abort
-  const deadline = new Promise((_, reject) => {
-    abort = () => reject(new Error('Cancelled'))
-    signal?.addEventListener('abort', abort, { once: true })
-    timer = setTimeout(() => reject(new Error('Timeout')), 35000)
-  })
-  try {
-    const response = await Promise.race([deadline, http.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: { 'Content-Type': 'application/json' },
-      connectTimeout: 10000, readTimeout: 25000,
-      webFetchExtra: { signal },
-      data: { locale, messages: [{ role: 'user', content: source }] }
-    })])
-    const result = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!result || response.status >= 400) throw new Error(empty)
-    return result
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', abort)
+export function useQuoteTranslations(requests, locale, t, http) {
+  const quoteTranslations = ref({})
+  const pending = new Map()
+  function resetQuoteTranslations() {
+    for (const controller of pending.values()) controller.abort()
+    pending.clear()
+    quoteTranslations.value = {}
   }
+  watch(requests.activeId, resetQuoteTranslations, { flush: 'sync' })
+  onScopeDispose(resetQuoteTranslations)
+  async function translateQuote(quote) {
+    const id = quote?.id, sourceText = quote?.quote?.trim()
+    if (!id || !sourceText || !requests.activeId() || pending.has(id)) return
+    const owns = requests.begin('quote:' + id, () => locale.value)
+    const controller = new AbortController()
+    pending.set(id, controller)
+    const entry = { sourceText, loading: true, error: '', translated: quoteTranslations.value[id]?.translated || '' }
+    quoteTranslations.value[id] = entry
+    try {
+      const translated = await requestTranslation(http, locale.value, sourceText, controller.signal)
+      if (owns() && !controller.signal.aborted) quoteTranslations.value[id] = { ...entry, translated, loading: false }
+    } catch (error) {
+      if (owns() && !controller.signal.aborted) quoteTranslations.value[id] = { ...entry, error: translationErrorMessage(error, t), loading: false }
+    } finally {
+      if (pending.get(id) === controller) pending.delete(id)
+    }
+  }
+  return { quoteTranslations, resetQuoteTranslations, translateQuote }
 }
 
 export function useDescriptionTranslation(text, locale, t, http, active) {
@@ -79,13 +84,13 @@ export function useDescriptionTranslation(text, locale, t, http, active) {
           return
         }
       }
-      const value = await requestTranslation(http, target.value, source, t('vn.translation.empty'), controller.signal)
+      const value = await requestTranslation(http, target.value, source, controller.signal)
       if (!controller.signal.aborted) {
         translated.value = value
         if (globalThis.indexedDB && source.length + value.length < 50000) remember(key, value).catch(() => {})
       }
-    } catch {
-      if (!controller.signal.aborted) error.value = t('vn.translation.failed')
+    } catch (err) {
+      if (!controller.signal.aborted) error.value = translationErrorMessage(err, t)
     } finally {
       if (pending === controller) {
         pending = null

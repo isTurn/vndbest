@@ -59,7 +59,7 @@ import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useUlistStatus } from '@/composables/useUlistStatus'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
-import { useDescriptionTranslation, requestTranslation } from '@/composables/useDescriptionTranslation'
+import { useDescriptionTranslation, useQuoteTranslations } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 import { useVnLightbox } from '@/composables/useVnLightbox'
 import { useVnSections } from '@/composables/useVnSections'
@@ -115,7 +115,7 @@ const {
 } = useVnSections(requests, getVnCharacters, getVnQuotes, err => translateError(err, t, 'list.error_fetching'))
 const loading = ref(true)
 const error = ref(null)
-const quoteTranslations = ref({})
+const { quoteTranslations, resetQuoteTranslations, translateQuote } = useQuoteTranslations(requests, locale, t, CapacitorHttp)
 
 const { isFavorite, toggleFavorite, removalUndo } = useFavorites()
 const { record: recordRecent } = useRecentViews()
@@ -192,7 +192,7 @@ const showSeries = ref(false)
 // 控制笔记展开/收起
 const notesExpanded = ref(false)
 
-// 简介 AI 翻译状态
+// 简介翻译状态
 const translation = useDescriptionTranslation(() => vn.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
 const { loading: translationLoading, reset: resetDescriptionTranslation } = translation
 
@@ -464,69 +464,6 @@ const translateGender = (sex) => {
 // 翻译演职人员角色
 const translateStaffRole = (role) => {
   return t(`metadata.staff_role.${role.toLowerCase()}`) || role
-}
-
-const resetQuoteTranslations = () => {
-  for (const id of Object.keys(quoteTranslations.value)) requests.invalidate(`quote:${id}`)
-  quoteTranslations.value = {}
-}
-
-const translateQuote = async (quote) => {
-  if (!requests.activeId()) return
-  const sourceText = (quote?.quote || '').trim()
-  if (!sourceText || !quote?.id) return
-
-  const current = quoteTranslations.value[quote.id] || {}
-  if (current.loading) return
-  const owns = requests.begin(`quote:${quote.id}`, () => locale.value)
-
-  quoteTranslations.value = {
-    ...quoteTranslations.value,
-    [quote.id]: {
-      translated: current.translated || '',
-      error: '',
-      loading: true,
-      sourceText
-    }
-  }
-
-  try {
-    const content = await requestTranslation(CapacitorHttp, locale.value, sourceText, t('vn.translation.empty'))
-    if (!owns()) return
-    quoteTranslations.value = {
-      ...quoteTranslations.value,
-      [quote.id]: {
-        translated: content,
-        error: '',
-        loading: false,
-        sourceText
-      }
-    }
-  } catch (err) {
-    if (!owns()) return
-    console.error('摘录翻译失败:', err)
-    quoteTranslations.value = {
-      ...quoteTranslations.value,
-      [quote.id]: {
-        translated: current.translated || '',
-        error: err?.response?.data?.error || err?.message || t('vn.translation.failed'),
-        loading: false,
-        sourceText
-      }
-    }
-  } finally {
-    if (owns() && quoteTranslations.value[quote.id]?.loading) {
-      quoteTranslations.value = {
-        ...quoteTranslations.value,
-        [quote.id]: {
-          translated: quoteTranslations.value[quote.id]?.translated || '',
-          error: quoteTranslations.value[quote.id]?.error || '',
-          loading: false,
-          sourceText
-        }
-      }
-    }
-  }
 }
 
 // 翻译角色类型关系

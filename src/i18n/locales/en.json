@@ -447,11 +447,16 @@
     "length_from_votes": "{category} ({duration} from {count} votes)",
     "description": "Description",
     "translation": {
-      "title": "AI Translation",
+      "title": "ZVO Translation",
       "action": "Translate",
       "retranslate": "Translate Again",
       "loading": "Translating...",
       "failed": "Translation failed, please try again later",
+      "denied": "The translation service rejected authorization. Try again later.",
+      "limited": "Too many translation requests. Try again later.",
+      "timeout": "Translation timed out. Try again.",
+      "unavailable": "Translation service temporarily unavailable. Try again later.",
+      "network": "Cannot reach the translation service. Check your connection.",
       "empty": "No translation result returned"
     },
     "relations": "Relations",

@@ -76,6 +76,7 @@ function showOpening(event) {
       <button v-if="canTranslate" type="button" class="ui-button description-translate" :disabled="loading" @click="emit('expand'); translate()">
         <Icon :icon="loading ? 'lucide:loader-circle' : 'lucide:languages'" :class="{ 'animate-spin': loading }" />
         {{ loading ? w('翻译中','Translating','翻訳中') : translated ? w('重新翻译','Retranslate','再翻訳') : w('翻译简介','Translate','翻訳') }}
+        <small aria-hidden="true">ZVO</small>
       </button>
     </div>
     <div v-if="settings" class="reader-settings ui-note">

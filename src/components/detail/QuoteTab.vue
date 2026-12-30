@@ -64,6 +64,7 @@ defineProps([
                 class="inline-flex items-center justify-center rounded-md border border-neutral-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-800 p-1.5 text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
               >
                 <Icon :icon="quoteTranslations[q.id]?.loading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': quoteTranslations[q.id]?.loading }" />
+                <small class="ml-1" aria-hidden="true">ZVO</small>
               </button>
               <span @click="copyQuote(q)" class="flex items-center gap-1.5">
                 <template v-if="copiedQuoteId === q.id">

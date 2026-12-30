@@ -447,11 +447,16 @@
     "length_from_votes": "{category} ({duration}、{count}票)",
     "description": "説明",
     "translation": {
-      "title": "AI 翻訳",
+      "title": "ZVO 翻訳",
       "action": "翻訳",
       "retranslate": "再翻訳",
       "loading": "翻訳中...",
       "failed": "翻訳に失敗しました。後でもう一度お試しください",
+      "denied": "翻訳サービスの認証に失敗しました。しばらくしてからお試しください。",
+      "limited": "翻訳の回数制限に達しました。しばらくしてからお試しください。",
+      "timeout": "翻訳がタイムアウトしました。もう一度お試しください。",
+      "unavailable": "翻訳サービスは一時的に利用できません。しばらくしてからお試しください。",
+      "network": "翻訳サービスに接続できません。ネットワークを確認してください。",
       "empty": "翻訳結果が返されませんでした"
     },
     "relations": "関連作品",

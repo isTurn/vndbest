@@ -133,7 +133,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端，支持中
 | --- | --- |
 | VNDB、Kana API 与图片服务 | 搜索和浏览时请求条目与图片。登录后可读取列表，确认同步或启用自动同步后可写入所选收藏字段。追踪检查也会请求相关条目。 |
 | GitHub Releases | 首页自动检查或在设置中手动检查新版本，按用户选择下载 APK。 |
-| `workers.hekinyan.vip/v1/translate` | 点按在线翻译时发送相应文本。开发版在本机缓存最近 150 项简介翻译。 |
+| [ZVO 翻译](https://github.com/xnx3/translate) | 点按标有 ZVO 的翻译按钮后，将所选简介或摘录和目标语言发送到 `api-translate.zvo.cn`。连接失败、超时或服务端故障时，改用同一服务的备用节点 `america.api.translate.zvo.cn`。限流时停止请求。简介翻译排除剧透正文，单独翻译展开的剧透时才会发送该段。最近 150 项简介译文缓存在本机，命中缓存时无需联网。 |
 | AnimeTrace 或 SearchBox | 以图搜索时向所选服务上传图片。请先裁掉截图中的个人信息。 |
 | 跨站搜索与外部链接 | 打开所选站点，搜索时传入标题或作品编号。 |
 | Bangumi、Steam、DLsite（开发版） | 在已关联作品上点「查询详情」才向相应站点发送条目编号。可查看站点返回的评分、发售日期、价格等资料，查询失败仍可打开原站。 |
@@ -237,7 +237,7 @@ dotnet build desktop/VNDBest.csproj -c Release
 & ./desktop/bin/Release/net8.0-windows/VNDBest.exe
 ```
 
-需要 Windows x64 安装包时，在仓库根目录运行 `npm run package:windows`。脚本会构建网页，使用本项目目录下的 WiX 和系统自带的 tar.exe，在 `desktop/bin/packages/` 生成 MSI、免安装 ZIP 和 SHA-256 校验文件。首次打包需联网获取工具和运行时。两种包均包含 .NET 运行时，仍需系统具备 WebView2。MSI 安装到 Program Files 并添加开始菜单入口，需要管理员权限。ZIP 应完整解压后再运行 VNDBest.exe。卸载或删除程序目录不会删除个人资料。
+需要 Windows x64 安装包时，在仓库根目录运行 `npm run package:windows`。脚本会构建网页，使用本项目目录下的 WiX 和系统自带的 tar.exe，在 `desktop/bin/packages/` 生成 MSI、免安装 ZIP 和 SHA-256 校验文件。首次打包需联网获取工具和运行时。两种包均包含 .NET 运行时，仍需系统具备 WebView2。MSI 安装到 Program Files 并创建桌面和开始菜单快捷方式，需要管理员权限。ZIP 应完整解压后再运行 VNDBest.exe。卸载或删除程序目录不会删除个人资料。
 
 客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。
 

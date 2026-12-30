@@ -1,5 +1,7 @@
 """Check shared sheets and reading controls against synthetic public data."""
 from pathlib import Path
+import json
+from urllib.parse import parse_qs
 import re
 from diagnostics import smoke_browser
 from playwright.sync_api import expect, sync_playwright
@@ -11,6 +13,9 @@ TRAITS = [{'id': 'i1', 'name': 'Long Hair', 'group_name': 'Hair', 'spoiler': 0, 
           {'id': 'i2', 'name': 'Secret', 'group_name': 'Personality', 'spoiler': 2, 'sexual': False}]
 CHARACTER = {'id': 'c1', 'name': 'Fixture character', 'original': 'Test character', 'sex': ['f', 'f'],
              'vns': [], 'traits': TRAITS, 'description': '[b]Profile[/b]\n\n' + 'A long paragraph.\n\n' * 50 + '[spoiler]Hidden text[/spoiler]'}
+
+
+translations = []
 
 
 def fixture(route):
@@ -27,9 +32,15 @@ def fixture(route):
                 'trait': [{**TRAITS[0], 'char_count': 42, 'description': '[b]Trait explanation[/b]'}],
                 'tag': [{'id': 'g1', 'name': 'Romance', 'vn_count': 20, 'category': 'cont', 'description': 'Tag description.'}]}
         route.fulfill(json={'results': data.get(resource, []), 'more': False})
-    elif url.endswith('/v1/translate'):
-        assert 'Hidden text' not in route.request.post_data
-        route.fulfill(json={'choices': [{'message': {'content': 'Translated profile.\n\nSecond paragraph.'}}]})
+    elif url == 'https://api-translate.zvo.cn/translate.json':
+        form = parse_qs(route.request.post_data)
+        assert form['to'] == ['english'] and 'Hidden text' not in form['text'][0]
+        texts = json.loads(form['text'][0])
+        translations.append(texts)
+        if len(translations) == 1:
+            route.fulfill(status=401, json={'error': 'Token is invalid.'})
+            return
+        route.fulfill(json={'result': 1, 'text': ['Translated profile.' if s == 'Profile' else 'Second paragraph.' for s in texts]})
     elif url.startswith(BASE + '/'):
         route.continue_()
     else:
@@ -84,7 +95,11 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     original.locator('summary').click()
     expect(original).to_have_js_property('open', False)
     sheet.get_by_role('button', name='Translate', exact=True).click()
-    expect(sheet.locator('.description-translated')).to_have_text('Translated profile.\n\nSecond paragraph.')
+    expect(sheet.get_by_role('alert')).to_contain_text('rejected authorization')
+    assert len(translations) == 1
+    sheet.get_by_role('button', name='Translate', exact=True).click()
+    expect(sheet.locator('.description-translated')).to_have_text('Translated profile.' + '\n\nSecond paragraph.' * 50)
+    assert translations[1] + translations[2] == ['Profile'] + ['A long paragraph.'] * 50
     expect(sheet.locator('.reader-spoiler summary')).to_be_visible()
     expect(sheet.locator('.reader-spoiler .description-prose')).to_be_hidden()
     sheet.locator('.reader-spoiler summary').click()
