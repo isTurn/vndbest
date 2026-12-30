@@ -1,6 +1,6 @@
 import { ref, watch, computed } from 'vue'
 
-export function useTitlePriority({ readTitleLanguagePriority, saveTitleLanguagePriority, confirm, t, showToast }) {
+export function useTitlePriority({ readTitleLanguagePriority, saveTitleLanguagePriority, ask, t, showToast }) {
   // 语言优先级列表
   const initialTitlePriority = readTitleLanguagePriority()
   const titleLangPriority = ref(initialTitlePriority.value)
@@ -28,14 +28,14 @@ export function useTitlePriority({ readTitleLanguagePriority, saveTitleLanguageP
     const moved = next[index]
     next[index] = next[newIndex]
     next[newIndex] = moved
-    savePriority(next)
+    return savePriority(next)
   }
 
   function removeLanguage(index) {
     if (isSavingPriority.value || !Number.isInteger(index) || index < 0 || index >= titleLangPriority.value.length) return
     const next = [...titleLangPriority.value]
     next.splice(index, 1)
-    savePriority(next)
+    return savePriority(next)
   }
 
   const showAddLang = ref(false)
@@ -47,20 +47,24 @@ export function useTitlePriority({ readTitleLanguagePriority, saveTitleLanguageP
     if (!choices.length) showAddLang.value = false
   }, { immediate: true })
 
-  function addLanguage() {
+  async function addLanguage() {
     if (isSavingPriority.value || !availableTitleLangs.includes(selectedNewLang.value)) return
     if (titleLangPriority.value.includes(selectedNewLang.value)) return
-    if (savePriority([...titleLangPriority.value, selectedNewLang.value])) showAddLang.value = false
+    if (await savePriority([...titleLangPriority.value, selectedNewLang.value])) showAddLang.value = false
   }
 
-  function savePriority(next) {
+  async function savePriority(next) {
     if (isSavingPriority.value) return false
     isSavingPriority.value = true
     try {
       // Recheck before every edit: another page/tab may have damaged the setting.
       const current = readTitleLanguagePriority()
       const recover = !!(titlePriorityError.value || current.error)
-      if (recover && !confirm(t('settings.recovery.title_confirm'))) return false
+      if (recover) {
+        if (!await ask(t('settings.recovery.title_confirm'))) return false
+        const latest = readTitleLanguagePriority()
+        if (latest.error !== current.error || latest.raw !== current.raw) throw new Error('Priority changed')
+      }
       saveTitleLanguagePriority(next, { recover })
       titleLangPriority.value = next
       titlePriorityError.value = null

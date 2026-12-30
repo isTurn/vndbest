@@ -21,9 +21,28 @@ export async function archive(store, method, ...args) {
     tx.onerror = () => reject(tx.error || request.error || new Error('Storage failed'))
   })
 }
+// Keep only IDs and timestamps between cursor steps. A maintenance worker
+// should not keep the entire offline library (including images) in memory.
+export async function bookTimestamps(environment) {
+  const db = await database()
+  const prefix = environment === 'sandbox' ? 'sandbox:' : ''
+  const rows = []
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('books', 'readonly')
+    const request = tx.objectStore('books').openCursor(IDBKeyRange.bound(prefix+'v',prefix+'w',false,true))
+    tx.oncomplete = () => resolve(rows)
+    tx.onabort = () => reject(tx.error || new Error('Offline read failed'))
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      rows.push({ id:cursor.key.slice(prefix.length), saved:cursor.value.saved })
+      cursor.continue()
+    }
+  })
+}
 // Only books need cancellable writes. Opening the database can itself outlive
 // the originating job; check ownership again inside the transaction as well.
-export async function changeBooks({ put, remove }, { signal, check }) {
+export async function changeBooks({ put, remove, previous }, { signal, check }) {
   const db = await database()
   check()
   return new Promise((resolve, reject) => {
@@ -37,9 +56,19 @@ export async function changeBooks({ put, remove }, { signal, check }) {
     tx.oncomplete = () => { cleanup(); resolve() }
     tx.onabort = () => { cleanup(); reject(tx.error || new Error('Book change aborted')) }
     try {
-      const last = put ? store.put(put) : remove.map(key => store.delete(key)).at(-1)
-      last.onsuccess = () => {
-        try { check() } catch { abort() }
+      const write = () => {
+        const last = put ? store.put(put) : remove.map(key => store.delete(key)).at(-1)
+        last.onsuccess = () => {
+          try { check() } catch { abort() }
+        }
+      }
+      if (!previous) return write()
+      // A background refresh must never resurrect a deleted book or replace
+      // a newer foreground download. Recheck in the same write transaction.
+      const current = store.get(put.id)
+      current.onsuccess = () => {
+        if (!current.result || current.result.saved !== previous.saved) return abort()
+        try { check(); write() } catch { abort() }
       }
     } catch (error) {
       abort()

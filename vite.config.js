@@ -13,6 +13,7 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      input: { app: 'index.html', maintenance: 'maintenance.html' },
       output: {
         codeSplitting: {
           groups: [

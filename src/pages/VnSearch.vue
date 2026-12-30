@@ -9,6 +9,7 @@ import ReleaseDates from '@/components/ReleaseDates.vue'
 import { useLocalCollection } from '@/composables/useLocalCollection'
 import { useFollowing } from '@/composables/useFollowing'
 import { useWords } from '@/composables/useWords'
+import { useFilterHistory } from '@/composables/useFilterHistory'
 import SearchTransfer from '@/components/SearchTransfer.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import VnList from '@/components/VnList.vue'
@@ -238,6 +239,24 @@ const chips = computed(() => {
 
 const excludedProducers = computed(() => excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean))
 
+const filters = computed(() => ({
+  query: query.value, sortBy: sortBy.value, reverse: reverse.value,
+  selectedLang: selectedLang.value, selectedPlatform: selectedPlatform.value, selectedTags: selectedTags.value,
+  tagMode: tagMode.value, tagWeight: tagWeight.value, selectedOrigLang: selectedOrigLang.value,
+  selectedLength: selectedLength.value, selectedDevStatus: selectedDevStatus.value, selectedHasScreenshot: selectedHasScreenshot.value,
+  selectedRatingRange: selectedRatingRange.value, selectedDateFrom: selectedDateFrom.value, selectedDateTo: selectedDateTo.value,
+  chineseOnly: chineseOnly.value, hideCompleted: hideCompleted.value, hideBlacklist: hideBlacklist.value,
+  minVotes: minVotes.value, excludedLangs: excludedLangs.value, excludedProducers: excludedProducers.value,
+}))
+const history = useFilterHistory(filters, () => {
+  clearTimeout(filterDebounceTimer)
+  invalidate()
+  query.value = ''
+  sortBy.value = 'votecount'
+  reverse.value = true
+  clearAllFilters()
+})
+
 // 清除所有筛选
 function clearAllFilters() {
   priority.value = ''
@@ -294,13 +313,16 @@ function buildSearchQuery() {
   }
 }
 
-function fetchData(isLoadMore = false) {
+async function fetchData(isLoadMore = false) {
   if (!isLoadMore) clearTimeout(filterDebounceTimer)
   if (filterError.value) {
     invalidate()
     return
   }
-  return fetchPage(!isLoadMore)
+  const save = !isLoadMore && !applyingRouteQuery() ? history.pending() : null
+  const valid = await fetchPage(!isLoadMore)
+  if (valid?.()) save?.()
+  return valid
 }
 
 function handleSearch() {
@@ -449,7 +471,7 @@ onMounted(syncRouteQuery)
     :title="t('library.vn')"
     icon="lucide:gamepad-2"
     :loading="isLoading"
-    :filters="{ query, sortBy, reverse, selectedLang, selectedPlatform, selectedTags, tagMode, tagWeight, selectedOrigLang, selectedLength, selectedDevStatus, selectedHasScreenshot, selectedRatingRange, selectedDateFrom, selectedDateTo, chineseOnly, hideCompleted, hideBlacklist, minVotes, excludedLangs, excludedProducers }"
+    :filters="filters"
     @search="handleSearch"
     @refresh="handleRefresh"
     :show-header="false"
@@ -471,7 +493,7 @@ onMounted(syncRouteQuery)
       <button @click="showTagModal = true"><Icon icon="lucide:tags" />{{ t('filter.tag_title') }} {{ selectedTags.length || '' }}</button>
     </template>
     <template #filters="{ filters }">
-      <SearchTransfer :filters="filters" :invalid="!!filterError" @apply="applyFilters($event); handleRefresh()" />
+      <SearchTransfer :history="history" :filters="filters" :invalid="!!filterError" @apply="applyFilters($event); handleRefresh()" />
       <label class="tools line">{{ w('已加载结果优先显示','Prioritize loaded results','読込済みの結果を優先') }}
         <select v-model="priority">
           <option value="">{{ w('原排序','Default','標準') }}</option><option value="cn">{{ labels.chinese }}</option>

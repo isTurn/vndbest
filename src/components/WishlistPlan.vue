@@ -6,14 +6,15 @@ import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { usePlayLog, localDay, totalTime } from '@/composables/usePlayLog'
 import { captureAccountScope, onAccountScopeChange, isCurrentAccountScope } from '@/utils/storage/accountScope'
-import { readCollectionCsv, collectionCsv } from '@/utils/collection/exchange'
+import { readCollectionCsv, collectionCsv, prepareCollectionImport } from '@/utils/collection/exchange'
+import { getLabelName } from '@/utils/collection/ulistLabels'
 import { saveFile } from '@/utils/saveFile'
 import PrivacyImage from './PrivacyImage.vue'
 import DataConfirm from './DataConfirm.vue'
 import AppSheet from './AppSheet.vue'
 const w = useWords()
-const { favorites, replaceFavorites, trash, clearTrash, recover } = useFavorites()
-const { localItems } = useLocalCollection()
+const { favorites, replaceFavorites, replaceFavoritesAsync, trash, clearTrash, recover } = useFavorites()
+const { localItems, folders } = useLocalCollection()
 const { books } = usePlayLog()
 const { showToast } = useToast()
 const confirmTrash = ref()
@@ -24,6 +25,10 @@ async function emptyTrash() {
 }
 const open = ref(false)
 const preview = ref(null)
+const importing = ref(false)
+const shown = ref(50)
+const selected = computed(() => preview.value?.entries.filter(row => row.selected).length || 0)
+let fileTicket = 0, previewOwner, previewFavorites, previewFolders
 const weekly = ref(8)
 const monthly = ref(false)
 const dragging = ref(null)
@@ -72,24 +77,43 @@ function prioritize(id,value) {
 async function load(event) {
   const file = event.target.files[0]
   event.target.value = ''
-  if (!file) return
+  if (!file || importing.value) return
   const owner = captureAccountScope()
+  const ticket = ++fileTicket
+  resetPreview()
   try {
-    if (file.size > 5242880) throw new Error()
+    if (file.size > 24 * 1024 * 1024) throw new Error()
     const text = await file.text()
-    if (isCurrentAccountScope(owner) && open.value) preview.value = readCollectionCsv(text,favorites.value)
-  } catch { error() }
+    if (!isCurrentAccountScope(owner) || ticket !== fileTicket || !open.value) return
+    previewOwner = owner
+    previewFavorites = favorites.value
+    previewFolders = folders.value
+    shown.value = 50
+    preview.value = readCollectionCsv(text,previewFavorites)
+  } catch { if (ticket === fileTicket) error() }
 }
-function apply() {
-  const ids = new Set(favorites.value.map(row => row.id))
-  const entries = preview.value.entries.filter(row => row.selected && !ids.has(row.item.id))
+async function apply() {
+  if (!selected.value || importing.value) return
+  importing.value = true
+  const ticket = fileTicket
+  const owner = previewOwner
+  const active = () => open.value && ticket === fileTicket && previewFolders === folders.value && previewFavorites === favorites.value
   try {
-    replaceFavorites([...entries.map(row => row.item), ...favorites.value])
-    preview.value = null
-    showToast(w('已导入','Imported','読み込み完了') + ' · ' + entries.length)
-  } catch { error() }
+    if (!isCurrentAccountScope(owner) || !active()) throw new Error('Stale preview')
+    const { added, created } = prepareCollectionImport(preview.value.entries, favorites.value, folders.value)
+    const next = created.length ? [...folders.value, ...created] : null
+    await replaceFavoritesAsync([...added, ...favorites.value], owner, { active, folderChange:{ before:previewFolders, next } })
+    if (!isCurrentAccountScope(owner)) return
+    if (next) folders.value = next
+    if (ticket !== fileTicket) return
+    resetPreview()
+    showToast(w('已导入','Imported','読み込み完了') + ' · ' + added.length)
+  } catch { if (ticket === fileTicket) error() }
+  finally { importing.value = false }
 }
-function close() { open.value = false; preview.value = null }
+function resetPreview() { preview.value = previewFavorites = previewFolders = previewOwner = null }
+function close() { fileTicket++; open.value = false; resetPreview() }
+onUnmounted(close)
 onUnmounted(onAccountScopeChange(close))
 </script>
 <template>
@@ -97,14 +121,27 @@ onUnmounted(onAccountScopeChange(close))
   <AppSheet :open="open" :title="w('待玩计划','Play queue','プレイ予定')" size="wide" stable @close="close">
     <div class="ui-sheet-scroll tools space-y-3">
       <div class="flex flex-wrap gap-2">
-        <button class="ui-button" @click="saveFile('vndbest.csv',collectionCsv(localItems),'text/csv').catch(error)">{{ w('导出本地收藏','Export local list','端末一覧を出力') }} CSV</button>
-        <label class="ui-button">{{ w('导入','Import','読み込む') }} CSV<input class="sr-only" type="file" accept=".csv" @change="load"></label>
+        <button class="ui-button" @click="saveFile('vndbest.csv',collectionCsv(localItems,favorites),'text/csv').catch(error)">{{ w('导出本地收藏','Export local list','端末一覧を出力') }} CSV</button>
+        <label class="ui-button">{{ w('导入','Import','読み込む') }} CSV<input class="sr-only" type="file" accept=".csv" :disabled="importing" @change="load"></label>
       </div>
       <small>{{ w('使用导出的 CSV 列名。相同 ID 跳过，同名作品请手动勾选。','Use exported CSV headers. Duplicate IDs are skipped. Select matching titles manually.','出力と同じ列名を使用。同じIDは除外、同名は手動選択。') }}</small>
       <div v-if="preview" class="panel">
         <p>{{ w('重复','Duplicates','重複') }} {{ preview.duplicates }} · {{ w('无效','Invalid','無効') }} {{ preview.invalid }}</p>
-        <div class="max-h-60 overflow-auto"><label v-for="row in preview.entries" :key="row.item.id" class="line"><input v-model="row.selected" type="checkbox">{{ row.item.id }} · {{ row.item.title }}</label></div>
-        <button @click="preview = null">{{ $t('common.cancel') }}</button><button class="action" @click="apply">{{ $t('common.confirm') }} · {{ preview.entries.filter(row => row.selected).length }}</button>
+        <small>{{ w('按名称匹配文件夹，缺少的会自动创建。','Folders match by name. Missing folders will be created.','フォルダ名で照合し、なければ作成します。') }}</small>
+        <div class="max-h-60 overflow-auto">
+          <label v-for="({item,folders:names,sameTitle},index) in preview.entries.slice(0,shown)" :key="item.id" class="flex gap-2 py-2 border-b border-neutral-400/20">
+            <input v-model="preview.entries[index].selected" type="checkbox" :disabled="importing">
+            <span class="min-w-0 break-words">
+              {{ item.id }} · {{ item.title }} <strong v-if="sameTitle">{{ w('同名','Same title','同名') }}</strong>
+              <small class="block">{{ [...item.extra.collection.labelIds.map(id => getLabelName(id,'',$t)), ...names,
+                item.extra.collection.vote && '★ ' + item.extra.collection.vote / 10, item.extra.collection.started, item.extra.collection.finished].filter(Boolean).join(' · ') }}</small>
+              <small v-if="item.extra.plan" class="block">{{ w('计划','Plan','予定') }} · {{ [item.extra.plan.begin,item.extra.plan.end,'★'.repeat(item.extra.plan.priority || 0)].filter(Boolean).join(' · ') }}</small>
+              <small v-if="item.extra.collection.notes" class="line-clamp-2">{{ item.extra.collection.notes }}</small>
+            </span>
+          </label>
+          <button v-if="shown < preview.entries.length" class="ui-button" @click="shown += 50">{{ $t('common.more') }}</button>
+        </div>
+        <button :disabled="importing" @click="resetPreview">{{ $t('common.cancel') }}</button><button class="action" :disabled="importing || !selected" @click="apply">{{ $t('common.confirm') }} · {{ selected }}</button>
       </div>
       <details v-if="trash.length"><summary>{{ w('回收站 · 最近 50 项','Trash · Last 50','ごみ箱 · 過去50件') }}</summary>
         <button v-for="item in trash" :key="item.id" class="block py-2" @click="recover(item.id)">{{ w('恢复','Restore','復元') }} · {{ item.title }}</button>

@@ -1,3 +1,4 @@
+import { readStored, writeStored } from './largeRecords.js'
 import { decodeList, encodeList } from './storedLists.js'
 
 // Private local data is partitioned by API environment and verified account.
@@ -51,17 +52,17 @@ export function isAccountStorageKey(key, base) {
 
 export function readAccountStorage(base, { scope = captureAccountScope(), legacyDevice = false } = {}) {
   if (scope.account === 'unverified') return null
-  const raw = localStorage.getItem(accountStorageKey(base, scope))
+  const raw = readStored(accountStorageKey(base, scope))
   if (raw !== null) return raw
   // Legacy data predates environment tagging; do not silently assign it to sandbox.
   return legacyDevice && scope.account === 'device' && scope.environment === 'production'
-    ? localStorage.getItem(base) : null
+    ? readStored(base) : null
 }
 
 export function writeAccountStorage(base, value, scope = captureAccountScope()) {
   if (!isCurrentAccountScope(scope)) throw new Error('账号或环境已变更，请重试。')
   if (scope.account === 'unverified') throw new Error('请先验证账号，原有设备数据不会自动转入账号。')
-  localStorage.setItem(accountStorageKey(base, scope), value)
+  writeStored(accountStorageKey(base, scope), value)
 }
 
 export function writeAccountList(base, rows, scope = captureAccountScope()) {
@@ -79,14 +80,14 @@ export function importLegacyLocalCollection(scope = captureAccountScope()) {
   if (localStorage.getItem(markerKey) === '1') return
   const favoritesKey = accountStorageKey('vndb_local_favorites', scope)
   const foldersKey = accountStorageKey('vndb_local_folders', scope)
-  const legacyFavoritesRaw = localStorage.getItem('vndb_local_favorites')
-  const legacyFoldersRaw = localStorage.getItem('vndb_local_folders')
+  const legacyFavoritesRaw = readStored('vndb_local_favorites')
+  const legacyFoldersRaw = readStored('vndb_local_folders')
   if (legacyFavoritesRaw === null && legacyFoldersRaw === null) return
   const previous = new Map([favoritesKey, foldersKey, markerKey].map(key => [key, localStorage.getItem(key)]))
   const parseRows = (raw, folder = false) => decodeList(folder ? 'vndb_local_folders' : 'vndb_local_favorites', raw)
-  const existing = parseRows(previous.get(favoritesKey))
+  const existing = parseRows(readStored(favoritesKey))
   const legacy = parseRows(legacyFavoritesRaw)
-  const folders = parseRows(previous.get(foldersKey), true)
+  const folders = parseRows(readStored(foldersKey), true)
   const legacyFolders = parseRows(legacyFoldersRaw, true)
   const membershipIds = rows => rows.flatMap(row => Array.isArray(row.extra?.collection?.labelIds) ? row.extra.collection.labelIds : [])
   // Reserve even orphan memberships, so new IDs never accidentally attach account rows.

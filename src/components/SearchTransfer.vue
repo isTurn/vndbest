@@ -1,49 +1,39 @@
 <script setup>
 import { ref, onUnmounted } from 'vue'
-import { readAccountStorage, writeAccountStorage, onAccountScopeChange } from '@/utils/storage/accountScope'
+import { useI18n } from 'vue-i18n'
+import { useSearchLabels } from '@/i18n/searchExtras'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { saveFile } from '@/utils/saveFile'
-import { isDay } from '@/utils/calendar'
-const props = defineProps({ filters:Object, invalid:Boolean })
+const props = defineProps({ filters:Object, invalid:Boolean, history:Object })
 const emit = defineEmits(['apply'])
 const w = useWords()
+const { t,locale } = useI18n()
+const labels = useSearchLabels(locale)
 const { showToast } = useToast()
-const key = 'vndbest_filter_history'
-function history() {
-  try { return JSON.parse(readAccountStorage(key))?.filter(valid) || [] } catch { return [] }
-}
-function valid(data) {
-  if (!data || !Object.keys(props.filters).every(field => Object.hasOwn(data,field))) return false
-  for (const [name,value] of Object.entries(data)) {
-    if (!Object.hasOwn(props.filters,name)) return false
-    if (name === 'selectedTags') {
-      if (!Array.isArray(value) || value.length > 100 || value.some(tag => !/^g[1-9][0-9]*$/.test(tag?.id) || typeof tag.name !== 'string' ||
-        !['must','any','exclude',undefined].includes(tag.mode) || !Number.isFinite(tag.weight ?? 0))) return false
-    } else if (name === 'selectedRatingRange') {
-      if (!Array.isArray(value) || value.length !== 2 || !value.every(Number.isFinite)) return false
-    } else if (name === 'excludedLangs' || name === 'excludedProducers') {
-      if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) return false
-    } else if (name.startsWith('selectedDate')) {
-      if (value && value !== 'today' && !isDay(value)) return false
-    } else if (typeof value !== typeof props.filters[name] || typeof value === 'object') return false
-  }
-  return true
-}
-const recent = ref(history())
-function clear() {
-  try { writeAccountStorage(key,'[]'); recent.value = [] }
-  catch { showToast(w('清除失败','Cannot clear history','削除失敗'),'error') }
+function summary(row) {
+  const sort = { votecount:'vn.votes_count', searchrank:'search.relevance', rating:'vn.rating', released:'vn.released', title:'list.title' }
+  const [min,max] = row.selectedRatingRange
+  return [row.query, ...row.selectedTags.map(tag => (tag.mode === 'exclude' ? '−' : '') + tag.name),
+    row.selectedLang, row.selectedPlatform, row.selectedOrigLang, row.chineseOnly && labels.value.chinese,
+    row.hideCompleted && labels.value.completed, row.hideBlacklist && labels.value.blacklist,
+    row.minVotes && labels.value.votes + ' ≥ ' + row.minVotes, (min || max < 100) && '★ ' + min / 10 + '–' + max / 10,
+    row.selectedDateFrom, row.selectedDateTo, ...[...row.excludedLangs,...row.excludedProducers].map(value => '−' + value),
+    Object.hasOwn(sort,row.sortBy) && t(sort[row.sortBy]) + (row.reverse ? ' ↓' : ' ↑')]
+    .filter(value => value && value !== 'all').join(' · ')
 }
 function remember() {
-  if (props.invalid) return
-  try {
-    const copy = JSON.parse(JSON.stringify(props.filters))
-    if (!valid(copy)) return
-    const next = [copy,...recent.value.filter(row => JSON.stringify(row) !== JSON.stringify(copy))].slice(0,5)
-    writeAccountStorage(key,JSON.stringify(next))
-    recent.value = next
-  } catch { showToast(w('无法保存','Cannot save history','保存失敗'),'error') }
+  if (!props.invalid && !props.history.remember()) showToast(w('无法保存','Cannot save history','保存失敗'),'error')
+}
+function toggle(event) {
+  if (!props.history.toggle(event.target.checked)) {
+    event.target.checked = props.history.automatic.value
+    showToast(w('无法保存','Cannot save history','保存失敗'),'error')
+  }
+}
+function clear() {
+  if (!props.history.clear()) showToast(w('清除失败','Cannot clear history','削除失敗'),'error')
 }
 async function send() {
   const text = JSON.stringify({ type:'vn', filters:props.filters },null,2)
@@ -53,12 +43,12 @@ async function send() {
   } catch (e) { if (e.name !== 'AbortError') showToast(w('分享失败','Sharing failed','共有失敗'),'error') }
 }
 const pasted = ref('')
-onUnmounted(onAccountScopeChange(() => { recent.value = history(); pasted.value = '' }))
+onUnmounted(onAccountScopeChange(() => { pasted.value = '' }))
 function apply(text) {
   try {
     if (text.length > 65536) throw new Error()
     const data = JSON.parse(text)
-    if (data.type !== 'vn' || !valid(data.filters)) throw new Error()
+    if (data.type !== 'vn' || !props.history.valid(data.filters)) throw new Error()
     emit('apply',data.filters)
     pasted.value = ''
   } catch { showToast(w('筛选配置无效','Invalid filters','無効な条件'),'error') }
@@ -67,7 +57,9 @@ async function fileInput(event) {
   const file = event.target.files[0]
   event.target.value = ''
   if (!file) return
-  apply(file.size > 65536 ? '' : await file.text().catch(() => ''))
+  const owner = captureAccountScope()
+  const text = file.size > 65536 ? '' : await file.text().catch(() => '')
+  if (isCurrentAccountScope(owner)) apply(text)
 }
 </script>
 <template>
@@ -79,8 +71,9 @@ async function fileInput(event) {
       <input v-model="pasted" type="text" maxlength="65536" :placeholder="w('粘贴条件','Paste filters','条件を貼り付け')">
       <button v-if="pasted" @click="apply(pasted)">{{ $t('common.confirm') }}</button>
       <button class="ui-button" :disabled="invalid" @click="remember">{{ w('记入最近条件（最多 5 组）','Remember filters (last 5)','最近の条件に記録（5件）') }}</button>
-      <button v-for="(row,i) in recent" :key="i" class="ui-button" @click="emit('apply', JSON.parse(JSON.stringify(row)))">{{ [row.query,...row.selectedTags.map(tag => tag.name),row.selectedLang,row.selectedPlatform,row.sortBy].filter(x => x && x !== 'all').join(' · ') }}</button>
-      <button v-if="recent.length" @click="clear">{{ $t('common.clear') }}</button>
+      <label class="line"><input type="checkbox" :checked="history.automatic.value" @change="toggle">{{ w('自动记录最近 5 组有效搜索','Auto-save last 5 successful searches','成功した検索を自動記録（5件）') }}</label>
+      <button v-for="(row,i) in history.recent.value" :key="i" class="ui-button max-w-full whitespace-normal break-words" @click="emit('apply', JSON.parse(JSON.stringify(row)))">{{ summary(row) }}</button>
+      <button v-if="history.recent.value.length" @click="clear">{{ $t('common.clear') }}</button>
     </div>
   </details>
 </template>

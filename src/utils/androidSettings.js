@@ -6,11 +6,16 @@ import { options, readJson } from './storage/options'
 import { tracking, trackedIds } from './collection/tracker'
 import { useFollowing } from '../composables/useFollowing'
 import { useLocalCollection } from '../composables/useLocalCollection'
+import { maintenanceOwner } from './androidMaintenance.js'
 const native = registerPlugin('DeviceSettings')
 const key = 'vndbest_android'
 export const device = reactive({ ready:false, lock:false, secure:false, shortcuts:false })
 const stored = readJson(key,{})
+const scope = ref(captureAccountScope())
+export { scope as androidScope }
 export const config = reactive({ enabled:stored.enabled === true, wifi:stored.wifi !== false, charging:stored.charging === true,
+  battery:stored.battery !== false, offline:stored.offline === true,
+  backup:stored.backup === maintenanceOwner(scope.value) && scope.value.account !== 'unverified',
   hours:[1,6,12,24].includes(stored.hours) ? stored.hours : 6, paths:Array.isArray(stored.paths) ? [...new Set(stored.paths)].slice(0,4) : undefined })
 export const deviceError = ref(false)
 export const quick = {
@@ -18,16 +23,20 @@ export const quick = {
   '/records':['游玩统计','Records','記録'], '/calendar':['发售日历','Calendar','発売日'], '/messages':['消息中心','Inbox','お知らせ'],
   '/compare':['作品对比','Compare','比較'], '/translations':['汉化动态','Chinese releases','中国語版'], '/offline':['离线库','Offline','オフライン'], '/discover':['发现','Discover','おすすめ']
 }
-const account = ref(captureAccountScope().generation)
-onAccountScopeChange(scope => { account.value = scope.generation })
+onAccountScopeChange(next => {
+  scope.value = next
+  config.backup = next.account !== 'unverified' && readJson(key,{}).backup === maintenanceOwner(next)
+})
 export async function saveDevice(next) {
   if (!device.ready) throw new Error('Unavailable')
   if (next.enabled && !config.enabled && (await LocalNotifications.requestPermissions()).display !== 'granted') throw new Error('Permission')
   if (device.lock !== next.lock || device.secure !== next.secure) await native.privacy({lock:next.lock, secure:next.secure})
   Object.assign(device,await native.state())
-  const { enabled, wifi, charging, hours, paths } = next
-  const data = { enabled, wifi, charging, hours, paths }
-  localStorage.setItem(key, JSON.stringify(data))
+  const { enabled, wifi, charging, battery, hours, paths, backup, offline } = next
+  const data = { enabled, wifi, charging, battery, hours, paths, backup, offline }
+  const owner = captureAccountScope()
+  if (backup && (owner.account === 'unverified' || next.owner !== maintenanceOwner(owner))) throw new Error('Account changed')
+  localStorage.setItem(key, JSON.stringify({ ...data, backup:backup ? maintenanceOwner(owner) : null }))
   Object.assign(config, data)
 }
 function requests(items, targets) {
@@ -74,14 +83,20 @@ export async function initDevice() {
     const rows = (config.paths || Object.keys(quick).slice(0,4)).filter(path => Object.hasOwn(quick,path)).map(path => ({path,name:quick[path][lang]}))
     native.shortcuts({rows}).catch(() => { deviceError.value = true })
   },{immediate:true})
-  const initial = captureAccountScope()
   watch(() => {
-    if (!config.enabled || initial.account === 'unverified' || account.value !== initial.generation) return ''
+    const { wifi, charging, battery, hours, backup, offline } = config
+    const enabled = scope.value.account !== 'unverified' && (backup || (offline && options.offlineAuto))
+    return enabled ? JSON.stringify({ wifi, charging, battery, hours, backup, offline:offline && options.offlineAuto }) : ''
+  }, data => {
+    native.scheduleMaintenance({ config:data, ...config }).catch(() => { deviceError.value = true })
+  }, { immediate:true })
+  watch(() => {
+    if (!config.enabled || scope.value.account === 'unverified') return ''
     try {
       const jobs = requests(localItems.value,state.targets)
       const label = { en:'Check new releases and followed titles', ja:'フォローと発売情報を確認' }[localStorage.getItem('vndb_lang')] || '查看关注与发行动态'
-      const { wifi, charging, hours } = config
-      return jobs.requests.length ? JSON.stringify({ ...jobs,label, sandbox:initial.environment === 'sandbox', wifi, charging, hours }) : ''
+      const { wifi, charging, hours, battery } = config
+      return jobs.requests.length ? JSON.stringify({ ...jobs,label, sandbox:scope.value.environment === 'sandbox', wifi, charging, hours, battery }) : ''
     } catch { deviceError.value = true; return '' }
   },data => {
     native.schedule({ ...config, config:data }).catch(() => { deviceError.value = true })

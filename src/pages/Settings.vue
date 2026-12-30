@@ -15,6 +15,7 @@ import SettingMatches from '@/components/SettingMatches.vue'
 import SettingsNav from '@/components/SettingsNav.vue'
 import AppearanceSample from '@/components/AppearanceSample.vue'
 import AppHeader from '@/components/AppHeader.vue'
+import DataConfirm from '@/components/DataConfirm.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { IonPage, IonContent, onIonViewWillLeave, onIonViewWillEnter } from '@ionic/vue'
@@ -87,6 +88,8 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { themeMode } = useTheme()
 const { showToast } = useToast()
+const confirmation = ref(null)
+const ask = (message, action) => confirmation.value?.ask(message, action, true) ?? false
 const {
   appVersion: APP_VERSION,
   updateState,
@@ -111,7 +114,7 @@ const {
 const {
   titleLangPriority, titlePriorityError, isSavingPriority, availableTitleLangOptions, moveLanguage,
   removeLanguage, showAddLang, selectedNewLang, addLanguage
-} = useTitlePriority({ readTitleLanguagePriority, saveTitleLanguagePriority, confirm, t, showToast })
+} = useTitlePriority({ readTitleLanguagePriority, saveTitleLanguagePriority, ask, t, showToast })
 
 function readUsername() {
   try { return localStorage.getItem('vndb_username') || '' }
@@ -127,12 +130,15 @@ async function handleRecoverEnvironment(sandbox) {
   isRecoveringEnvironment.value = true
   try {
     const environment = t(sandbox ? 'settings.recovery.sandbox' : 'settings.recovery.production')
-    if (!confirm(t('settings.recovery.environment_confirm', { environment }))) return
+    const previous = apiEnvironment.value.raw
+    if (!await ask(t('settings.recovery.environment_confirm', { environment }),
+      t(sandbox ? 'settings.recovery.repair_sandbox' : 'settings.recovery.repair_production'))) return
     const current = readApiEnvironment()
-    if (current.error !== 'invalid') throw new Error('Environment recovery unavailable')
+    if (current.error !== 'invalid' || current.raw !== previous) throw new Error('Environment recovery unavailable')
     // Keep requests blocked until cache cleanup succeeds. The recovery helper
     // rechecks storage after this await before archiving or changing identity.
     await cacheManager.clear()
+    if (readApiEnvironment().raw !== previous) throw new Error('Environment changed')
     recoverApiEnvironment(sandbox)
     username.value = ''
     refreshAccountScope()
@@ -315,6 +321,7 @@ const releaseLinkBrowserMode = savedPreference(getReleaseLinkBrowserMode, setRel
 
 const showBrowserPicker = ref(false)
 onIonViewWillLeave(() => {
+  confirmation.value?.close()
   languageRequest++
   showBrowserPicker.value = false
   revealedFavorites.value = new Set()
@@ -361,7 +368,7 @@ const {
   favList, favActiveType, favFilterTypes, filteredFavorites, favoriteAction, favoriteImage,
   revealFavorite, revealedFavorites, handleRemoveFavorite, handleClearAllFavorites, handleNavigateFavorite
 } = useFavoriteSettings(useFavorites(), {
-  t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, confirm
+  t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, ask
 })
 
 const switches = [
@@ -713,7 +720,7 @@ const themeOptions = [
       </div>
       </div>
     </ion-content>
-
+    <DataConfirm ref="confirmation" />
   </ion-page>
 </template>
 

@@ -1,5 +1,6 @@
 import { computed, shallowRef, ref, watch } from 'vue'
 
+import { readStored, writeStored } from '../utils/storage/largeRecords.js'
 import { accountStorageKey, onAccountScopeChange, captureAccountScope } from '../utils/storage/accountScope.js'
 export const PLAY_LOG_KEY = 'vndb_play_log'
 const state = shallowRef({ books: {}, timer: null })
@@ -125,7 +126,7 @@ function journalKey() {
   return accountStorageKey('vndbest_journal')
 }
 function read() {
-  const raw = localStorage.getItem(journalKey())
+  const raw = readStored(journalKey())
   return raw === null ? { books: {}, timer: null } : checkData(JSON.parse(raw))
 }
 function reload() {
@@ -140,7 +141,7 @@ function reload() {
 function change(edit) {
   const data = read()
   edit(data)
-  localStorage.setItem(journalKey(), JSON.stringify(checkData(data)))
+  writeStored(journalKey(), JSON.stringify(checkData(data)))
   state.value = data
   readError.value = false
 }

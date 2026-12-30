@@ -37,7 +37,7 @@ const matches = text => !keyword.value || simplifiedQuery(text).toLowerCase().in
 const tools = computed(() => {
   if (changedOnly.value) return {}
   return {
-    android: Capacitor.getPlatform() === 'android' && matches('Android 应用锁 隐私 快捷方式 后台检查 app lock biometric shortcuts アプリロック'),
+    android: Capacitor.getPlatform() === 'android' && matches('Android 应用锁 隐私 快捷方式 后台检查 WebDAV 备份 离线资料 充电 电量 app lock biometric shortcuts background backup offline battery アプリロック バックグラウンド オフライン'),
     accounts: matches(w('账号与数据 登录 切换 令牌 私有数据 游客 合并 导出与恢复 备份', 'Accounts & data login switch token guest import backup export restore', 'アカウント ログイン ゲスト データ バックアップ 復元 トークン')),
     sites: matches(w('跨站搜索源 站点 自定义网址 模板', 'Search sites URL templates', '横断検索 サイト URL')),
     cache: matches(w('清理图片缓存 空间', 'Clear covers image cache storage', '画像キャッシュ 削除')),
@@ -62,7 +62,7 @@ const hints = computed(() => ({
   shade: w('调暗自定义背景，让前景文字更清晰。','Dims the custom background to keep text readable.','カスタム背景を暗くして文字を読みやすくします。'),
   coverTint: w('从作品封面提取柔和的详情页背景色。','Uses a subtle color from the cover on the details page.','表紙の色を作品詳細の背景に反映します。'),
   journalPrivate: w('默认日志由本机账号共享。切换只改变显示范围，不会搬移已有记录。','Journals are shared on this device by default. Switching changes the visible scope without moving records.','通常は端末内で記録を共有します。切替時に既存データは移動しません。'),
-  offlineAuto: w('应用在前台连接 Wi-Fi 时检查超过 30 天的离线资料。','Checks copies older than 30 days while the app is open on Wi-Fi.','Wi-Fi 接続中にアプリを開くと30日以上前のオフライン資料を確認します。'),
+  offlineAuto: w('连接 Wi-Fi 时检查超过 30 天的离线资料。Android 可另行开启后台更新。','Checks copies older than 30 days on Wi-Fi. Android background refresh is optional.','Wi-Fi 接続時に30日以上前の資料を確認します。Android ではバックグラウンド更新も設定できます。'),
   cache: w('只清理可重新下载的图片，不删除收藏和游玩记录。','Only removes downloadable images. Collections and play logs are kept.','再取得できる画像のみを削除します。お気に入りとプレイ記録は保持されます。')
 }))
 const units = { radius:' px', blur:' px', size: ' px', coverSize: '%', opacity: '%', shade: '%', cache: ' MB' }

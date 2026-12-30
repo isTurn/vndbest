@@ -13,6 +13,12 @@ for (const name of local) {
   if (!activity.split(/\r?\n/).some(line => line.trim() === registration)) throw new Error('Missing native plugin: ' + name)
 }
 if (!read('assets/public/vndb-translator.js').trim()) throw new Error('Missing translator script')
+const maintenance = read('assets/public/maintenance.html')
+const script = maintenance.match(/src="\/(assets\/maintenance-[a-zA-Z0-9._-]+[.]js)"/)?.[1]
+if (!script || !read('assets/public/' + script).includes('startMaintenance') ||
+    maintenance !== readFileSync(new URL('../dist/maintenance.html', import.meta.url), 'utf8')) {
+  throw new Error('Android maintenance entry is stale. Run npx cap sync android.')
+}
 if (read('assets/public/index.html') !== readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')) {
   throw new Error('Android web assets are stale. Run npx cap sync android.')
 }

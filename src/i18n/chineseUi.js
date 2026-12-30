@@ -19,8 +19,19 @@ export async function setTraditionalUi(enabled) {
 }
 
 export const traditionalUi = computed(() => Boolean(converter.value))
+// Resolve ambiguous characters in app vocabulary only. The search converter
+// and interpolated titles, account names and notes retain their own spelling.
+const phrases = {
+  合並:'合併', 日志:'日誌', 日歷:'日曆', 時鍾:'時鐘', 分鍾:'分鐘', 鍾頭:'鐘頭', 聯系:'聯繫',
+  賬號:'帳號', 賬戶:'帳戶', 退出登錄:'登出', 登錄:'登入', 服務器:'伺服器', 文件夾:'資料夾',
+  緩存:'快取', 數據庫:'資料庫', 導出:'匯出', 導入:'匯入', 網絡:'網路', 鏈接:'連結',
+  默認:'預設', 後臺:'背景', 屏幕:'螢幕', 截屏:'螢幕截圖', 圖標:'圖示',
+  重復:'重複', 軟件:'軟體', 裡程碑:'里程碑'
+}
+const phrasePattern = new RegExp(Object.keys(phrases).join('|'), 'g')
 export function chineseUi(text) {
-  return converter.value && typeof text === 'string' ? converter.value.traditional(text) : text
+  return converter.value && typeof text === 'string'
+    ? converter.value.traditional(text).replace(phrasePattern, term => phrases[term]) : text
 }
 
 export function simplifiedQuery(text) {

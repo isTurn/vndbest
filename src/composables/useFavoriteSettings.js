@@ -2,9 +2,10 @@ import { ref, computed, watch } from 'vue'
 import { preferredTitle, alternateTitle } from '../utils/storage/persistedSettings.js'
 import { favoriteVn } from '../utils/title.js'
 import { resolveVndbInput } from '../utils/browser/vndbLink.js'
+import { captureAccountScope, isCurrentAccountScope } from '../utils/storage/accountScope.js'
 
 export function useFavoriteSettings(favorites, {
-  t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, confirm
+  t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, ask
 }) {
   // ====== 本地收藏管理 ======
   const { favorites: favList, counts: favCounts, removalUndo, removeFavorite: removeFav, clearFavorites: clearFavs } = favorites
@@ -50,11 +51,13 @@ export function useFavoriteSettings(favorites, {
     if (removeFav(id)) showToast(t('common.favorite_removed'), 'info', 4500, undo)
   }
 
-  function handleClearAllFavorites() {
-    if (confirm(t('favorites.clear_confirm_message'))) {
-      const undo = removalUndo(new Set(favList.value.map(row => row.id)))
-      if (clearFavs('all')) showToast(t('favorites.empty'), 'info', 4500, undo)
-    }
+  async function handleClearAllFavorites() {
+    const scope = captureAccountScope()
+    const before = favList.value
+    if (!await ask(t('favorites.clear_confirm_message'), t('favorites.clear_confirm_title'))) return
+    if (!isCurrentAccountScope(scope) || favList.value !== before) return showToast(t('settings.recovery.failed'), 'error')
+    const undo = removalUndo(new Set(before.map(row => row.id)))
+    if (clearFavs('all')) showToast(t('favorites.empty'), 'info', 4500, undo)
   }
 
   return {

@@ -1,5 +1,6 @@
 import { useFollowing } from '../composables/useFollowing'
-import { runTask } from './taskStatus'
+import { runTask, refreshTaskStatus } from './taskStatus'
+import { exclusiveBackup } from './androidMaintenance.js'
 import { watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
@@ -14,8 +15,9 @@ import { useFavorites } from '../composables/useFavorites'
 import { checkChinese, tracking, trackedIds } from './collection/tracker'
 import { autoMerge } from './collection/listMerge'
 import { uploadVersion, resumeConnection } from './sync/davArchive'
-import { isBookStale, listBooks } from './storage/offline'
-import { enqueueOffline } from '../composables/useOfflineQueue'
+import { isBookStale } from './storage/offline'
+import { bookTimestamps } from './storage/localArchive'
+import { enqueueOffline, useOfflineQueue } from '../composables/useOfflineQueue'
 
 export function startTasks(router) {
   const { timer, pause, resume, stop, books } = usePlayLog()
@@ -37,7 +39,7 @@ export function startTasks(router) {
       await runTask(name, operation)
     }
     try {
-      await execute('dav', 60000, async () => (await uploadVersion()) ?? null)
+      await execute('dav', 60000, () => exclusiveBackup(async () => (await uploadVersion()) ?? null))
       if (router.currentRoute.value.path !== '/merge' && localStorage.getItem(accountStorageKey('vndbest_auto_merge', scope)) === '1') {
         await execute('sync', 900000, autoMerge)
       }
@@ -52,9 +54,9 @@ export function startTasks(router) {
       }
       if (options.offlineAuto && wifi.value) {
         await execute('offline', 86400000, async () => {
-          const copies = await listBooks(scope.environment)
+          const copies = await bookTimestamps(scope.environment)
           if (!wifi.value || !isCurrentAccountScope(scope)) return null
-          await enqueueOffline(copies.filter(row => isBookStale(row.saved)).map(row => row.id))
+          if (!await enqueueOffline(copies.filter(row => isBookStale(row.saved)).map(row => row.id))) return null
         })
       }
     } finally { running = false }
@@ -67,6 +69,11 @@ export function startTasks(router) {
   watch([connected,wifi],()=>{ due.clear(); check() })
   resumeConnection().catch(()=>{}).finally(check)
   if (Capacitor.getPlatform() !== 'android') return
+  window.addEventListener('storage', event => {
+    if (event.key !== accountStorageKey('vndbest_background_log')) return
+    refreshTaskStatus()
+    useOfflineQueue().revision.value++
+  })
   import('./androidSettings').then(module => module.initDevice()).catch(() => {})
   documents.addListener('shortcut',({ path }) => {
     if (path === '/messages') {

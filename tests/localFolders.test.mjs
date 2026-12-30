@@ -199,3 +199,28 @@ test('scope migration reloads folder definitions and keeps originals and account
   assert.equal(storage.get('vndb_local_folders'), legacyFolders)
   assert.equal(storage.get('vndb_local_favorites'), legacyFavorites)
 })
+
+test('CSV import cancels stale previews and rolls folders back if writing favorites fails', async () => {
+  const owner = account('u100', true)
+  const folderChange = { before:local.folders.value, next:[{ id:100, label:'New' }] }
+  const rows = [{ id:'v8', type:'vn', title:'CSV title', extra:{collection:{labelIds:[100]}} }]
+  const folderKey = scope.accountStorageKey('vndb_local_folders', owner)
+  const favoritesKey = scope.accountStorageKey('vndb_local_favorites', owner)
+  await assert.rejects(favorites.replaceFavoritesAsync(rows, owner, { folderChange, active:() => false }), /changed/)
+  const set = localStorage.setItem
+  try {
+    localStorage.setItem = (key, value) => {
+      if (key === favoritesKey) throw new Error('quota')
+      set(key, value)
+    }
+    await assert.rejects(favorites.replaceFavoritesAsync(rows, owner, { folderChange }), /quota/)
+  } finally { localStorage.setItem = set }
+  assert.equal(storage.has(folderKey), false)
+  assert.equal(storage.has(favoritesKey), false)
+  assert.equal(favorites.favorites.value.length, 0)
+  account('u101', true)
+  await assert.rejects(favorites.replaceFavoritesAsync(rows, owner, { folderChange }), /changed/)
+  assert.equal(storage.has(folderKey), false)
+  assert.equal(storage.has(favoritesKey), false)
+  assert.equal(favorites.favorites.value.length, 0)
+})

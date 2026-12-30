@@ -269,6 +269,7 @@ test('IndexedDB checks ownership during open and before commit, and reads only t
       const tx = {
         mode, request,
         objectStore: () => ({
+          get: () => request,
           put: () => request,
           getAll(range) { request.range = range; return request }
         }),
@@ -298,6 +299,15 @@ test('IndexedDB checks ownership during open and before commit, and reads only t
   stop.abort()
   await assert.rejects(cancelled)
   assert.ok(transactions[1].aborted)
+  for (const result of [undefined, { saved: 10 }]) {
+    const background = changeBooks({ put: { id:'v1' }, previous: { saved: 1 } }, job)
+    await flush()
+    const tx = transactions.at(-1)
+    tx.request.result = result
+    tx.request.onsuccess()
+    await assert.rejects(background)
+    assert.ok(tx.aborted, 'A later deletion or edit must win over a background refresh')
+  }
   for (const [environment, prefix] of [['production', ''], ['sandbox', 'sandbox:']]) {
     const read = listBooks(environment)
     await flush()

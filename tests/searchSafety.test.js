@@ -52,6 +52,7 @@ function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
     useSavedSearches: () => ({ getById: id => savedSearches[id] }), useTranslation: () => translation,
     useWords: () => (zh, en) => en,
     useLocalCollection: () => ({ localItems: ref([]) }),
+    useFilterHistory: () => ({ pending() {} }),
     useFollowing: () => ({ subscriptions: ref(new Set()) }),
     useSearchLabels: () => ref({ dateError: 'dateError', login: 'login', invalid: 'invalid', votesError: 'votesError' }), translateError: error => error.message,
     localStorage: { getItem: () => null, removeItem() {} }, SEX_ICONS: {},

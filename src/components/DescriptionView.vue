@@ -31,6 +31,7 @@ const modes = computed(() => [
   ['original', w('原文','Original','原文')], ['translation', w('译文','Translation','訳文')], ['both', w('对照','Compare','対訳')]
 ])
 watch(translated, value => { mode.value = value ? 'translation' : 'original' })
+watch(mode, () => { revealed.value = {} })
 watch(() => props.text, () => { reader.value = false; mode.value = 'original'; revealed.value = {} })
 const spoilerLabel = computed(() => w('展开剧透内容','Reveal spoiler','ネタバレを表示'))
 const hideLabel = computed(() => w('收起剧透内容','Hide spoiler','ネタバレを隠す'))
@@ -50,9 +51,22 @@ const paragraphs = computed(() => {
 async function copy(text) {
   showToast(t(await copyText(text) ? 'common.copied' : 'common.copy_failed'))
 }
+function showOpening(event) {
+  const block = event.target
+  if (!block.open || block.closest('.description-view') !== event.currentTarget) return
+  emit('expand')
+  requestAnimationFrame(() => {
+    if (!block.open || !block.isConnected) return
+    const bottom = block.closest('.ui-sheet-scroll')?.getBoundingClientRect().bottom ?? window.innerHeight
+    const summary = block.querySelector('summary')
+    if (summary && summary.getBoundingClientRect().bottom + 88 > bottom) {
+      summary.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  })
+}
 </script>
 <template>
-  <div class="description-view" :style="{ '--reader-size': font * .009375 + 'rem', '--reader-spacing': spacing }">
+  <div class="description-view" @toggle.capture="showOpening" :style="{ '--reader-size': font * .009375 + 'rem', '--reader-spacing': spacing }">
     <div v-if="translatable" class="description-toolbar">
       <div v-if="translated" class="ui-segments" :aria-label="w('阅读模式','Reading mode','表示モード')">
         <button v-for="[id, label] in modes" :key="id" type="button" :aria-pressed="mode === id" @click="mode = id">{{ label }}</button>
@@ -86,7 +100,7 @@ async function copy(text) {
       </section>
     </div>
     <template v-if="(mode === 'translation' && translated) || spoilerOnly">
-      <details v-for="(part, index) in spoilers" :key="part.raw + index" class="reader-spoiler" @toggle="revealed[index] = $event.target.open; $event.target.open && emit('expand')">
+      <details v-for="(part, index) in spoilers" :key="part.raw + index" class="reader-spoiler" @toggle="revealed[index] = $event.target.open">
         <summary><span class="show-spoiler">{{ spoilerLabel }}</span><span class="hide-spoiler">{{ hideLabel }}</span></summary>
         <DescriptionView v-if="revealed[index]" :text="part.raw" translatable nested />
       </details>

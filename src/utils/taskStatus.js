@@ -6,6 +6,7 @@ function read() {
   try { return JSON.parse(readAccountStorage(key)) || {} } catch { return {} }
 }
 export const taskStatus = ref(read())
+export function refreshTaskStatus() { taskStatus.value = read() }
 export const currentTask = ref('')
 onAccountScopeChange(() => { taskStatus.value = read(); currentTask.value = '' })
 export async function runTask(name, operation) {

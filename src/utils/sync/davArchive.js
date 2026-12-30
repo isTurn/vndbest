@@ -42,6 +42,7 @@ export const versionInfo = shallowRef({})
 export const archiveSettings = shallowRef(null)
 export const lastUpload = ref(0)
 export const archiveActive = ref(false), versions = shallowRef([]), status = ref('')
+export const syncState = shallowRef({}), syncing = ref(false), syncPaused = ref(false)
 export function disconnect() {
   revision++
   session?.controller.abort()
@@ -52,6 +53,8 @@ export function disconnect() {
   versions.value = []
   versionInfo.value = {}
   archiveSettings.value = null
+  syncState.value = {}
+  syncPaused.value = false
   lastUpload.value = 0
   status.value = ''
 }
@@ -62,10 +65,11 @@ export function connect(config) {
   if (!Number.isInteger(config.retain) || config.retain < 1 || config.retain > 50) throw new Error('Invalid retention')
   const owner = captureAccountScope()
   session = { owner, base:directory(config.url), auth:basic(config.user,config.pass), secret:config.secret,
+    twoWay:config.twoWay === true, user:config.user,
     prefix:webDavFile(owner).slice(0,-5)+'-', device:config.device, interval:config.interval,
     wifi:config.wifi, retain:config.retain, controller:new AbortController() }
   archiveSettings.value = { device: config.device, prefix: session.prefix, encrypted: !!config.secret,
-    interval: config.interval, wifi: config.wifi }
+    interval: config.interval, wifi: config.wifi, twoWay:session.twoWay }
   archiveActive.value = true
 }
 export async function rememberConnection(config) {
@@ -77,6 +81,8 @@ export async function rememberConnection(config) {
 export async function forgetConnection(owner = captureAccountScope()) {
   if (session?.owner === owner) disconnect()
   await removeSecret(owner, 'dav')
+  const { forgetMirror } = await import('./davMirror.js')
+  await forgetMirror(owner)
 }
 export async function resumeConnection() {
   const owner = captureAccountScope()
@@ -137,9 +143,9 @@ export async function removeVersion(file) {
   await transfer(s,'DELETE',file)
   await listVersions(s)
 }
-export async function uploadVersion(force = false) {
+async function uploadBackup(force) {
   const s = session
-  if (!s || uploading.value || (!force && (!s.interval || document.hidden || !connected.value || (s.wifi && !wifi.value)))) return
+  if (!s || uploading.value || syncing.value || (!force && (!s.interval || document.hidden || !connected.value || (s.wifi && !wifi.value)))) return
   uploading.value = true
   try {
     guard(s)
@@ -170,4 +176,65 @@ export async function uploadVersion(force = false) {
     if (force) throw new Error('Upload failed')
     return false
   } finally { uploading.value = false }
+}
+
+// The existing foreground scheduler invokes this once a minute. Keeping both
+// operations separate lets either run when the other is disabled or has failed.
+export async function uploadVersion(force = false) {
+  const current = session
+  const backup = await uploadBackup(force)
+  if (force || !current?.twoWay || current !== session || document.hidden || syncPaused.value ||
+    !connected.value || (current.wifi && !wifi.value) || syncState.value.conflicts?.length) return backup
+  const sync = await syncDav()
+  return sync === false ? false : backup ?? sync
+}
+
+export async function syncDav(choices) {
+  const s = session
+  if (!s?.twoWay || syncing.value || uploading.value) return
+  syncing.value = true
+  try {
+    guard(s)
+    const { runMirror } = await import('./davMirror.js')
+    const endpoint = await digest(JSON.stringify([s.base.href,s.user]))
+    const check = () => guard(s)
+    const result = await runMirror({ owner:s.owner, endpoint, choices, check,
+      request:async (kind, method, id, value, etag) => {
+        check()
+        if (!['favorites','journal'].includes(kind) || !/^(head|[a-f0-9]{32})$/.test(id)) throw new Error('Invalid')
+        const file = s.prefix + 'sync1-' + kind + '-' + id + '.json'
+        const headers = { Authorization:s.auth }
+        let body
+        if (method === 'PUT') {
+          headers[etag ? 'If-Match' : 'If-None-Match'] = etag || '*'
+          headers['Content-Type'] = 'application/json'
+          body = await pack(JSON.stringify(value),s.secret)
+          if (encoder.encode(body).length > 5242880) throw new Error('Invalid')
+        }
+        check()
+        const options = { url:new URL(file,s.base).href, method, headers, body }
+        const result = await sendRequest(options,s.controller.signal,webDavFetch,30000)
+        check()
+        if (result.status === 412) throw new Error('Precondition')
+        if (method === 'GET' && result.status === 404 && id === 'head') return {}
+        if (!({ GET:[200], PUT:[200,201,204], DELETE:[200,204] })[method].includes(result.status)) throw new Error('Transfer')
+        if (method !== 'GET') return {}
+        const encrypted = JSON.parse(result.body).format === 'vndbest-encrypted-1'
+        if (encrypted !== !!s.secret) throw new Error('Encryption')
+        const data = JSON.parse(await unpack(result.body,s.secret))
+        check()
+        if (!data) throw new Error('Invalid')
+        return { data, etag:result.etag }
+      }
+    })
+    check()
+    syncState.value = { ...result, time:Date.now() }
+    return !result.conflicts.length
+  } catch (error) {
+    if (session !== s) return
+    const code = error.message === 'Precondition' ? 'Changed' : error.message
+    const reason = ['Changed','ETag','Missing','Encryption','Invalid'].includes(code) ? code : 'Transfer'
+    syncState.value = { error:reason }
+    return false
+  } finally { syncing.value = false }
 }

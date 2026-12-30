@@ -18,6 +18,7 @@ test('Chinese interface updates scoped labels without converting interpolated na
     assert.equal(global.t('item', { name }), '刪除「设置与测试」嗎？')
     assert.equal(labels.value.selectedLang, '語言')
     assert.equal(chineseUi('设置'), '設置')
+    assert.equal(chineseUi('合并游玩日志和日历，清理缓存'), '合併遊玩日誌和日曆，清理快取')
     assert.equal(simplifiedQuery('設置'), '设置')
     assert.deepEqual(convertCatalog(original.zh, true), { title: '阅读与显示', item: '刪除「{name}」嗎？' })
     assert.equal(original.zh.item, '删除「{name}」吗？')

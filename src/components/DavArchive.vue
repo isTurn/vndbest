@@ -1,18 +1,19 @@
 <script setup>
 import { computed, ref, reactive, onBeforeUnmount, watch } from 'vue'
-import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, archiveSettings, uploading, versionInfo, lastUpload, pack, unpack } from '@/utils/sync/davArchive'
+import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, archiveSettings, uploading, versionInfo, lastUpload, pack, unpack, syncing, syncState, syncDav } from '@/utils/sync/davArchive'
 import { useWords } from '@/composables/useWords'
 import { saveFile } from '@/utils/saveFile'
 import { difference, exportScopedBackup, backupBase } from '@/utils/backup/backup'
 import { categoryLabel } from '@/utils/backup/labels'
 import { taskStatus } from '@/utils/taskStatus'
 import DataConfirm from './DataConfirm.vue'
+import DavSync from './DavSync.vue'
 import { useRoute } from 'vue-router'
 import { onAccountScopeChange, captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
 const w = useWords()
 const emit = defineEmits(['preview'])
 defineProps({ busy:Boolean })
-const config = reactive({ url:'', user:'', pass:'', secret:'', device:localStorage.getItem('vndbest_device') || '', wifi:false, interval:0, retain:5 })
+const config = reactive({ url:'', user:'', pass:'', secret:'', device:localStorage.getItem('vndbest_device') || '', wifi:false, interval:0, retain:5, twoWay:false })
 const remember = ref(false)
 const dialog = ref(null)
 const error = ref(false), pending = ref(false)
@@ -44,6 +45,7 @@ watch(versions, () => {
 })
 function reset() {
   config.pass = config.secret = config.user = config.url = ''
+  config.twoWay = false
   clearSelection()
   remember.value = false
 }
@@ -74,6 +76,7 @@ async function start() {
     await listVersions()
     if (!isCurrentAccountScope(owner)) return
     if (persist) await rememberConnection(settings)
+    if (settings.twoWay && isCurrentAccountScope(owner)) await syncDav()
   } catch (error) {
     if (isCurrentAccountScope(owner)) disconnect()
     throw error
@@ -120,8 +123,10 @@ async function decrypt(event) {
 </script>
 <template>
   <div class="tools mt-4"><details>
-    <summary>{{ w('加密备份与 WebDAV 版本','Encryption & WebDAV history','暗号化・WebDAV 履歴') }}</summary>
-    <fieldset class="grid gap-2" :disabled="busy || pending || uploading">
+    <summary>{{ w('加密备份、WebDAV 版本与双向同步','Encryption, WebDAV history & sync','暗号化・WebDAV 履歴と同期') }}
+      <span v-if="syncState.conflicts?.length" class="description-error"> · {{ w('待处理','To review','要確認') }} {{ syncState.conflicts.length }}</span>
+    </summary>
+    <fieldset class="grid gap-2" :disabled="busy || pending || uploading || syncing">
       <template v-if="!archiveActive">
         <input type="password" autocomplete="off" v-model="config.secret" :placeholder="w('加密口令，留空则远端明文','Passphrase (empty = plain remote copy)','パスフレーズ（空欄は平文）')" />
         <button :disabled="!config.secret" @click="run(encrypt)">{{ w('加密导出当前账号','Encrypt account backup','暗号化エクスポート') }}</button>
@@ -131,6 +136,9 @@ async function decrypt(event) {
         <input v-model="config.pass" type="password" autocomplete="off" :placeholder="w('应用密码','App password','パスワード')" />
         <input v-model="config.device" maxlength="36" :placeholder="w('设备名（英文、数字、_、-）','Device ID (A–Z, 0–9, _, -)','端末名（英数字）')" />
         <label><input type="checkbox" v-model="config.wifi" /> {{ w('仅 Wi-Fi','Wi-Fi only','Wi-Fi のみ') }}</label>
+        <label><input type="checkbox" v-model="config.twoWay" /> {{ w('自动双向同步收藏与独立游玩日志','Automatically sync favorites and private play logs both ways','お気に入りと専用プレイ記録を自動で双方向同期') }}</label>
+        <p v-if="config.twoWay" class="ui-note">{{ w('前台每分钟检查，首次合并两端数据。删除或冲突需确认。共享日志和自建文件夹不参与。服务端须支持 If-Match 并公开强 ETag。','Checks every minute in the foreground. First sync combines both libraries. Deletions and conflicts require review. Shared logs and custom folders stay local. Requires If-Match and exposed strong ETags.','フォアグラウンドで毎分確認し、初回は両端末のデータを統合します。削除・競合は要確認。共有記録と自作フォルダーは対象外。If-Match 対応と強い ETag の公開が必要です。') }}</p>
+        <p v-if="config.twoWay && !config.secret" class="description-error">{{ w('未设口令，收藏、笔记及日志将以明文上传。','Without a passphrase favorites, notes and logs will be uploaded in plain text.','パスフレーズがないため、お気に入り・メモ・記録は平文で送信されます。') }}</p>
         <select v-model.number="config.interval"><option :value="0">{{ w('手动','Manual','手動') }}</option><option v-for="n in [60,360,1440]" :key="n" :value="n">{{ w('变更后及每','On change and every','変更時と定期') }} {{ n }} min</option></select>
         <label>{{ w('按设备保留最新版本数','Keep latest per device','端末別の保持数') }} <select v-model.number="config.retain"><option v-for="n in [5,10,20,50]" :key="n">{{ n }}</option></select></label>
         <label><input v-model="remember" type="checkbox" /> {{ w('本机加密保存连接和口令，启动时重连','Remember credentials and passphrase on this device and reconnect on launch','端末で接続情報とパスフレーズを暗号化保存し起動時に再接続') }}</label>
@@ -138,9 +146,10 @@ async function decrypt(event) {
       </template>
       <template v-else-if="archiveSettings">
         <p class="ui-note">{{ archiveSettings.device }} · {{ encryption(archiveSettings.encrypted) }} {{ archiveSettings.wifi ? ' · Wi-Fi' : '' }}</p>
+        <DavSync v-if="archiveSettings.twoWay" />
         <p v-if="lastUpload" class="ui-note">{{ w('最近备份','Last backup','前回のバックアップ') }} · {{ when(lastUpload) }}</p>
         <p v-if="archiveSettings.interval" class="ui-note">{{ w('下次定期备份','Next scheduled backup','次回バックアップ') }} · {{ lastUpload ? when(lastUpload + archiveSettings.interval*60000) : w('连接后','On connection','接続時') }}</p>
-        <p v-if="taskStatus.dav?.failures" role="alert" class="description-error">{{ w('连续自动备份失败','Consecutive auto-backup failures','連続失敗') }} × {{ taskStatus.dav.failures }}</p>
+        <p v-if="taskStatus.dav?.failures && !syncState.conflicts?.length" role="alert" class="description-error">{{ w('上次自动任务失败','Previous automatic task failed','前回の自動処理が失敗しました') }} × {{ taskStatus.dav.failures }}</p>
         <button class="action" @click="run(()=>uploadVersion(true))">↑ {{ w('保存新版本','New version','新規保存') }}</button>
         <button @click="run(()=>listVersions())">↻ {{ w('检查连接并刷新','Test connection and refresh','接続確認と更新') }}</button>
         <p v-if="!groups.length" class="ui-note">{{ w('暂无远端版本','No remote versions','履歴なし') }}</p>

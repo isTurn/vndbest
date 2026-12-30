@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { build, createServer, preview } from 'vite'
 
-const scenarios = ['navigation', 'backup', 'records', 'ui', 'library', 'sync']
+const scenarios = ['navigation', 'backup', 'records', 'ui', 'library', 'maintenance', 'sync']
 const selected = process.argv.length > 2 ? process.argv.slice(2) : scenarios
 if (selected.some(name => !scenarios.includes(name))) throw new Error('Unknown browser scenario')
 const address = { host: '127.0.0.1', port: 4178, strictPort: true }

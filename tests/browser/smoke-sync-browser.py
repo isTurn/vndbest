@@ -1,6 +1,8 @@
 """Run against Vite on port 4178. Both remote services use isolated fixtures."""
 from urllib.parse import urlsplit
 from diagnostics import smoke_browser
+from large_records import check_large_records
+from dav_sync import check_dav_sync
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:4178'
@@ -51,6 +53,7 @@ def respond(route):
 
 
 with sync_playwright() as pw, smoke_browser(pw) as browser:
+    check_large_records(browser, BASE, respond)
     page = browser.new_page(viewport={'width': 390, 'height': 826})
     page.on('pageerror', lambda error: errors.append(error))
     page.route('**/*', respond)
@@ -128,3 +131,4 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     assert result == ['u2', False], result
     assert not errors, errors
     print('Search, selected field sync, account isolation and WebDAV retention/reconnect passed')
+    check_dav_sync(browser, BASE, respond)

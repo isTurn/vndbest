@@ -59,7 +59,10 @@ export async function webDavFetch({ url, method, headers, body, signal, listing 
     if (Number(response.headers.get('Content-Length')) > LIMIT) fail('large')
     while (true) {
       const { value, done } = await reader.read()
-      if (done) return { status, body: text + decoder.decode() }
+      if (done) {
+        const etag = response.headers.get('ETag')
+        return { status, body: text + decoder.decode(), ...(etag ? { etag } : {}) }
+      }
       bytes += value.byteLength
       if (bytes > LIMIT) fail('large')
       text += decoder.decode(value, { stream: true })

@@ -95,7 +95,10 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
       clear: async () => { services.push('cache'); await controls.clearCache() },
       getStorageInfo: async () => ({})
     },
-    confirm: message => { confirmations.push(message); controls.onConfirm(); return controls.confirmed },
+    DataConfirm: { setup(_, { expose }) {
+      expose({ ask: message => { confirmations.push(message); controls.onConfirm(); return Promise.resolve(controls.confirmed) } })
+      return () => null
+    } },
     window: { location: {
       pathname: '/client/index.html', search: '?installed=1',
       replace: value => navigation.push(['replace', value]), reload: () => navigation.push(['reload'])
@@ -243,6 +246,15 @@ test('cancelled title move/remove/add preserve fallback, bad raw and add editor'
   assert.ok(c.confirmations.every(message => message === c.translate('settings.recovery.title_confirm')))
   assert.deepEqual(c.writes, [])
   assert.deepEqual(c.toasts, [])
+})
+
+test('a concurrent title repair while confirming is never overwritten', async t => {
+  const c = await mount(t, { values: { [TITLE]: '{broken' } })
+  c.controls.onConfirm = () => c.stored.set(TITLE, '["ja"]')
+  await c.click(c.buttons('settings.move_down')[0])
+  assert.equal(c.stored.get(TITLE), '["ja"]')
+  assert.deepEqual(c.writes, [])
+  assert.deepEqual(c.toasts, [[c.translate('settings.recovery.failed'), 'error']])
 })
 
 test('confirmed title edit archives bad raw, commits the edit, clears warning and needs no second confirmation', async t => {

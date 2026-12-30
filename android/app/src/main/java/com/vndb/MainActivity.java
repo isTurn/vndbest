@@ -34,6 +34,11 @@ public class MainActivity extends BridgeActivity {
     private boolean locked;
     private boolean authenticating;
 
+    @Override public void onStart() {
+        MaintenanceWorker.setVisible(true);
+        super.onStart();
+    }
+
     void applyPrivacy() {
         android.content.SharedPreferences settings = getSharedPreferences("device", MODE_PRIVATE);
         boolean lock = settings.getBoolean("lock", false);
@@ -52,6 +57,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onStop() {
         if (getSharedPreferences("device", MODE_PRIVATE).getBoolean("lock", false)) hideContent();
         super.onStop();
+        MaintenanceWorker.setVisible(false);
     }
 
     @Override public void onResume() {

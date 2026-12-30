@@ -1,4 +1,5 @@
 <script setup>
+import { commitStored } from '@/utils/storage/largeRecords'
 import DataConfirm from '@/components/DataConfirm.vue'
 import { ref } from 'vue'
 import { getAuthInfo } from '@/api/vndb'
@@ -75,7 +76,9 @@ async function clearData() {
   delete following[owner.environment === 'sandbox' ? 'sandbox:' + owner.account : owner.account]
   localStorage.setItem(FOLLOWING_KEY, JSON.stringify(following))
   localStorage.setItem(accountStorageKey('vndb_legacy_favorites_import',owner),'1')
-  for (const name of keys) if (!name.startsWith('vndb_legacy_favorites_import:')) localStorage.removeItem(name)
+  await commitStored(new Map(keys.filter(name => !name.startsWith('vndb_legacy_favorites_import:')).map(name => [name, null])), () => {
+    if (!isCurrentAccountScope(owner) || timer.value) throw new Error('Account changed')
+  })
   location.reload()
 }
 </script>

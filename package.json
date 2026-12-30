@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "package:windows": "npm run build && node scripts/package-windows.mjs",
     "check:version": "node scripts/check-version.mjs",
     "check:android": "node scripts/check-android.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",

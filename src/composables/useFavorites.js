@@ -1,11 +1,12 @@
-import { decodeList } from '../utils/storage/storedLists.js'
+import { commitStored } from '../utils/storage/largeRecords.js'
+import { decodeList, encodeList } from '../utils/storage/storedLists.js'
 /**
  * 本地收藏管理 Composable
- * 使用 localStorage 持久化存储用户的本地收藏（作品/版本/人物/角色/会社）
+ * 按账号保存本地收藏（作品/版本/人物/角色/会社）
  */
 
 import { ref, computed } from 'vue'
-import { captureAccountScope, readAccountStorage, writeAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/storage/accountScope.js'
+import { accountStorageKey, captureAccountScope, readAccountStorage, writeAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/storage/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')
@@ -17,7 +18,7 @@ function reportStorageError(err) {
 const STORAGE_KEY = 'vndb_local_favorites'
 
 /**
- * 从 localStorage 读取收藏列表
+ * 读取收藏列表
  * @returns {Array}
  */
 function loadFromStorage() {
@@ -32,24 +33,53 @@ function loadFromStorage() {
 }
 
 /**
- * 将收藏列表保存到 localStorage
+ * 保存收藏列表
  * @param {Array} list
  */
 function commit(list, scope = captureAccountScope()) {
   try {
     const before = favorites.value
     writeAccountList(STORAGE_KEY, list, scope)
-    const kept = new Set(list.map(row => row.id))
-    const removed = before.filter(row => !kept.has(row.id))
-    if (removed.length || trash.value.some(row => kept.has(row.id))) {
-      saveTrash([...removed, ...trash.value.filter(row => !kept.has(row.id))].slice(0, 50), scope)
-    }
-    favorites.value = list
-    storageError.value = ''
+    publish(list, before, scope)
   } catch (err) {
     reportStorageError(err)
     throw err
   }
+}
+
+
+function publish(list, before, scope) {
+  const kept = new Set(list.map(row => row.id))
+  const removed = before.filter(row => !kept.has(row.id))
+  if (removed.length || trash.value.some(row => kept.has(row.id))) {
+    saveTrash([...removed, ...trash.value.filter(row => !kept.has(row.id))].slice(0, 50), scope)
+  }
+  favorites.value = list
+  storageError.value = ''
+}
+
+async function replaceFavoritesAsync(list, scope = captureAccountScope(), { folderChange, active } = {}) {
+  const before = favorites.value
+  const read = (key = STORAGE_KEY) => readAccountStorage(key, { scope, legacyDevice: true })
+  const previous = read()
+  const folderKey = 'vndb_local_folders'
+  const previousFolders = folderChange && read(folderKey)
+  if (folderChange && (JSON.stringify(decodeList(folderKey, previousFolders)) !== JSON.stringify(folderChange.before) ||
+      JSON.stringify(decodeList(STORAGE_KEY, previous)) !== JSON.stringify(before))) {
+    throw new Error('Local collection changed. Retry.')
+  }
+  const verify = () => {
+    if (captureAccountScope() !== scope || scope.account === 'unverified' || before !== favorites.value || read() !== previous ||
+        (active && !active()) || (folderChange && read(folderKey) !== previousFolders)) {
+      throw new Error('Account or library changed. Retry.')
+    }
+  }
+  verify()
+  const raw = encodeList(STORAGE_KEY, previous, list)
+  const changes = new Map([[accountStorageKey(STORAGE_KEY, scope), raw]])
+  if (folderChange?.next) changes.set(accountStorageKey(folderKey, scope), encodeList(folderKey, previousFolders, folderChange.next))
+  await commitStored(changes, verify)
+  if (captureAccountScope() === scope) publish(list, before, scope)
 }
 
 // Scope changes publish a different list; never reuse another account's singleton.
@@ -201,6 +231,7 @@ export function useFavorites() {
   return {
     storageError,
     replaceFavorites,
+    replaceFavoritesAsync,
     trash,
     clearTrash: () => saveTrash([],captureAccountScope()),
     recover(id) {

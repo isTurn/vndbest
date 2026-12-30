@@ -14,6 +14,7 @@ import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
+import androidx.work.ListenableWorker;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -88,21 +89,30 @@ public class DeviceSettingsPlugin extends Plugin {
     }
 
     @PluginMethod public void schedule(PluginCall call) {
-        var prefs = getContext().getSharedPreferences("checks", Context.MODE_PRIVATE);
+        schedulePeriodic(call, "checks", "release-check", ReleaseWorker.class);
+    }
+
+    @PluginMethod public void scheduleMaintenance(PluginCall call) {
+        schedulePeriodic(call, "maintenance", "offline-and-backup", MaintenanceWorker.class);
+    }
+
+    private void schedulePeriodic(PluginCall call, String settings, String key, Class<? extends ListenableWorker> worker) {
+        var prefs = getContext().getSharedPreferences(settings, Context.MODE_PRIVATE);
         var manager = WorkManager.getInstance(getContext());
-        String key = "release-check";
         String config = call.getString("config", "");
         if (config.isEmpty()) {
             prefs.edit().clear().apply();
             manager.cancelUniqueWork(key);
-        } else if (!config.equals(prefs.getString("config", ""))) {
+        } else {
+            boolean changed = !config.equals(prefs.getString("config", ""));
             var constraints = new Constraints.Builder().setRequiredNetworkType(call.getBoolean("wifi",true) ? NetworkType.UNMETERED : NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(call.getBoolean("battery",true))
                 .setRequiresCharging(call.getBoolean("charging",false)).build();
-            int hours = Math.max(1,call.getInt("hours",6));
-            var request = new PeriodicWorkRequest.Builder(ReleaseWorker.class,hours,TimeUnit.HOURS)
+            int hours = Math.min(24, Math.max(1,call.getInt("hours",6)));
+            var request = new PeriodicWorkRequest.Builder(worker,hours,TimeUnit.HOURS)
                 .setConstraints(constraints).setInitialDelay(hours,TimeUnit.HOURS).build();
-            prefs.edit().putString("config", config).putBoolean("notified",false).apply();
-            manager.enqueueUniquePeriodicWork(key, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request);
+            if (changed) prefs.edit().putString("config", config).putBoolean("notified",false).apply();
+            manager.enqueueUniquePeriodicWork(key, changed ? ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE : ExistingPeriodicWorkPolicy.KEEP, request);
         }
         call.resolve();
     }

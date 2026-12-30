@@ -96,12 +96,14 @@ internal static class Program
         if (cover) endpoint = "https://t.vndb.org/";
         if (input.Method == "GET" && Regex.IsMatch(url.AbsolutePath, "^/api/bangumi/[1-9][0-9]*$")) endpoint = "https://api.bgm.tv/v0/subjects/";
         if (input.Method == "GET" && Regex.IsMatch(url.AbsolutePath, "^/api/steam/[1-9][0-9]*$")) endpoint = "https://store.steampowered.com/api/appdetails?appids=";
+        var dlsite = Regex.Match(url.AbsolutePath, "^/api/dlsite/(maniax|pro|home|girls|soft|bl)/((?:RJ|VJ|BJ)[0-9]+)$");
+        if (input.Method == "GET" && dlsite.Success) endpoint = $"https://www.dlsite.com/{dlsite.Groups[1].Value}/product/info/ajax?product_id=";
         if (endpoint is null || input.Method is not ("GET" or "POST" or "PATCH" or "DELETE")) return;
         var env = web.Environment;
         var deferral = args.GetDeferral();
         try
         {
-            var relative = (kana ? url.PathAndQuery : url.AbsolutePath).Split('/', 4)[3];
+            var relative = dlsite.Success ? dlsite.Groups[2].Value : (kana ? url.PathAndQuery : url.AbsolutePath).Split('/', 4)[3];
             using var request = new HttpRequestMessage(new HttpMethod(input.Method), endpoint + relative);
             request.Headers.UserAgent.ParseAdd("VNDBest (https://github.com/isTurn/vndbest)");
             if (kana && input.Headers.Contains("Authorization"))

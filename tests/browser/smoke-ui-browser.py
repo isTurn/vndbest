@@ -73,6 +73,16 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     expect(sheet.locator('.trait-summary')).to_contain_text('hidden 1')
     sheet.get_by_role('button', name='Description', exact=True).click()
     assert scroll.evaluate('(el) => el.scrollTop') >= 190
+    # The final spoiler may open below the viewport. The reader should bring
+    # its first lines into view without a second scroll or click.
+    original = sheet.locator('.description-prose details')
+    scroll.evaluate('(el) => el.scrollTop = el.scrollHeight')
+    original.locator('summary').click()
+    expect(original).to_have_js_property('open', True)
+    page.wait_for_function("""() => document.querySelector('.ui-sheet .description-prose details').getBoundingClientRect().bottom
+        <= document.querySelector('[data-description-scroll]').getBoundingClientRect().bottom + 1""")
+    original.locator('summary').click()
+    expect(original).to_have_js_property('open', False)
     sheet.get_by_role('button', name='Translate', exact=True).click()
     expect(sheet.locator('.description-translated')).to_have_text('Translated profile.\n\nSecond paragraph.')
     expect(sheet.locator('.reader-spoiler summary')).to_be_visible()

@@ -1,3 +1,4 @@
+import { readStored, commitStored } from '../storage/largeRecords.js'
 import { validateList } from '../storage/storedLists.js'
 import { snapshot } from '../storage/localArchive.js'
 import { checkData, validDay } from '../../composables/usePlayLog.js'
@@ -253,7 +254,7 @@ export function estimateBackup(storage = globalThis.localStorage, scope = captur
   const sizes = { device:0, shared:0, scope:0, background:0 }
   const account = scope.account === 'unverified' ? new Set() : new Set(scopedKeys(scope))
   for (const key of keysOf(storage)) {
-    const raw = storage.getItem(key)
+    const raw = readStored(key, storage)
     if (raw == null) continue
     const bytes = new Blob([raw]).size
     sizes.device += bytes
@@ -267,7 +268,7 @@ export function capture(storage = globalThis.localStorage, limit = MAX_BACKUP_BY
   const values = {}
   for (const key of keysOf(storage)) {
     if (!background && key === 'vndb_custom_bg') continue
-    const raw = storage.getItem(key)
+    const raw = readStored(key, storage)
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
     validate(key, value)
@@ -280,7 +281,7 @@ export function capture(storage = globalThis.localStorage, limit = MAX_BACKUP_BY
 }
 // Recovery snapshots are local-only, not an unchecked alternate import format.
 export function captureRaw(storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES) {
-  const rawValues = Object.fromEntries([...keysOf(storage)].map(key => [key, storage.getItem(key)]).filter(([,value]) => value !== null))
+  const rawValues = Object.fromEntries([...keysOf(storage)].map(key => [key, readStored(key, storage)]).filter(([,value]) => value !== null))
   const data = { format:'vndbest-recovery', version:1, createdAt:new Date().toISOString(), rawValues }
   backupBytes(data, limit)
   return data
@@ -455,7 +456,7 @@ export function exportScopedBackup(scope = captureAccountScope(), storage = glob
   const values = {}
   for (const key of scopedKeys(scope)) {
     const base = backupBase(key)
-    const raw = storage.getItem(key)
+    const raw = readStored(key, storage)
     if (raw == null) continue
     const value = text.has(base) ? raw : JSON.parse(raw)
     validate(key, value)
@@ -491,7 +492,7 @@ export function exportDeviceSharedBackup(storage = globalThis.localStorage, limi
   const values = {}
   for (const key of deviceSharedKeys(storage)) {
     if (!background && key === 'vndb_custom_bg') continue
-    const raw = storage.getItem(key)
+    const raw = readStored(key, storage)
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
     validate(key, value)
@@ -574,8 +575,8 @@ export function prepareRestore(raw, mode, {
     : shared ? inspectDeviceBackup(raw, limit) : inspectBackup(raw, limit)
   const allowed = scoped ? scopedKeys(owner) : shared ? deviceSharedKeys(storage) : keysOf(storage)
   const keys = new Set([...allowed, ...Object.keys(data.values)])
-  const baseline = new Map([...keysOf(storage), ...keys].map(key => [key, storage.getItem(key)]))
-  const identity = ['vndb_api_token', 'vndb_user_id'].map(key => [key, storage.getItem(key)])
+  const baseline = new Map([...keysOf(storage), ...keys].map(key => [key, readStored(key, storage)]))
+  const identity = ['vndb_api_token', 'vndb_user_id'].map(key => [key, readStored(key, storage)])
   const rawBefore = captureRaw(storage, MAX_ARCHIVE_BYTES)
   const enabled = key => selected == null || selected.has(key)
   const values = Object.fromEntries(Object.entries(data.values).filter(([key]) => enabled(key)))
@@ -628,7 +629,7 @@ export function prepareRestore(raw, mode, {
   const projectedBytes = backupBytes({ ...rawBefore, rawValues: projected }, MAX_ARCHIVE_BYTES)
   function verify() {
     if ([...keysOf(storage)].some(key => !baseline.has(key)) ||
-        [...baseline, ...identity].some(([key, old]) => storage.getItem(key) !== old) ||
+        [...baseline, ...identity].some(([key, old]) => readStored(key, storage) !== old) ||
         (scoped && !isCurrentAccountScope(owner))) throw new Error('Local data changed. Retry.')
   }
   let started = false
@@ -638,8 +639,7 @@ export function prepareRestore(raw, mode, {
     if (next.size) {
       verify()
       await saveSnapshot(rawBefore, 'before-restore')
-      verify()
-      writeChanges(storage, next, baseline)
+      await commitStored(next, verify, storage)
     }
     const result = { mode, keys: next.size }
     if (shared) result.scope = 'device'
@@ -647,26 +647,6 @@ export function prepareRestore(raw, mode, {
     return result
   }
   return { rows, projectedBytes, commit }
-}
-
-function writeChanges(storage, next, baseline) {
-  const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key, value)
-  const written = []
-  try {
-    // Release space first. Reverse that order on failure so rollback fits the quota.
-    const growth = ([key, value]) => (value?.length || 0) - (baseline.get(key)?.length || 0)
-    for (const [key, value] of [...next].sort((a, b) => growth(a) - growth(b))) {
-      write(key, value)
-      written.push(key)
-    }
-  } catch (error) {
-    let incomplete = false
-    for (const key of written.reverse()) {
-      try { write(key, baseline.get(key)) } catch { incomplete = true }
-    }
-    if (incomplete) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
-    throw error
-  }
 }
 
 export async function restore(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {

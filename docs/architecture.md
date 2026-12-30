@@ -38,9 +38,11 @@
 - `src/utils/storage/accountScope.js` 按环境和已验证账号区分数据。生产环境首次导入旧收藏时会保留原始数据、重映射冲突文件夹 ID，并在写入失败时回滚。未验证账号和沙盒不能导入生产环境旧收藏。
 - `src/utils/backup/backup.js` 维护版本为 1 的全量、设备和账号备份，按白名单验证，普通 JSON 上限为 5 MiB。压缩文件通过 `compression.js` 流式读写，解压前后均限制在 24 MiB。常规备份排除凭据和活动计时器。损坏数据可先从备份页导出原始恢复文件，再使用已验证备份恢复。恢复文件可能含个人数据，应保存在本地。
 
-- 收藏和日志沿用兼容旧版的同步存储。`vndbest.library` 使用 IndexedDB 保存离线资料和恢复快照。简介译文、封面缓存另存，均不进入账号备份。回收站、临时筛选历史、消息汇总偏好和任务日志按账号保存在本机。
+- `storage/largeRecords.js` 在账号和计时模块初始化前加载大记录。收藏、文件夹和共享或独立日志达到 131072 个 UTF-16 码元时，原键保留版本引用，完整 JSON 写入 `vndbest.records`。日常编辑先同步记录差异，再异步写入并回读新版本。导入、恢复和跨设备合并先准备新版本，重新校验本机状态后提交，失败时逆序回滚。小记录沿用原格式。备份通过 `readStored` 读取完整数据，禁止直接导出版本引用。`vndbest.library` 使用 IndexedDB 保存离线资料和恢复快照。简介译文、封面缓存另存，均不进入账号备份。回收站、临时筛选历史、消息汇总偏好和任务日志按账号保存在本机。
 - `collection/releaseChanges.js` 每组最多检查 40 部作品，全部页面成功后才发布变更。失败后在同一次运行中最多保留一小时的分页进度，账号或追踪范围变化会使进度失效。`backgroundTasks.js` 处理前台任务。Android 的 `DeviceSettingsPlugin` 和 `ReleaseWorker` 使用 WorkManager 检查公开信息，无需后台登录或保存 API Token。
-- `desktop/Program.cs` 在 WebView2 中按构建文件清单提供本地页面。请求仅转发到 VNDB 正式与沙盒接口、封面服务和已支持的 Bangumi、Steam 公开查询地址。仅 Kana 请求可带账号令牌，不转发浏览器 Cookie，外部链接通过系统打开。
+- Android 的 MaintenanceWorker 通过本地 maintenance.html 复用相同来源的 WebView 存储。后台维护入口不注册原生桥，按当前环境读取过期离线资料，只有明确开启后台备份的账号才会读取保存的 WebDAV 连接。
+- 前台 WebDAV 双向同步由 davArchive.js 调度。davMirror.js 保留每个账号、环境和连接的上次同步基线，davDelta.js 使用强 ETag 和条件写入发布增量。接收变更前创建快照，删除和冲突需用户选择。
+- `desktop/Program.cs` 在 WebView2 中按构建文件清单提供本地页面。请求仅转发到 VNDB 正式与沙盒接口、封面服务和已支持的 Bangumi、Steam 和 DLsite 公开查询地址。仅 Kana 请求可带账号令牌，不转发浏览器 Cookie，外部链接通过系统打开。
 
 ## 本地和 CI 验证
 
@@ -48,9 +50,9 @@
 
 `npm run check:bundle` 检查构建产物的未压缩字节数。单个 JS 文件默认不超过 480000 字节，HTML 中入口与预加载脚本去重后不超过 830000 字节。可用 `VNDBEST_MAX_CHUNK_BYTES` 和 `VNDBEST_MAX_STARTUP_BYTES` 调整。此指标不含按需加载的语言、字典、页面和图片。英文随入口提供，中文和日文按选择加载。
 
-`npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records`、`ui`、`library` 使用新构建的生产文件。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。UI 场景还验证资料弹层、嵌套焦点、原文与译文切换、拖动关闭、浏览器返回、深色模式，以及筛选草稿确认。
+`npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records`、`ui`、`library` 使用新构建的生产文件。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。UI 场景还验证资料弹层、嵌套焦点、原文与译文切换、拖动关闭、浏览器返回、深色模式，以及筛选草稿确认。维护场景还会对打包后的后台入口测试授权、Wi-Fi、上传间隔和资料过期处理。同步场景通过不同浏览器上下文模拟两台设备，测试增量和冲突，还会验证 IndexedDB 迁移、写入失败及 6 MiB 恢复。
 
-`library` 覆盖消息已读、CSV 冲突预览、待玩排序、提醒规则、手动记录筛选、外观和离线预设。失败时 CI 保留日志和可用的故障截图 7 天。文档、截图脚本或模板独立变更跳过常规测试，手动运行与发布标签运行全量检查。Windows 工程改动在 `test` 中交叉编译。
+`library` 覆盖消息已读、CSV 冲突预览、待玩排序、提醒规则、手动和自动记录筛选、外观和离线预设。失败时 CI 保留日志和可用的故障截图 7 天。文档、截图脚本或模板独立变更跳过常规测试，手动运行与发布标签运行全量检查。Windows 工程改动在 `test` 中交叉编译。
 
 ## Android 和发布
 
