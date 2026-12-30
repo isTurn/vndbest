@@ -3,7 +3,9 @@ defineOptions({ name: 'Discover' })
 import { computed, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { useI18n } from 'vue-i18n'
+import { uiMessages } from '@/i18n/chineseUi.js'
 import AppHeader from '@/components/AppHeader.vue'
+import { useFollowing } from '@/composables/useFollowing'
 import { picks } from '@/utils/collection/picks'
 import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
@@ -17,7 +19,7 @@ import { captureAccountScope, onAccountScopeChange } from '@/utils/storage/accou
 import { anyOf, candidateFields, chartQuery, excludedIds, personalProfile, personalQueries, rankPersonal, seedFields, selectSeeds } from '@/utils/recommend'
 
 const { t } = useI18n()
-const { t: text } = useI18n({ useScope: 'local', messages: {
+const { t: text } = useI18n({ useScope: 'local', messages: uiMessages({
   zh: {
     partial: '部分推荐来源暂时不可用，已保留可用结果。重试只会重新请求失败来源。',
     title: '发现', personal: '为你推荐', overall: '综合', votes: '票数', year: '年度', chinese: '中文', hidden: '冷门佳作',
@@ -48,7 +50,7 @@ const { t: text } = useI18n({ useScope: 'local', messages: {
     overallHint: '発売済みの作品をVNDBのベイズ評価順に表示します。', votesHint: 'VNDBの投票数が多い順に表示します。', yearHint: '初回発売年で絞り込み、評価順に表示します。',
     chineseHint: '簡体字または繁体字の中国語版がある作品を評価順に表示します。', hiddenHint: '投票数10〜99票で7点以上の作品を評価順に表示します。', more: 'さらに読み込む'
   }
-} })
+}) })
 const { localItems } = useLocalCollection()
 const { translateTagName } = useTranslation()
 const tabs = ['personal', 'overall', 'votes', 'year', 'chinese', 'hidden']
@@ -71,12 +73,16 @@ const more = ref(false)
 const partial = ref(false)
 const w = useWords()
 const { books } = usePlayLog()
+const following = useFollowing()
 const mode = ref('')
 const modes = computed(() => ({
   '': w('全部偏好','All preferences','すべて'),
   'short': w('今晚玩什么','Tonight','今夜'),
   'weekend': w('周末推荐','Weekend','週末'),
   'long': w('长篇沉浸','Long reads','長編'),
+  'recent': w('近两年佳作','Last two years','最近2年'),
+  'last': w('接着上次通关','Like last completion','前回クリア作品に近い'),
+  'studios': w('关注的会社','Followed studios','フォロー中の会社'),
   'new': w('换换口味','Explore','新発見'),
   'stock': w('清理库存','Wishlist','積みゲー')
 }))
@@ -137,7 +143,10 @@ async function recommend(run, retryOnly) {
   }
   const recent = Object.entries(books.value).sort((a,b)=>b[1].updated - a[1].updated).slice(0,4)
   const liked = picks.value.like.map(id=>({ id, vote:100 }))
-  const seeds = selectSeeds([...liked, ...recent.map(([id])=>({ id, vote:80 })), ...rows])
+  const negative = new Set(rows.filter(row => (row.vote && row.vote < 60) || row.labels?.some(l => l.id === 4)).map(row => row.id))
+  const last = Object.entries(books.value).filter(([,book]) => book.finished).sort((a,b) => b[1].finished.localeCompare(a[1].finished))[0]
+  const history = recent.filter(([id]) => !negative.has(id)).map(([id]) => ({ id, vote:80 }))
+  const seeds = mode.value === 'last' && last ? [{ id:last[0], weight:2 }] : selectSeeds([...liked, ...rows, ...history])
   const seedResult = seeds.length ? await loader.load([{
     key: `seeds:${seeds.map(row => row.id).join(',')}`,
     request: () => getVnList(anyOf(seeds.map(({ id }) => ['id', '=', id])), { fields: seedFields, results: seeds.length }, { cache: false })
@@ -146,7 +155,13 @@ async function recommend(run, retryOnly) {
   failed += seedResult.failed
   const taste = personalProfile(seeds, seedResult.results[0]?.results || [])
   taste.tags = taste.tags.filter(tag=>!picks.value.avoid.includes(tag.id))
+  for (const id of picks.value.preferredTags || []) {
+    if (!taste.tags.some(tag => tag.id === id)) taste.tags.unshift({id, weight:5, name:picks.value.summaries?.[id]?.title || id})
+  }
   const queries = personalQueries(taste, signedIn, prefs)
+  const studios = following.state.targets.filter(row => row.type === 'producer').slice(0,40)
+  if (mode.value === 'studios' && studios.length) queries.push(['and',['developer','=',anyOf(studios.map(row => ['id','=',row.id]))],['released','<=','today']])
+  if (mode.value === 'recent') queries.push(['and',['released','>=',(thisYear-1) + '-01-01'],['released','<=','today']])
   const duration = { short:1, weekend:2, long:4 }[mode.value]
   if (duration) queries.push(['and',['length',mode.value === 'long' ? '>=' : '=',duration],['released','<=','today']])
   if (mode.value === 'new') queries.push(chartQuery('hidden',thisYear).filters)
@@ -160,6 +175,9 @@ async function recommend(run, retryOnly) {
   if (!candidates.results.length && candidates.failed) throw new Error('Recommendation sources unavailable')
   profile.value = taste
   const pool = candidates.results.flatMap(source => source.results || []).filter(row => {
+    if (negative.has(row.id) || row.tags?.some(tag => !tag.spoiler && picks.value.avoid.includes(tag.id))) return false
+    if (mode.value === 'studios') return row.developers?.some(dev => studios.some(studio => studio.id === dev.id))
+    if (mode.value === 'recent') return Number(row.released?.slice(0,4)) >= thisYear-1
     if (mode.value === 'new') return row.votecount < 100
     if (mode.value === 'long') return row.length >= 4
     return !duration || row.length === duration

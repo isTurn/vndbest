@@ -43,10 +43,11 @@ function mount(t, locale = 'en') {
     scope: { environment: 'production', account: 'u5' },
     respond: async () => ({ status: 207 })
   }
-  events.confirm = prompt => { state.asks.push(prompt); return true }
+
   const env = {
     ref: Vue.ref, watch: Vue.watch, onBeforeUnmount: Vue.onBeforeUnmount, onMounted: Vue.onMounted,
     ...dav, useI18n, messages, window: events,
+    DataConfirm: { methods: { ask(prompt) { state.asks.push(prompt); return true }, close() {} }, render: () => null },
     onBeforeRouteLeave: guard => { state.leave = guard },
     onAccountScopeChange: fn => { state.changed = fn; return () => { state.changed = null } },
     captureAccountScope: () => state.scope,

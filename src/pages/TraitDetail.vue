@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import DescriptionView from '@/components/DescriptionView.vue'
+import { useDescriptionTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 import AppHeader from '@/components/AppHeader.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -39,25 +41,7 @@ const charsHasMore = ref(false)
 const page = ref(0)
 const RESULTS_PER_PAGE = 24
 
-// 简介翻译（与 TagDetail 一致：用户主动点击才请求）
-const translated = ref('')
-const translating = ref(false)
-const translateErr = ref('')
-const translateSource = ref('')
-
-function cleanDescription(desc) {
-  if (!desc) return ''
-  return desc
-    .replace(/\[quote\][\s\S]*?\[\/quote\]/gi, ' ')
-    .replace(/\[url=.*?\](.*?)\[\/url\]/gi, '$1')
-    .replace(/\[img\].*?\[\/img\]/gi, ' ')
-    .replace(/\[\/?.+?\]/g, ' ')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-const descriptionText = computed(() => cleanDescription(trait.value?.description))
+const translation = useDescriptionTranslation(() => trait.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
 
 function getSexIcon(sex) {
   if (!Array.isArray(sex) || sex.length === 0) return ''
@@ -82,8 +66,6 @@ async function fetchTrait() {
   if (!traitId.value) return
   traitLoading.value = true
   traitError.value = ''
-  translated.value = ''
-  translateSource.value = ''
   try {
     // trait 端点没有单独的详情函数，用 getTraitList 精确查一条
     const res = await getTraitList(['id', '=', traitId.value], {
@@ -143,48 +125,10 @@ function loadMore() {
   fetchChars(false)
 }
 
-async function translateDescription() {
-  const sourceText = descriptionText.value
-  if (!sourceText || translating.value || !requests.activeId()) return
-  const owns = requests.begin('translation', () => locale.value)
-  if (translated.value && translateSource.value === sourceText) {
-    translated.value = ''
-    translateSource.value = ''
-    return
-  }
-  translating.value = true
-  translateErr.value = ''
-  try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: { 'Content-Type': 'application/json' },
-      data: {
-        locale: locale.value,
-        messages: [{ role: 'user', content: sourceText }]
-      }
-    })
-    if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) throw new Error(t('vn.translation.empty'))
-    translated.value = content
-    translateSource.value = sourceText
-  } catch (err) {
-    if (!owns()) return
-    console.error('翻译特征简介失败:', err)
-    translateErr.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
-  } finally {
-    if (owns()) translating.value = false
-  }
-}
-
 watch(
   traitId,
   (id) => {
     requests.invalidate()
-    translated.value = ''
-    translateSource.value = ''
-    translateErr.value = ''
-    translating.value = false
     if (!id) return
     if (currentLoadedId.value === id && !traitLoading.value && !charsLoading.value && !charsError.value) return
     fetchTrait()
@@ -202,13 +146,6 @@ function goToCharacter(id) {
   router.push(`/character/${id}`)
 }
 
-watch(locale, () => {
-  requests.invalidate('translation')
-  translated.value = ''
-  translateSource.value = ''
-  translateErr.value = ''
-  translating.value = false
-}, { flush: 'sync' })
 </script>
 
 <template>
@@ -264,37 +201,7 @@ watch(locale, () => {
             </div>
 
             <!-- 简介 -->
-            <div v-if="descriptionText" class="space-y-2 pt-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500">
-                  {{ t('vn.description') }}
-                </span>
-                <button
-                  @click="translateDescription"
-                  :disabled="translating"
-                  class="inline-flex items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 py-1 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 transition hover:border-neutral-300 dark:hover:border-neutral-600 disabled:opacity-60 cursor-pointer"
-                >
-                  <Icon
-                    :icon="translating ? 'lucide:loader-circle' : 'lucide:languages'"
-                    class="h-3.5 w-3.5"
-                    :class="{ 'animate-spin': translating }"
-                  />
-                  {{ translating ? t('vn.translation.loading') : (translated ? t('vn.translation.retranslate') : t('vn.translation.action')) }}
-                </button>
-              </div>
-              <p class="whitespace-pre-wrap text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {{ descriptionText }}
-              </p>
-              <div
-                v-if="translated"
-                class="rounded-lg border border-violet-200 dark:border-violet-800/50 bg-violet-50/60 dark:bg-violet-900/20 p-3"
-              >
-                <p class="whitespace-pre-wrap text-[12px] leading-relaxed text-violet-800 dark:text-violet-300">
-                  {{ translated }}
-                </p>
-              </div>
-              <p v-else-if="translateErr" class="text-[11px] text-red-500">{{ translateErr }}</p>
-            </div>
+            <DescriptionView v-if="trait.description" :text="trait.description" :controller="translation" translatable />
           </div>
 
           <!-- 角色列表 -->

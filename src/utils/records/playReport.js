@@ -223,17 +223,18 @@ function drawPosterCover(ctx, image, item, x, y, width, height) {
 }
 
 // Draw public title metadata, aggregate numbers and the report covers.
-export async function renderPoster(report, t, isCurrent = () => true) {
+export async function renderPoster(report, t, isCurrent = () => true, { hideScores, hideCovers, theme } = {}) {
   if (!isCurrent()) return null
-  const covers = await Promise.all(report.top.map(item => posterImage(item, isCurrent)))
+  const covers = hideCovers ? [] : await Promise.all(report.top.map(item => posterImage(item, isCurrent)))
   if (!isCurrent()) return null
   const canvas = document.createElement('canvas')
   canvas.width = 1080
   canvas.height = 540 + 150 * report.top.length
   const ctx = canvas.getContext('2d')
   const bg = ctx.createLinearGradient(0, 0, 1080, canvas.height)
-  bg.addColorStop(0, '#10383f')
-  bg.addColorStop(1, '#151729')
+  const palette = theme === 'dusk' ? ['#4e284e','#171226','#ffbedf'] : theme === 'dawn' ? ['#1d5381','#11284a','#b1defd'] : ['#10383f','#151729','#99f6e4']
+  bg.addColorStop(0, palette[0])
+  bg.addColorStop(1, palette[1])
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   const text = (value, x, y, size, color = '#f0fdfa', width = 920) => {
@@ -241,9 +242,11 @@ export async function renderPoster(report, t, isCurrent = () => true) {
     ctx.font = `600 ${size}px sans-serif`
     ctx.fillText(String(value), x, y, width)
   }
-  text('VNDBest   /   ' + t('annual'), 80, 92, 36, '#99f6e4')
+  text('VNDBest   /   ' + t('annual'), 80, 92, 36, palette[2])
   text(`${report.year}   ${t('top')}`, 76, 222, 86)
-  text(`${t('done')}  ${report.completed}     /     ${hours(report.ms)}     /     ${t('mean')}  ${report.mean}`, 80, 322, 36, '#99f6e4')
+  const summary = [t('done') + '  ' + report.completed, hours(report.ms)]
+  if (!hideScores) summary.push(t('mean') + '  ' + report.mean)
+  text(summary.join('     /     '), 80, 322, 36, palette[2])
   report.top.forEach((item, i) => {
     const y = 395 + i * 150
     const coverX = 185
@@ -253,12 +256,12 @@ export async function renderPoster(report, t, isCurrent = () => true) {
     ctx.fillStyle = '#ffffff0f'
     ctx.fillRect(60, y, 960, 130)
     text(String(i + 1).padStart(2, '0'), 86, y + 80, 44, i < 3 ? '#fcd34d' : '#94a3b8')
-    drawPosterCover(ctx, covers[i], item, coverX, coverY, coverWidth, coverHeight)
+    if (!hideCovers) drawPosterCover(ctx, covers[i], item, coverX, coverY, coverWidth, coverHeight)
     text(item.title, 280, y + 62, 38, '#ffffff', 575)
-    text(item.id, 280, y + 103, 26, '#99f6e4', 575)
-    text(item.score.toFixed(1), 880, y + 80, 46, '#fcd34d', 120)
+    text(item.id, 280, y + 103, 26, palette[2], 575)
+    if (!hideScores) text(item.score.toFixed(1), 880, y + 80, 46, '#fcd34d', 120)
   })
-  text('VNDBest   ·   ' + t('days', { n: report.active }), 80, canvas.height - 60, 30, '#99f6e4')
+  text('VNDBest   ·   ' + t('days', { n: report.active }), 80, canvas.height - 60, 30, palette[2])
   if (!isCurrent()) return null
   const blob = await within(new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png')), 15000)
   return isCurrent() ? blob : null

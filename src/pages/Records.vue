@@ -16,6 +16,7 @@ import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from
 import { messages } from '@/i18n/playLog'
 import { saveFile } from '@/utils/saveFile'
 import { readTitleLanguagePriority } from '@/utils/storage/persistedSettings'
+import JournalReview from '@/components/JournalReview.vue'
 import PeriodReport from '@/components/PeriodReport.vue'
 import PlayStatisticsPanel from '@/components/PlayStatisticsPanel.vue'
 import { summarizeLibrary, preferenceRanks, fetchMetadataBatch, metadataLimit, readMetadataCache, writeMetadataCache, clearMetadataCache } from '@/utils/records/playStatistics'
@@ -126,7 +127,7 @@ async function load() {
       ...params,
       results: 100,
       sort: 'id',
-      fields: 'id, vote, voted, started, finished, labels{id,label}, vn{id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual}}'
+      fields: 'id, vote, voted, started, finished, labels{id,label}, vn{id,title,alttitle,rating,length_minutes,titles{lang,title,latin},image{url,thumbnail,sexual}}'
     }), current, n => { if (current()) loadedCount.value = n })
     if (current()) rows.value = result
   } catch (e) {
@@ -152,6 +153,9 @@ function topCover(item) {
   return image?.thumbnail || image?.url || ''
 }
 const exporting = ref(false)
+const posterTheme = ref('ink')
+const hideScores = ref(false)
+const hideCovers = ref(false)
 let exportGeneration = 0
 const invalidateExport = () => { ++exportGeneration }
 const { privacySettings } = usePrivacy()
@@ -168,7 +172,7 @@ async function exportPoster() {
     current = () => active && isCurrentAccountScope(scope) && run === exportGeneration
     if (!current()) return
     const snapshot = JSON.parse(JSON.stringify(report.value))
-    const blob = await renderPoster(snapshot, t, current)
+    const blob = await renderPoster(snapshot, t, current, { theme:posterTheme.value, hideScores:hideScores.value, hideCovers:hideCovers.value })
     // saveFile cannot be recalled after handing off to the platform.
     if (!current()) return
     await saveFile(`vndbest-${snapshot.year}-top10.png`, blob, 'image/png')
@@ -204,6 +208,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
     </AppHeader>
     <ion-content>
       <div class="page-container records pb-24">
+        <JournalReview :year="year" :library="library" :metadata="extraMetadata" :report="report" @year="year = $event" />
         <PeriodReport :library="library" :local="localItems" :remote="rows" :preferences="preferences" />
         <div v-if="loading" class="rounded-xl border p-4 text-sm text-neutral-500">{{ t('load', { n: loadedCount }) }}</div>
         <div v-if="error" role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ error === 'load' ? t('failed') : error }}</div>
@@ -225,13 +230,24 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
               {{ w('无日期未计入','Undated ratings excluded','日付不明の除外') }} {{ report.ratingUndated }}
             </p>
           </details>
-          <div class="stats-grid"><div><b>{{ report.completed }}</b><small>{{ t('months') }}</small></div><div><b>{{ report.all.count }}</b><small>{{ t('count') }}</small></div><div><b>{{ report.all.rated }}</b><small>{{ t('rated') }}</small></div><div><b>{{ hours(report.ms) }}</b><small>{{ t('duration') }}</small></div></div>
+          <div class="stats-grid"><div><b>{{ report.completed }}</b><small>{{ t('done') }}</small></div><div><b>{{ report.all.count }}</b><small>{{ t('count') }}</small></div><div><b>{{ report.all.rated }}</b><small>{{ t('rated') }}</small></div><div><b>{{ hours(report.ms) }}</b><small>{{ t('duration') }}</small></div></div>
         </section>
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
         <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
         <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-cached="metadataCached" :metadata-error="metadataError" @fetch-metadata="loadPreferences" @clear-metadata="clearCachedMetadata" />
-        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div><ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
+        <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div>
+          <details v-if="report.top.length" class="basis">
+            <summary>{{ w('长图主题和隐私','Poster theme and privacy','画像の配色とプライバシー') }}</summary>
+            <div class="row py-2">
+              <select v-model="posterTheme" :disabled="exporting" :aria-label="w('主题','Theme','テーマ')">
+                <option value="ink">{{ w('墨绿','Jade','深緑') }}</option><option value="dusk">{{ w('暮紫','Dusk','夕暮れ') }}</option><option value="dawn">{{ w('晨蓝','Dawn','朝空') }}</option>
+              </select>
+              <label><input type="checkbox" v-model="hideCovers" :disabled="exporting" /> {{ w('隐藏封面','Hide covers','表紙を隠す') }}</label>
+              <label><input type="checkbox" v-model="hideScores" :disabled="exporting" /> {{ w('隐藏评分','Hide scores','評価を隠す') }}</label>
+            </div>
+          </details>
+          <ol v-if="report.top.length" class="top-list"><li v-for="(item, i) in report.top" :key="item.id"><span class="rank">{{ String(i + 1).padStart(2, '0') }}</span><span class="cover" aria-hidden="true"><PrivacyImage v-if="topCover(item)" :image="item.image" :src="topCover(item)" type="vn" context="card" alt="" /><Icon v-else icon="lucide:image" class="h-4 w-4 text-neutral-400" /></span><span class="grow truncate">{{ item.title }}<small>{{ item.id }}</small></span><strong>★ {{ item.score.toFixed(1) }}</strong></li></ol><p v-else class="muted">{{ t('noScores') }}</p></section>
         <p v-if="!Object.keys(books).length" class="muted note">{{ t('noRecords') }}</p>
       </div>
     </ion-content>

@@ -5,7 +5,7 @@ import { decodeList } from '../utils/storage/storedLists.js'
  */
 
 import { ref, computed } from 'vue'
-import { captureAccountScope, readAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/storage/accountScope.js'
+import { captureAccountScope, readAccountStorage, writeAccountStorage, writeAccountList, onAccountScopeChange, importLegacyLocalCollection } from '../utils/storage/accountScope.js'
 import { useToast } from './useToast.js'
 
 const storageError = ref('')
@@ -37,7 +37,13 @@ function loadFromStorage() {
  */
 function commit(list, scope = captureAccountScope()) {
   try {
+    const before = favorites.value
     writeAccountList(STORAGE_KEY, list, scope)
+    const kept = new Set(list.map(row => row.id))
+    const removed = before.filter(row => !kept.has(row.id))
+    if (removed.length || trash.value.some(row => kept.has(row.id))) {
+      saveTrash([...removed, ...trash.value.filter(row => !kept.has(row.id))].slice(0, 50), scope)
+    }
     favorites.value = list
     storageError.value = ''
   } catch (err) {
@@ -47,6 +53,23 @@ function commit(list, scope = captureAccountScope()) {
 }
 
 // Scope changes publish a different list; never reuse another account's singleton.
+const trashKey = 'vndbest_trash'
+function readTrash() {
+  try { return decodeList(STORAGE_KEY,readAccountStorage(trashKey)) } catch { return [] }
+}
+function saveTrash(rows,scope) {
+  try {
+    writeAccountStorage(trashKey,JSON.stringify(rows),scope)
+    trash.value = rows
+  } catch {
+    if (!rows.length) { reportStorageError(new Error('Trash')); return }
+    if (scope !== captureAccountScope()) return
+    trash.value = rows
+    useToast().showToast('回收站仅本次会话可用 / Trash available for this session only / ごみ箱は今回のみ利用可能', 'error')
+  }
+}
+const trash = ref(readTrash())
+onAccountScopeChange(() => { trash.value = readTrash() })
 const favorites = ref(loadFromStorage())
 onAccountScopeChange(() => { favorites.value = loadFromStorage() })
 
@@ -178,6 +201,15 @@ export function useFavorites() {
   return {
     storageError,
     replaceFavorites,
+    trash,
+    clearTrash: () => saveTrash([],captureAccountScope()),
+    recover(id) {
+      const scope = captureAccountScope()
+      const item = trash.value.find(row => row.id === id)
+      if (item && !isFavorite(id)) {
+        try { commit([item,...favorites.value],scope) } catch { /* commit reports failure */ }
+      }
+    },
     favorites: list,
     counts,
     isFavorite,

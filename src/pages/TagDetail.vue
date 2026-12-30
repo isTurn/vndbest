@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import DescriptionView from '@/components/DescriptionView.vue'
+import { useDescriptionTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 import AppHeader from '@/components/AppHeader.vue'
 import VnList from '@/components/VnList.vue'
@@ -47,11 +49,7 @@ const sortOptions = [
 const sortBy = ref('rating')
 const reverse = ref(true)
 
-// 简介翻译（与 TagChip 一致，走 hekinyan 翻译服务，用户主动点击才请求）
-const translated = ref('')
-const translating = ref(false)
-const translateError2 = ref('')
-const translateSource = ref('')
+const translation = useDescriptionTranslation(() => tag.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
 
 const categoryClass = computed(() => {
   const c = tag.value?.category
@@ -63,21 +61,6 @@ const categoryClass = computed(() => {
   return map[c] || 'text-neutral-600 bg-neutral-50 border-neutral-200 dark:text-neutral-400 dark:bg-neutral-800 dark:border-neutral-700'
 })
 
-// VNDB 的简介是 BBCode，去掉标记后按纯文本展示
-function cleanDescription(desc) {
-  if (!desc) return ''
-  return desc
-    .replace(/\[quote\][\s\S]*?\[\/quote\]/gi, ' ')
-    .replace(/\[url=.*?\](.*?)\[\/url\]/gi, '$1')
-    .replace(/\[img\].*?\[\/img\]/gi, ' ')
-    .replace(/\[\/?.+?\]/g, ' ')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-const descriptionText = computed(() => cleanDescription(tag.value?.description))
-
 async function fetchTag() {
   if (!requests.activeId()) return
   const owns = requests.begin('detail')
@@ -86,8 +69,6 @@ async function fetchTag() {
   if (!tagId.value) return
   tagLoading.value = true
   tagError.value = ''
-  translated.value = ''
-  translateSource.value = ''
   try {
     const res = await getTagList(['id', '=', tagId.value], {
       fields: 'id, name, description, category, vn_count, aliases, applicable, searchable',
@@ -158,48 +139,10 @@ function handleReverseChange(r) {
   fetchVns(true)
 }
 
-async function translateDescription() {
-  const sourceText = descriptionText.value
-  if (!sourceText || translating.value || !requests.activeId()) return
-  const owns = requests.begin('translation', () => locale.value)
-  if (translated.value && translateSource.value === sourceText) {
-    translated.value = ''
-    translateSource.value = ''
-    return
-  }
-  translating.value = true
-  translateError2.value = ''
-  try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: { 'Content-Type': 'application/json' },
-      data: {
-        locale: locale.value,
-        messages: [{ role: 'user', content: sourceText }]
-      }
-    })
-    if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) throw new Error(t('vn.translation.empty'))
-    translated.value = content
-    translateSource.value = sourceText
-  } catch (err) {
-    if (!owns()) return
-    console.error('翻译标签简介失败:', err)
-    translateError2.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
-  } finally {
-    if (owns()) translating.value = false
-  }
-}
-
 watch(
   tagId,
   (id) => {
     requests.invalidate()
-    translated.value = ''
-    translateSource.value = ''
-    translateError2.value = ''
-    translating.value = false
     if (!id) return
     if (currentLoadedId.value === id && !tagLoading.value && !vnsLoading.value && !vnsError.value) return
     fetchTag()
@@ -213,13 +156,6 @@ function goBack() {
   else router.replace('/browse/tags')
 }
 
-watch(locale, () => {
-  requests.invalidate('translation')
-  translated.value = ''
-  translateSource.value = ''
-  translateError2.value = ''
-  translating.value = false
-}, { flush: 'sync' })
 </script>
 
 <template>
@@ -281,33 +217,7 @@ watch(locale, () => {
             </div>
 
             <!-- 简介 -->
-            <div v-if="descriptionText" class="space-y-2 pt-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500">
-                  {{ t('vn.description') }}
-                </span>
-                <button
-                  @click="translateDescription"
-                  :disabled="translating"
-                  class="inline-flex items-center gap-1 rounded-full border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 px-2 py-1 text-[10px] font-semibold text-neutral-600 dark:text-neutral-300 transition hover:border-neutral-300 dark:hover:border-neutral-600 disabled:opacity-50 cursor-pointer"
-                >
-                  <Icon :icon="translating ? 'eos-icons:loading' : 'lucide:languages'" class="h-3 w-3" />
-                  {{ translated ? t('vn.translation.retranslate') : t('vn.translation.action') }}
-                </button>
-              </div>
-              <p class="whitespace-pre-wrap text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {{ descriptionText }}
-              </p>
-              <div
-                v-if="translated"
-                class="rounded-lg border border-violet-200 dark:border-violet-800/50 bg-violet-50/60 dark:bg-violet-900/20 p-3"
-              >
-                <p class="whitespace-pre-wrap text-[12px] leading-relaxed text-violet-800 dark:text-violet-300">
-                  {{ translated }}
-                </p>
-              </div>
-              <p v-else-if="translateError2" class="text-[11px] text-red-500">{{ translateError2 }}</p>
-            </div>
+            <DescriptionView v-if="tag.description" :text="tag.description" :controller="translation" translatable />
           </div>
 
           <!-- 作品列表 -->

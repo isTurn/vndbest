@@ -59,9 +59,10 @@ async function loadListScript() {
   globalThis.__folderPageDependencies = dependencies
   const source = `const { ${Object.keys(dependencies).join(', ')} } = globalThis.__folderPageDependencies;\n` +
     descriptor.scriptSetup.content.replace(/^import .* from .*$/gm, '') +
-    '\nexport { folderName, folderId, folderError, folders, managing, editFolder, commitFolder, removeFolder, switchSource, enter, unsubscribeScope };'
+    '\nexport { confirmAction, folderName, folderId, folderError, folders, managing, editFolder, commitFolder, removeFolder, switchSource, enter, unsubscribeScope };'
   const page = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${++pageInstance}`)
   delete globalThis.__folderPageDependencies
+  page.confirmAction.value = { ask: async () => true }
   page.enter()
   return page
 }
@@ -121,12 +122,12 @@ test('actual List folder handlers create, validate, rename, delete and preserve 
       assert.notEqual(page.folderError.value, '')
       assert.equal(JSON.stringify(local.folders.value), stateBefore)
       assert.equal(storage.get(scope.accountStorageKey('vndb_local_folders')), rawBefore)
-      page.removeFolder(folder.id)
+      await page.removeFolder(folder.id)
       assert.equal(JSON.stringify(local.folders.value), stateBefore)
     } finally { failWrites = false }
     page.commitFolder()
     assert.ok(local.folders.value.some(row => row.label === 'Retry me'))
-    page.removeFolder(folder.id)
+    await page.removeFolder(folder.id)
     assert.ok(!local.folders.value.some(row => row.id === folder.id))
     assert.ok(local.getLocalItem('v1'))
     assert.ok(!local.getLocalItem('v1').labels.some(row => row.id === folder.id))
@@ -154,7 +155,7 @@ test('folder UI rejects submit/delete if identity changes immediately before the
     page.switchSource(false)
     storage.set('vndb_api_token', 'token-u60')
     storage.set('vndb_user_id', 'u60')
-    page.removeFolder(60)
+    await page.removeFolder(60)
     assert.equal(storage.get(key), raw)
   } finally { page.unsubscribeScope(); account() }
 })

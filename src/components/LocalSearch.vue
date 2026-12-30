@@ -36,19 +36,26 @@ watch(() => props.query, async (value, _, cleanup) => {
     variant.value = cn(value) === value ? tw(value) : cn(value)
   } catch { converters = null }
 }, { immediate: true })
+function kana(text) {
+  return text.normalize('NFKC').replace(/[ァ-ヶ]/g, char => String.fromCharCode(char.charCodeAt(0) - 96))
+}
 const index = computed(() => {
   const map = new Map()
   const normalize = convert.value
   function add(vn,path) {
     const names = [vn.id,vn.title,vn.alttitle,...(vn.aliases || []),...(vn.titles || []).flatMap(t=>[t.title,t.latin])].filter(Boolean)
-    if (!map.has(vn.id)) map.set(vn.id, { title: vn.title, path, names: names.map(normalize) })
+    if (!map.has(vn.id)) map.set(vn.id, { title: vn.title, path, names: names.flatMap(text => {
+      const words = text.split(/[\s_-]+/).filter(Boolean)
+      const value = kana(normalize(text))
+      return words.length > 1 ? [value, words.map(word => word[0]).join('')] : [value]
+    }) })
   }
   for (const vn of offline.value) if (['show','blur'].includes(getImageAction({ sexual:vn.level }))) add(vn, '/offline?q='+vn.id)
   for (const { vn } of localItems.value) if (['show','blur'].includes(getImageAction(vn.image))) add(vn,'/vn/'+vn.id)
   for (const row of list.value) if (row.type === 'vn' && ['show','blur'].includes(getImageAction(row))) add(row,'/vn/'+row.id)
   return new Fuse([...map.values()],{ keys:['names'],threshold:0.34,ignoreLocation:true })
 })
-const matches = computed(()=>index.value.search(convert.value(props.query.trim()),{limit:6}))
+const matches = computed(()=>index.value.search(kana(convert.value(props.query.trim())), {limit:6}))
 </script>
 <template>
   <div v-if="query.trim()" class="tools">

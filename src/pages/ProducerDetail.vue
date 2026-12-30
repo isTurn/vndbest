@@ -322,9 +322,6 @@ const getProducerTypeLabel = (type) => {
   return t(`producer_type.${type}`, type)
 }
 
-function cleanDescription(text) {
-  return String(text || '').replace(/\[\/?\w+.*?\]/g, '')
-}
 </script>
 
 <template>
@@ -483,7 +480,7 @@ function cleanDescription(text) {
       </div>
 
       <!-- Description -->
-      <section v-if="producer.description" class="panel"><DescriptionView :text="producer.description" /></section>
+      <section v-if="producer.description" class="panel"><DescriptionView :text="producer.description" translatable /></section>
     </div>
 
     <p v-else class="py-16 text-center text-sm text-neutral-500">{{ t('producer.no_results') }}</p>

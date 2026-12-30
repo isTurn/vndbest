@@ -26,7 +26,7 @@ npm run test:browser
 
 首次使用浏览器测试时安装 Python 依赖和 Chromium。Linux CI 使用 `python -m playwright install --with-deps chromium`。浏览器脚本自行管理服务，启动前请留出本机 4178 端口。单独调试可运行 `npm run test:browser -- navigation backup`。
 
-涉及源码、路由、API、数据存储、构建或 Android 行为的改动请保留 CI 检查。启用必需检查的分支上使用 `[skip ci]` 会使检查一直处于等待状态，文档提交也应保留检查。发布标签必须是与项目版本完全相符的 `v<版本>`。
+测试工作流会按改动范围选择检查，只改文档、截图脚本或模板时自动跳过。提交代码时请保留检查。若启用分支必需检查，需先核对工作流的路径过滤，避免被跳过的工作流使合并一直等待。发布标签必须是与项目版本完全相符的 `v<版本>`。
 
 改动涉及原生侧时，在 `npm run verify` 成功后运行以下命令。Windows PowerShell 使用 `.\gradlew.bat`。
 

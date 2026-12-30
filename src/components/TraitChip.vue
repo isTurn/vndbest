@@ -43,7 +43,7 @@ function handleDetail() {
     <AppSheet :open="showTooltip" :title="translateTraitName(trait.name)" size="small" @close="showTooltip = false">
       <div class="ui-sheet-scroll space-y-3">
         <p v-if="trait.char_count != null" class="ui-note">{{ t('common.count_char_short', { count: trait.char_count }) }}</p>
-        <DescriptionView v-if="trait.description" :text="trait.description" />
+        <DescriptionView v-if="trait.description" :text="trait.description" translatable />
         <p v-else class="ui-note">{{ t('common.no_description') }}</p>
       </div>
       <div class="ui-sheet-footer"><button type="button" class="ui-button ui-button-primary w-full" @click="handleDetail">{{ t('trait.view_related_chars') }}</button></div>

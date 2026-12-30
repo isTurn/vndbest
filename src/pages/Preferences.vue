@@ -5,6 +5,8 @@ import { LocalNotifications } from '@capacitor/local-notifications'
 import { Icon } from '@iconify/vue'
 import { useRoute } from 'vue-router'
 import { preferenceGroups } from '@/utils/preferenceGroups'
+import { Capacitor } from '@capacitor/core'
+import AndroidPreferences from '@/components/AndroidPreferences.vue'
 import AppearanceSample from '@/components/AppearanceSample.vue'
 import SettingsNav from '@/components/SettingsNav.vue'
 import { useTheme } from '@/composables/useTheme'
@@ -15,8 +17,13 @@ import { options, defaults, setOption } from '@/utils/storage/options'
 import { trimCovers, clearCovers } from '@/utils/storage/coverCache'
 import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
+import { simplifiedQuery } from '@/i18n/chineseUi.js'
 import { useToast } from '@/composables/useToast'
-import { picks, pick } from '@/utils/collection/picks'
+import PrivacyImage from '@/components/PrivacyImage.vue'
+import { useLocalCollection } from '@/composables/useLocalCollection'
+import DataConfirm from '@/components/DataConfirm.vue'
+import { saveFile } from '@/utils/saveFile'
+import { picks, pick, resetRecommendations } from '@/utils/collection/picks'
 const w = useWords(), { showToast } = useToast()
 const { timer, reload } = usePlayLog()
 const route = useRoute()
@@ -25,33 +32,40 @@ const size = ref(null)
 const query = ref('')
 const changedOnly = ref(false)
 const modified = computed(() => Object.keys(defaults).filter(key => options[key] !== defaults[key]))
-const keyword = computed(() => query.value.trim().toLowerCase())
-const matches = text => text.toLowerCase().includes(keyword.value)
+const keyword = computed(() => simplifiedQuery(query.value.trim()).toLowerCase())
+const matches = text => !keyword.value || simplifiedQuery(text).toLowerCase().includes(keyword.value)
 const tools = computed(() => {
   if (changedOnly.value) return {}
   return {
+    android: Capacitor.getPlatform() === 'android' && matches('Android 应用锁 隐私 快捷方式 后台检查 app lock biometric shortcuts アプリロック'),
     accounts: matches(w('账号与数据 登录 切换 令牌 私有数据 游客 合并 导出与恢复 备份', 'Accounts & data login switch token guest import backup export restore', 'アカウント ログイン ゲスト データ バックアップ 復元 トークン')),
     sites: matches(w('跨站搜索源 站点 自定义网址 模板', 'Search sites URL templates', '横断検索 サイト URL')),
     cache: matches(w('清理图片缓存 空间', 'Clear covers image cache storage', '画像キャッシュ 削除')),
-    hidden: matches(w('恢复隐藏推荐', 'Unhide recommendations', 'おすすめを戻す')),
+    hidden: matches(w('推荐偏好 恢复隐藏推荐 喜欢 排除标签', 'Recommendations liked hidden tags Unhide recommendations', 'おすすめを戻す タグ')),
     list: matches(w('收藏列表', 'Collection', 'リスト'))
   }
 })
 const colors = computed(() => [
   ['#0d9488', w('青绿','Teal','青緑')], ['#db567f', w('樱花粉','Sakura','桜')],
   ['#815ac6', w('鸢尾紫','Iris','菖蒲')], ['#2186cc', w('天空蓝','Sky','空色')],
-  ['#d97706', w('暖杏橙','Apricot','杏')], ['#64748b', w('石墨灰','Graphite','黒鉛')]
+  ['#d97706', w('暖杏橙','Apricot','杏')], ['#64748b', w('石墨灰','Graphite','黒鉛')],
+  ['#b23b48', w('石榴红','Garnet','石榴')], ['#4c7c3b', w('苔绿','Moss','苔色')],
+  ['#116987', w('海洋蓝','Ocean','深海')], ['#4d56b9', w('靛青','Indigo','藍色')],
+  ['#aa4686', w('木槿紫','Hibiscus','木槿')], ['#986142', w('栗棕','Chestnut','栗色')]
 ])
 const hints = computed(() => ({
   density: w('调整卡片间距与控件留白，字号单独设置。','Adjusts spacing and control padding. Font size is set separately.','カードの余白を調整します。文字サイズは別に設定できます。'),
   opacity: w('配合自定义背景使用，数值越低越通透。','With a custom background, lower values make cards more transparent.','カスタム背景使用時、値が低いほどカードが透明になります。'),
+  blur: w('只模糊半透明卡片背后的自定义背景。先将卡片不透明度调到 100% 以下。','Blurs the custom background behind translucent cards. Set card opacity below 100% to see it.','カスタム背景のうちカードの背後だけをぼかします。カードの不透明度を100%未満にしてください。'),
+  traditional: w('仅转换中文界面文字，作品名和个人记录保留原文。','Converts Chinese interface text only. Titles and personal records keep their original spelling.','中国語の画面表示のみを変換し、作品名や個人の記録はそのままにします。'),
+  accent: options.dynamicColor ? w('选择颜色将关闭系统强调色。','Choosing a color turns off system accent.','色を選ぶとシステムカラーを解除します。') : '',
   shade: w('调暗自定义背景，让前景文字更清晰。','Dims the custom background to keep text readable.','カスタム背景を暗くして文字を読みやすくします。'),
   coverTint: w('从作品封面提取柔和的详情页背景色。','Uses a subtle color from the cover on the details page.','表紙の色を作品詳細の背景に反映します。'),
   journalPrivate: w('默认日志由本机账号共享。切换只改变显示范围，不会搬移已有记录。','Journals are shared on this device by default. Switching changes the visible scope without moving records.','通常は端末内で記録を共有します。切替時に既存データは移動しません。'),
   offlineAuto: w('应用在前台连接 Wi-Fi 时检查超过 30 天的离线资料。','Checks copies older than 30 days while the app is open on Wi-Fi.','Wi-Fi 接続中にアプリを開くと30日以上前のオフライン資料を確認します。'),
   cache: w('只清理可重新下载的图片，不删除收藏和游玩记录。','Only removes downloadable images. Collections and play logs are kept.','再取得できる画像のみを削除します。お気に入りとプレイ記録は保持されます。')
 }))
-const units = { size: ' px', coverSize: '%', opacity: '%', shade: '%', cache: ' MB' }
+const units = { radius:' px', blur:' px', size: ' px', coverSize: '%', opacity: '%', shade: '%', cache: ' MB' }
 function resetSearch() {
   changedOnly.value = false
   query.value = ''
@@ -81,20 +95,60 @@ onIonViewWillEnter(() => {
   if (!busy.value) refreshSize()
   if (route.query.focus) resetSearch()
 })
-function unhide(id) {
-  try { pick('skip', id) }
+const confirmAction = ref(null)
+const { localItems } = useLocalCollection()
+const summaries = computed(() => ({...Object.fromEntries(localItems.value.map(row => [row.id,row.vn])), ...picks.value.summaries}))
+const feedback = computed(() => ({skip:w('隐藏作品','Hidden titles','非表示'),like:w('喜欢作品','Liked titles','お気に入り'),avoid:w('排除标签','Avoided tags','除外タグ'), preferredTags:w('喜欢标签','Liked tags','好きなタグ')}))
+async function resetFeedback() {
+  if (await confirmAction.value.ask(w('清除推荐反馈？','Clear recommendation feedback?','おすすめのフィードバックを削除しますか？'))) {
+    try { resetRecommendations() } catch { showToast(w('重置失败','Reset failed','リセット失敗'),'error') }
+  }
+}
+const appearanceKeys = ['radius','blur','accent','black','size','weight','spacing','opacity','shade','density','coverSize','dynamicColor','reduce']
+async function exportTheme() {
+  const theme = Object.fromEntries(appearanceKeys.map(key => [key,options[key]]))
+  try { await saveFile('vndbest-theme.json', JSON.stringify(theme,null,2),'application/json') }
+  catch { showToast(w('导出失败','Export failed','書き出し失敗'),'error') }
+}
+async function importTheme(event) {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  const previous = { ...options }
+  try {
+    if (file.size > 8192) throw new Error()
+    const theme = JSON.parse(await file.text())
+    if (!Object.keys(theme).length || Object.keys(theme).some(key => !appearanceKeys.includes(key))) throw new Error()
+    for (const [key,value] of Object.entries(theme)) {
+      setOption(key,value,false)
+      if (value !== options[key]) throw new Error()
+    }
+    setOption('accent',options.accent)
+    if (options.black) themeMode.value = 'dark'
+    showToast(w('主题已应用','Theme applied','テーマを適用しました'))
+  } catch {
+    Object.assign(options,previous)
+    showToast(w('导入失败','Import failed','読み込み失敗'),'error')
+  }
+}
+function unhide(id,kind) {
+  try { pick(kind, id) }
   catch { showToast(w('恢复失败，请检查存储空间', 'Check storage and try again', '空き容量を確認してください'), 'error') }
 }
 const requestingPermission = ref(new Set())
 async function update(key, value, event) {
   try {
     if (key === 'journalPrivate' && timer.value) throw new Error()
-    if (value && ['alerts', 'timerNotice'].includes(key)) {
+    if (value && Capacitor.isNativePlatform() && ['alerts', 'timerNotice'].includes(key)) {
       requestingPermission.value.add(key)
       if ((await LocalNotifications.requestPermissions()).display !== 'granted') throw new Error()
     }
     if (typeof defaults[key] === 'number') value = Number(value)
-    setOption(key,value)
+    if (key === 'accent' && options.dynamicColor) {
+      setOption('dynamicColor',false,false)
+      try { setOption(key,value) }
+      catch (error) { setOption('dynamicColor',true,false); throw error }
+    } else setOption(key,value)
     if (key === 'black' && value) themeMode.value = 'dark'
     if (key === 'journalPrivate') reload()
     if (key === 'cache') await refreshSize()
@@ -128,7 +182,13 @@ async function update(key, value, event) {
           {{ w('没有符合条件的设置','No matching settings','該当する設定はありません') }}
           <button @click="resetSearch">{{ w('显示全部','Show all','すべて表示') }}</button>
         </div>
+        <AndroidPreferences v-if="tools.android" />
         <Profiles v-show="tools.accounts" id="accounts" />
+        <DataConfirm ref="confirmAction" />
+        <div v-if="!query && !changedOnly" class="flex flex-wrap gap-3">
+          <button class="ui-button" @click="exportTheme">{{ w('导出主题','Export theme','テーマを書き出す') }}</button>
+          <label class="ui-button">{{ w('导入主题','Import theme','テーマを読み込む') }}<input class="sr-only" type="file" accept=".json" @change="importTheme"></label>
+        </div>
         <AppearanceSample v-if="groups.some(group => ['lucide:book-open','lucide:layout-grid'].includes(group.icon))" />
         <div v-if="groups.length" class="settings-grid">
           <section v-for="{ icon, title, rows } in groups" :key="icon" class="tool-panel">
@@ -150,8 +210,8 @@ async function update(key, value, event) {
               <p v-if="hints[key]" :id="key + '-hint'" class="setting-hint">{{ hints[key] }}</p>
               <div v-if="key === 'accent'" class="colors">
                 <button v-for="[color, name] in colors" :key="color" :title="name" :aria-label="name" :style="{ background: color }"
-                  :aria-pressed="options.accent === color" @click="update(key, color)">
-                  <Icon v-if="options.accent === color" icon="lucide:check" />
+                  :aria-pressed="!options.dynamicColor && options.accent === color" @click="update(key, color)">
+                  <Icon v-if="!options.dynamicColor && options.accent === color" icon="lucide:check" />
                 </button>
                 <input :id="key" :aria-describedby="hints[key] ? key + '-hint' : undefined" type="color" :value="options[key]" @change="update(key, $event.target.value, $event)" />
                 <button class="system" :aria-pressed="themeMode === 'system'" @click="themeMode = 'system'">{{ w('跟随系统','System','システム') }}</button>
@@ -172,9 +232,17 @@ async function update(key, value, event) {
         </div>
         <SiteEditor v-show="tools.sites" id="sites" />
         <details v-show="tools.hidden" id="hidden">
-          <summary>{{ w('恢复隐藏推荐','Unhide recommendations','おすすめを戻す') }} · {{ picks.skip.length }}</summary>
+          <summary>{{ w('推荐偏好与隐藏作品','Recommendation preferences','おすすめ設定') }} · {{ picks.skip.length }}</summary>
           <p v-if="!picks.skip.length">{{ w('暂无隐藏的作品','No hidden titles','非表示の作品はありません') }}</p>
-          <button v-for="id in picks.skip" :key="id" @click="unhide(id)">{{ id }} ×</button>
+          <section v-for="(name,kind) in feedback" :key="kind">
+            <h3 class="ui-eyebrow">{{ name }} · {{ picks[kind]?.length || 0 }}</h3>
+            <div class="line" v-for="id in picks[kind]" :key="id">
+              <PrivacyImage v-if="summaries[id]?.image" :image="summaries[id].image" class="w-10 h-14 shrink-0 rounded-md" />
+              <router-link class="flex-1 min-w-0 break-words" :to="(id.startsWith('g') ? '/tag/' : '/vn/') + id">{{ summaries[id]?.title || id }}<small v-if="summaries[id]?.time" class="block">{{ new Date(summaries[id].time).toLocaleDateString() }}</small></router-link>
+              <button :aria-label="name + ' ' + id + ' ×'" @click="unhide(id,kind)">×</button>
+            </div>
+          </section>
+          <button @click="resetFeedback">{{ w('清除推荐反馈','Clear feedback','フィードバックを削除') }}</button>
         </details>
         <router-link v-if="tools.list" class="settings-action" to="/list"><Icon icon="lucide:bookmark" />{{ w('收藏列表','Collection','リスト') }}</router-link>
       </main>
@@ -215,5 +283,5 @@ input[role=switch]:checked::before { margin-left: auto; }
 .colors .system { background: var(--canvas); font-size: .75rem; border-radius: .6rem; }
 .colors button:not(.system) { display: grid; place-items: center; border-radius: 50%; width: 2rem; height: 2rem; color: white; }
 .colors button[aria-pressed=true] { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-.colors input { margin-left: auto; }
+.colors input { flex-shrink: 0; }
 </style>

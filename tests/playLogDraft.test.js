@@ -34,12 +34,13 @@ function mount(t, initialDay = { ms: 60017, note: 'saved note' }) {
   const toasts = []
   let confirm = () => true
   const env = {
-    PlayInfo: { render: () => null },
+    PlayInfo: { render: () => null }, AppSheet: {}, PlayCollection: {}, PlayTimerActions: {},
+    options: { journalPrivate:false }, onAccountScopeChange: () => () => {}, accountStorageKey: name => name, getVnCharacters: async () => ({ results:[] }),
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onBeforeUnmount: Vue.onBeforeUnmount,
     ...playLog, messages: {}, Icon: {},
     useI18n: () => ({ t: key => key }),
     useToast: () => ({ showToast: (...args) => toasts.push(args) }),
-    window: { addEventListener() {}, removeEventListener() {}, confirm: () => { confirmations++; return confirm() } }
+    window: { addEventListener() {}, removeEventListener() {} }
   }
   const code = script.content.replace(/^import .* from .*\r?\n/gm, '').replace('export default', 'return')
   const component = new Function(...Object.keys(env), code)(...Object.values(env))
@@ -69,6 +70,14 @@ function mount(t, initialDay = { ms: 60017, note: 'saved note' }) {
   })
   return {
     state, log, vn, day, toasts, persisted, external,
+    stop() { state.attempt(() => log.stop()) },
+    requestDelete() {
+      state.removeDay()
+      if (!state.pending.value) return
+      confirmations++
+      if (confirm()) state.approve()
+      else state.pending.value = null
+    },
     raw: () => storage.get(playLog.PLAY_LOG_KEY),
     saved: () => persisted().books.v1?.days[day],
     advance: ms => { now += ms }, quota: value => { fail = value },
@@ -83,7 +92,7 @@ for (const closed of [true, false]) {
     if (closed) s.open.value = false
     c.log.start(c.vn.value)
     c.advance(120000)
-    c.log.stop() // Global timer, not PlayLog.end(). No nextTick before saving.
+    c.log.stop() // No nextTick before saving.
     assert.equal(s.minutes.value, 3)
     assert.equal(s.note.value, 'saved note')
     s.open.value = true
@@ -161,31 +170,31 @@ test('competing note edits conflict while clean minutes can merge an external no
   assert.deepEqual(c.saved(), { ms: 120000, note: 'newer external note' })
 })
 
-test('end(false) refreshes both clean fields from storage and preserves dirty notes', t => {
+test('shared timer stop refreshes both clean fields from storage and preserves dirty notes', t => {
   const c = mount(t), s = c.state
   c.log.start(c.vn.value)
   c.external(data => { data.books.v1.days[c.day].note = 'external note' }, false)
   c.advance(60000)
-  s.end(false)
+  c.stop()
   assert.equal(s.minutes.value, 2)
   assert.equal(s.note.value, 'external note')
   s.note.value = 'draft note'
   c.log.start(c.vn.value)
   c.advance(60000)
-  s.end(false)
+  c.stop()
   assert.equal(s.minutes.value, 3)
   assert.equal(s.note.value, 'draft note')
   s.saveDay()
   assert.deepEqual(c.saved(), { ms: 180017, note: 'draft note' })
 })
 
-test('end(false) preserves edited minutes and rejects overwriting the newly stopped session', t => {
+test('shared timer stop preserves edited minutes and rejects overwriting the newly stopped session', t => {
   const c = mount(t), s = c.state
   s.minutes.value = 5
   s.note.value = 'draft note'
   c.log.start(c.vn.value)
   c.advance(60000)
-  s.end(false)
+  c.stop()
   assert.equal(s.minutes.value, 5)
   assert.equal(s.note.value, 'draft note')
   const raw = c.raw()
@@ -202,7 +211,7 @@ for (const duringConfirm of [false, true]) {
     const change = () => c.external(data => { data.books.v1.days[c.day].ms = 180017 }, duringConfirm)
     if (duringConfirm) c.confirm(() => { change(); return true })
     else change()
-    s.removeDay()
+    c.requestDelete()
     assert.equal(c.saved().ms, 180017)
     assert.equal(s.note.value, 'draft note')
     assert.deepEqual(c.toasts.at(-1), ['problem', 'error'])
@@ -213,10 +222,10 @@ test('cancelled delete is inert; confirmed unchanged delete resets the day', t =
   const c = mount(t), s = c.state
   c.confirm(() => false)
   const raw = c.raw()
-  s.removeDay()
+  c.requestDelete()
   assert.equal(c.raw(), raw)
   c.confirm(() => true)
-  s.removeDay()
+  c.requestDelete()
   assert.equal(c.saved(), undefined)
   assert.equal(s.minutes.value, 0)
   assert.equal(s.note.value, '')
@@ -233,13 +242,13 @@ test('quota failure preserves draft and storage for save/delete, then retry succ
   assert.equal(s.minutes.value, 2)
   assert.equal(s.note.value, 'draft note')
   assert.deepEqual(c.toasts.at(-1), ['problem', 'error'])
-  s.removeDay()
+  c.requestDelete()
   assert.equal(c.raw(), raw)
   assert.equal(s.note.value, 'draft note')
   c.quota(false)
   s.saveDay()
   assert.deepEqual(c.saved(), { ms: 120000, note: 'draft note' })
-  s.removeDay()
+  c.requestDelete()
   assert.equal(c.saved(), undefined)
 })
 
@@ -250,13 +259,13 @@ test('quota failure stopping a timer retains active timer and draft until retry'
   c.advance(60000)
   const raw = c.raw()
   c.quota(true)
-  s.end(false)
+  c.stop()
   assert.equal(c.raw(), raw)
   assert.equal(s.active.value, true)
   assert.equal(s.minutes.value, 1)
   assert.equal(s.note.value, 'draft note')
   c.quota(false)
-  s.end(false)
+  c.stop()
   assert.equal(s.active.value, false)
   assert.equal(s.minutes.value, 2)
   s.saveDay()
@@ -272,7 +281,7 @@ for (const notify of [true, false]) {
     else c.external(data => { data.timer = { id: 'v1', start: Date.now() } }, false)
     const raw = c.raw()
     s.saveDay()
-    s.removeDay()
+    c.requestDelete()
     assert.equal(c.raw(), raw)
     assert.equal(s.minutes.value, 2)
     assert.equal(s.note.value, 'draft note')

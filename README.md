@@ -10,7 +10,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端，支持中
 
 **[下载 1.2.1 APK](https://github.com/isTurn/vndbest/releases/download/v1.2.1/vndb-1.2.1.apk)** · [发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.2.1) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
 
-[安装与升级](#安装与升级) · [使用指南](#使用指南) · [收藏同步](#账号与收藏同步) · [备份与恢复](#离线与备份) · [隐私](#隐私与网络请求) · [截图](#截图) · [开发与构建](#开发与构建) · [许可证](#许可证)
+[安装与升级](#安装与升级) · [开发版变化](#开发版变化) · [使用指南](#使用指南) · [收藏同步](#账号与收藏同步) · [备份与恢复](#离线与备份) · [隐私](#隐私与网络请求) · [截图](#截图) · [开发与构建](#开发与构建) · [许可证](#许可证)
 
 ## 安装与升级
 
@@ -23,6 +23,27 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端，支持中
 | 包名相同但签名不同 | Android 会拒绝覆盖安装。先把备份保存到应用目录之外，确认文件可读后再卸载旧版。卸载会清除应用内数据。 |
 
 > **下载安全**　1.2.1 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
+
+## 开发版变化
+
+以下功能和截图对应当前 `main` 分支，下载页的 1.2.1 APK 尚未包含这一批改动。可以按下表在自行构建的客户端中体验。
+
+| 想做什么 | 入口和操作 |
+| --- | --- |
+| 决定下一部玩什么 | 在「发现」按近期佳作、上次通关或关注的会社选作品。在作品的标签页标记喜欢或排除的标签，在「偏好与数据」管理推荐偏好。 |
+| 安排待玩顺序 | 在「收藏列表 → 本地」展开智能收藏夹工具，打开「待玩计划与导入」。给想玩的作品排优先级、调整顺序、填起止日期，按每周可用时间估算剩余天数。缺少时长的作品单独计数。 |
+| 从表格导入作品 | 先导出 CSV 查看列名。导入时相同 VNDB 编号会跳过，同名不同编号需手动勾选。可检查无效行和新增项再确认。CSV 只包含作品、状态、评分、日期及笔记。迁移文件夹和游玩日志请使用备份。回收站在同一面板，最多保留最近 50 项。 |
+| 找到角色和相关作品 | 角色详情支持分组、评分、筛选收藏和查看相似角色。作品页提供版本差异、系列关系和图集浏览。阅读简介时可对照译文，折叠的剧透默认不发送给翻译服务。 |
+| 保存复杂筛选 | 在作品搜索中展开筛选，手动记住最近 5 组条件，或导出、粘贴和导入 JSON。分享前核对关键词和筛选项。跨站搜索源可单独导入导出。 |
+| 查看关注动态 | 「消息中心」按日期汇总关注、汉化、已保存搜索和日历提醒。可以分组查看、标为已读、忽略或从汇总隐藏。汉化提醒支持简繁、平台、来源、完整发行和排除试玩。升级后首次完整检查先记录已有版本，后续检查才提示新增或变更。 |
+| 记录路线与周目 | 可暂停、继续、切换作品和修正时长，按路线关联角色并记录周目。首页会提示长期搁置的作品，确认后才改收藏状态。游玩统计增加目标、回顾和导出。 |
+| 整理本机数据 | 离线库支持按标题、角色、标签等检索，可选择下载范围和单独清理封面。同步中心可看失败原因、处理冲突并重试。 |
+| 有选择地恢复 | 备份预览可按类别或作品核对增删改。支持压缩流的设备可导出 gzip，文件与解压后的内容均不得超过 24 MiB，实际恢复容量取决于设备剩余配额。压缩文件仍需妥善保管。WebDAV 版本按设备分组，跨设备恢复独立游玩日志需手动选版本并确认。 |
+| 调整显示 | 在「偏好与数据」切换简繁、导入导出主题、调整圆角和半透明卡片模糊。系统强调色需 Android 12 或更高版本。壁纸模糊可单独设置。 |
+
+**Android 可选功能**　在「偏好与数据 → Android」配置长按图标的快捷入口、系统验证和截屏限制。开启应用锁前请先设置系统锁屏方式。锁定时也会隐藏最近任务预览，桌面小组件和通知可能仍显示作品信息。
+
+定期后台检查默认关闭。开启后可设置间隔、仅不限流量网络及仅充电时执行。Android 根据系统调度查询已关注的会社或职员的新作，以及已开启汉化提醒的发行日期和新增版本。点通知后进入消息中心刷新详情。WebDAV 自动备份和离线库定期更新仍需应用在前台运行。
 
 ## 使用指南
 
@@ -100,51 +121,67 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 客户端，支持中
 | --- | --- |
 | VNDB、Kana API 与图片服务 | 搜索和浏览时请求条目与图片。登录后可读取列表，确认同步或启用自动同步后可写入所选收藏字段。追踪检查也会请求相关条目。 |
 | GitHub Releases | 首页自动检查或在设置中手动检查新版本，按用户选择下载 APK。 |
-| `workers.hekinyan.vip/v1/translate` | 点按在线翻译时发送相应文本。 |
+| `workers.hekinyan.vip/v1/translate` | 点按在线翻译时发送相应文本。开发版在本机缓存最近 150 项简介翻译。 |
 | AnimeTrace 或 SearchBox | 以图搜索时向所选服务上传图片。请先裁掉截图中的个人信息。 |
 | 跨站搜索与外部链接 | 打开所选站点，搜索时传入标题或作品编号。 |
+| Bangumi、Steam（开发版） | 在已关联作品上点「查询详情」才向相应站点发送条目编号。DLsite 提供原站链接。 |
+| Android 后台检查（开发版） | 开启后向 VNDB 查询公开编号，不携带账号令牌。系统决定执行时间。 |
 | 用户配置的 WebDAV 服务器 | 使用连接凭据访问指定目录，上传、下载或管理备份文件。 |
 
 ## 截图
 
-以下截图取自 1.2.0 的手机尺寸浏览器视口，收藏、游玩记录和同步差异使用示例数据。1.2.1 调整了部分布局。[截图生成方法](docs/screenshots/README.md)
+以下截图展示 `main` 分支的手机和平板浏览器布局，部分功能将在后续版本发布。收藏、游玩记录、对照译文、恢复预览和同步差异使用示例数据。[截图生成方法](docs/screenshots/README.md)
 
 ### 首页与收藏
 
 | 首页仪表盘 | 收藏列表 | 作品详情 |
 | --- | --- | --- |
-| ![本月游玩概览、功能入口和最近浏览](docs/screenshots/home.jpg) | ![本地收藏、分组计数和列表搜索](docs/screenshots/list.jpg) | ![作品封面、评分和快捷操作](docs/screenshots/vn-detail.jpg) |
+| ![本月游玩概览、消息中心和继续游玩](docs/screenshots/home.jpg) | ![本地收藏、分组计数和列表搜索](docs/screenshots/list.jpg) | ![作品封面、评分和快捷操作](docs/screenshots/vn-detail.jpg) |
+
+### 角色资料与阅读
+
+| 角色详情 | 特征筛选 | 深色模式 | 原文与译文对照 |
+| --- | --- | --- | --- |
+| ![角色立绘、声优和生日](docs/screenshots/character-detail.jpg) | ![按剧透等级、关键词和分组筛选特征](docs/screenshots/character-traits.jpg) | ![深色模式下的双语特征](docs/screenshots/character-dark.jpg) | ![分段对照阅读角色简介](docs/screenshots/reading.jpg) |
 
 ### 汉化、对比与同步
 
 | 汉化动态 | 作品对比 | 双向收藏同步 | 偏好与数据 |
 | --- | --- | --- | --- |
-| ![筛选官方中文版本](docs/screenshots/translations.jpg) | ![并排比较两部作品的评分、时长和中文支持](docs/screenshots/compare.jpg) | ![逐项选择本地或云端的评分、笔记与日期](docs/screenshots/merge.jpg) | ![调整字号、强调色和卡片字段](docs/screenshots/preferences.jpg) |
+| ![筛选官方中文版本](docs/screenshots/translations.jpg) | ![并排比较两部作品的评分、时长和中文支持](docs/screenshots/compare.jpg) | ![逐项选择本地或云端的评分、笔记与日期](docs/screenshots/merge.jpg) | ![实时预览卡片、字号和圆角](docs/screenshots/preferences.jpg) |
 
 ### 游玩与统计
+
+| 游玩日志 | 自定义目标 | 年度回顾 |
+| --- | --- | --- |
+| ![路线顺序、完成进度与独立计时](docs/screenshots/journal.jpg) | ![年度通关目标、每月时长目标和趋势](docs/screenshots/goals.jpg) | ![年度回顾配色与单页导出](docs/screenshots/recap.jpg) |
+
+### 平板双栏
+
+![左侧浏览本地收藏，右侧查看选中作品的详情和发行版本](docs/screenshots/tablet.jpg)
+
+<details>
+<summary>查看更多截图，含统计、搜索、版本、日历、离线库与备份</summary>
 
 | 年度报告 | 活跃热力图与跨年累计 | 自定义时段统计 |
 | --- | --- | --- |
 | ![每月通关数和评分分布](docs/screenshots/records.jpg) | ![全年活跃日期、完成率和年度趋势](docs/screenshots/records-heat.jpg) | ![本季度游玩时长、通关和连续游玩天数](docs/screenshots/period.jpg) |
 
-<details>
-<summary>查看更多截图，含搜索、版本、日历、离线库与备份</summary>
-
 | 全局搜索 | 搜索历史 | 跨站搜索 |
 | --- | --- | --- |
 | ![按中文关键词搜索作品和发行版本](docs/screenshots/search.jpg) | ![搜索历史和分类入口](docs/screenshots/search-history.jpg) | ![切换搜索标题和站点](docs/screenshots/cross-search.jpg) |
 
-| 角色详情 | 版本列表 | 版本详情 |
+| 标签筛选 | 版本列表 | 版本详情 |
 | --- | --- | --- |
-| ![角色立绘与声优资料](docs/screenshots/character-detail.jpg) | ![发行语言、平台与日期](docs/screenshots/release-list.jpg) | ![版本规格、关联作品和外部链接](docs/screenshots/release-detail.jpg) |
+| ![筛选弹层与已选标签](docs/screenshots/filters.jpg) | ![发行语言、平台与日期](docs/screenshots/release-list.jpg) | ![版本规格、关联作品和外部链接](docs/screenshots/release-detail.jpg) |
 
 | 推荐榜单 | 发售日历 | 关注动态 |
 | --- | --- | --- |
 | ![个性推荐与推荐理由](docs/screenshots/discover.jpg) | ![按月查看发售与提醒](docs/screenshots/calendar.jpg) | ![查看关注对象的新作](docs/screenshots/following.jpg) |
 
-| 离线资料库 | 数据备份与恢复 | 设置 |
-| --- | --- | --- |
-| ![离线编辑评分和收藏笔记](docs/screenshots/offline.jpg) | ![选择备份范围、恢复或回滚](docs/screenshots/backup.jpg) | ![设置搜索与分类入口](docs/screenshots/settings.jpg) |
+| 离线资料库 | 数据备份 | 选择性恢复 | 设置 |
+| --- | --- | --- | --- |
+| ![离线编辑评分和收藏笔记](docs/screenshots/offline.jpg) | ![选择导出范围与压缩格式](docs/screenshots/backup.jpg) | ![比较本机和备份数据，选择恢复内容](docs/screenshots/restore.jpg) | ![设置搜索与分类入口](docs/screenshots/settings.jpg) |
 
 </details>
 
@@ -178,6 +215,18 @@ npm run test:browser
 - `npm run test:browser` 单独执行浏览器测试，会自行启动服务，请留出 `127.0.0.1:4178`。可用 `npm run test:browser -- navigation` 只跑导航场景。Linux CI 使用 Ubuntu 24.04 和 `python -m playwright install --with-deps chromium`。
 - [README 截图工具](docs/screenshots/README.md)另需 Pillow 和运行在 5188 端口的开发服务器。更多说明见[贡献指南](CONTRIBUTING.md)和[架构与验证](docs/architecture.md)。
 
+### 构建 Windows 客户端
+
+开发版提供基于 .NET 8 和 WebView2 的 Windows 客户端。在 Windows 上安装 .NET 8 SDK 和 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)，完成上面的 `npm ci` 后执行以下命令。
+
+```powershell
+npm run build
+dotnet build desktop/VNDBest.csproj -c Release
+& ./desktop/bin/Release/net8.0-windows/VNDBest.exe
+```
+
+客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。
+
 ### 构建 Android APK
 
 先安装 JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0，并配置 Android SDK 路径。完成 `npm ci` 后，从仓库根目录执行以下命令。每次修改网页代码后都要重新构建并同步，确保 APK 包含最新资源。
@@ -210,7 +259,7 @@ npx cap sync ios
 npx cap open ios
 ```
 
-当前 [CI](.github/workflows/test.yml) 覆盖网页、Chromium 和 Android。iOS 构建需在 Xcode 中单独验证，Android 的 Java 插件和浏览器补丁不适用于 iOS。
+当前 [CI](.github/workflows/test.yml) 覆盖网页、Chromium 和 Android。改动 Windows 工程时会做交叉编译，窗口交互需在 Windows 上验证。iOS 构建需在 Xcode 中单独验证，Android 的 Java 插件和浏览器补丁不适用于 iOS。
 
 ### 代码导航
 
@@ -248,7 +297,7 @@ npx cap open ios
 
 1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.2.1 对应 `1020100`。
 2. **配置签名。** 本地发布构建使用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。如需复现历史兼容构建，可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`。该开关仅在 CI 之外且未配置独立签名变量时生效。更换证书前应考虑现有用户的升级路径。
-3. **区分测试与发布。** 推送到 `main` 或向 `main` 提交拉取请求会运行[测试工作流](.github/workflows/test.yml)。推送 `v*` 标签才会触发 [APK 发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.2.1`。发布流程复用测试，校验签名并上传 APK。
+3. **区分测试与发布。** 推送代码或向主分支提交代码拉取请求会按改动范围运行[测试工作流](.github/workflows/test.yml)。只改文档、截图脚本或模板会跳过此测试工作流。推送 `v*` 标签才会触发 [APK 发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.2.1`。发布流程复用测试，校验签名并上传 APK。
 4. **配置发布工作流的 Secrets。** 需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256`。最后一项是签名证书指纹。普通测试无需配置发布签名。发布后请同步核对 README 的版本、下载链接和文件摘要。
 5. **仅更正发布说明。** 修改对应的 `docs/release-notes/<版本>.md` 并推送到 `main`，[说明同步工作流](.github/workflows/sync-release-notes.yml)会更新已有 Release 的正文，保留原 APK。
 

@@ -1,6 +1,7 @@
+import { uiMessages } from './chineseUi.js'
 import { computed } from 'vue'
 
-const labels = {
+const labels = uiMessages({
   zh: {
     selectedLang: '语言', selectedPlatform: '平台',
     selectedOrigLang: '原始语言', selectedLength: '游戏时长',
@@ -58,6 +59,6 @@ const labels = {
     langs: '以下の言語版がある作品を除外', invalid: '開発会社 ID を入力してください（例 p1, p20）',
     open: 'VNDB の項目を開く', masked: '非表示のコンテンツ', failed: '一部の結果を読み込めませんでした'
   }
-}
+})
 
 export const useSearchLabels = locale => computed(() => labels[locale.value] || labels.en)

@@ -1,4 +1,5 @@
 """Exercise Ionic route caching and responsive navigation with synthetic API data."""
+from diagnostics import smoke_browser
 from playwright.sync_api import expect, sync_playwright
 
 BASE = "http://127.0.0.1:4178"
@@ -33,8 +34,7 @@ def api_fixture(route):
         route.abort()
 
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+with sync_playwright() as pw, smoke_browser(pw) as browser:
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(15000)
     page.route("**/*", api_fixture)
@@ -104,4 +104,3 @@ with sync_playwright() as pw:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     print("Navigation, settings, tabs, split preview and landscape search passed")
-    browser.close()

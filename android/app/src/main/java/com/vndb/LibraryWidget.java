@@ -39,7 +39,17 @@ public class LibraryWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_summary, launch(context, 3, "/calendar"));
         views.setOnClickPendingIntent(R.id.widget_search, launch(context, 4, "/library"));
         views.setOnClickPendingIntent(R.id.widget_image, launch(context, 5, "/browse/image"));
-        AppWidgetManager.getInstance(context).updateAppWidget(new ComponentName(context, LibraryWidget.class), views);
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        for (int id : manager.getAppWidgetIds(new ComponentName(context, LibraryWidget.class))) {
+            int height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110);
+            views.setViewVisibility(R.id.widget_actions, height >= 108 ? View.VISIBLE : View.GONE);
+            views.setViewVisibility(R.id.widget_summary, height >= 84 ? View.VISIBLE : View.GONE);
+            manager.updateAppWidget(id, views);
+        }
+    }
+
+    @Override public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, android.os.Bundle options) {
+        refresh(context);
     }
 
     @Override public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {

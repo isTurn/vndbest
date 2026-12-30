@@ -1,4 +1,5 @@
 <script setup>
+import AppSheet from './AppSheet.vue'
 import { computed, ref } from 'vue'
 import { onIonViewWillLeave } from '@ionic/vue'
 import { Icon } from '@iconify/vue'
@@ -21,6 +22,7 @@ const features = computed(() => [
   ['/list', 'bookmark', w('收藏列表','Collection','リスト')],
   ['/backup', 'download-cloud', w('备份恢复','Backup','バックアップ')],
   ['/browse/vn','gamepad-2',w('作品搜索','Novels','作品検索')],
+  ['/messages','calendar-check',w('消息中心','Inbox','お知らせ')],
   ['/preferences','sliders-horizontal',w('偏好与数据','Preferences','設定とデータ')]
 ])
 const key = 'vndbest_shortcuts'
@@ -63,10 +65,8 @@ defineExpose({ configure })
       <span class="max-w-full wrap-anywhere">{{ label }}</span>
     </button>
   </nav>
-  <Teleport to="body">
-    <div v-if="editing" class="fixed inset-0 z-[300] grid place-items-center bg-black/40 p-4" @click.self="editing = false" @keydown.esc="editing = false">
-      <section role="dialog" aria-modal="true" class="tools w-full max-w-md max-h-[85dvh] overflow-auto rounded-2xl bg-[var(--surface)] p-4">
-        <strong>{{ w('首页快捷入口','Shortcuts','ショートカット') }}</strong>
+  <AppSheet :open="editing" :title="w('首页快捷入口','Shortcuts','ショートカット')" @close="editing = false">
+    <div v-if="draft" class="ui-sheet-scroll tools">
         <label><input type="checkbox" v-model="draft.single" /> {{ w('单行横向滑动','Single scrollable row','横スクロール') }}</label>
         <div v-for="(path, i) in draft.order" :key="path" class="line">
           <label class="flex-1"><input type="checkbox" :value="path" v-model="draft.enabled" /> {{ features.find(row => row[0] === path)[2] }}</label>
@@ -77,9 +77,8 @@ defineExpose({ configure })
           <button @click="editing = false">{{ $t('common.cancel') }}</button>
           <button class="action" @click="save">{{ $t('common.save') }}</button>
         </footer>
-      </section>
     </div>
-  </Teleport>
+  </AppSheet>
 </template>
 
 <style scoped>

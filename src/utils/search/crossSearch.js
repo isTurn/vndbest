@@ -167,7 +167,7 @@ export function buildCrossSearchLinks(keyword, opts = {}) {
       const siteKw = s.kw === 'zh' && preferZh ? zhTitle : kw
       return {
         name: s.name,
-        url: s.url(siteKw),
+        url: s.url(siteKw), makeUrl: s.url,
         native: s.native || null,
         kw: s.kw || '',
         // 桌面版专属站点：必须用桌面 UA 打开并注入填词
@@ -261,6 +261,11 @@ export function pickDefaultTitle(titles) {
  */
 export async function openCrossSearchSite(site, keyword) {
   if (!site) return
+  try {
+    const key = 'vndbest_recent_sites'
+    const recent = JSON.parse(localStorage.getItem(key) || '[]')
+    localStorage.setItem(key, JSON.stringify([...new Set([site.name,...recent])].slice(0, 8)))
+  } catch { /* optional history */ }
   // 跨站搜索有独立设置（默认系统浏览器）
   const mode = getCrossSearchBrowserMode()
   const touchgalForced = site.native === 'touchgal' && getTouchGalInAppEnabled()

@@ -48,8 +48,8 @@ export async function changeBooks({ put, remove }, { signal, check }) {
   })
 }
 export async function snapshot(data, reason) {
-  const { backupBytes } = await import('../backup/backup.js')
-  backupBytes(data)
+  const { backupBytes, MAX_ARCHIVE_BYTES } = await import('../backup/backup.js')
+  backupBytes(data, MAX_ARCHIVE_BYTES)
   const db = await database()
   // Allocate the ID and prune in one transaction; concurrent snapshots cannot collide.
   return new Promise((resolve, reject) => {
@@ -75,9 +75,33 @@ export function autoBackup() {
     if (localStorage.getItem('vndbest_auto_backup') !== '1') return
     const keys = await archive('snapshots', 'getAllKeys')
     if (Date.now() - (keys.at(-1) || 0) >= 86400000 && localStorage.getItem('vndbest_auto_backup') === '1') {
-      const { capture } = await import('../backup/backup.js')
-      await snapshot(capture(), 'auto')
+      const { capture, MAX_ARCHIVE_BYTES } = await import('../backup/backup.js')
+      await snapshot(capture(localStorage, MAX_ARCHIVE_BYTES), 'auto')
     }
   })().finally(() => { pendingAuto = null })
   return pendingAuto
+}
+
+export async function removeBookCovers(environment, active) {
+  const db = await database()
+  const prefix = environment === 'sandbox' ? 'sandbox:' : ''
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction('books','readwrite')
+    const request = tx.objectStore('books').openCursor(IDBKeyRange.bound(prefix+'v',prefix+'w',false,true))
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error || new Error('Cancelled'))
+    request.onsuccess = () => {
+      if (!active()) return tx.abort()
+      const cursor = request.result
+      if (!cursor) return
+      const row = cursor.value
+      if (row.cover) {
+        row.bytes = Math.max(0,(row.bytes || 0) - row.cover.size)
+        delete row.cover
+        delete row.coverUrl
+        cursor.update(row)
+      }
+      cursor.continue()
+    }
+  })
 }

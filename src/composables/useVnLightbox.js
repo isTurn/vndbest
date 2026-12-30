@@ -3,13 +3,12 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 
 const PhotoGallery = registerPlugin('PhotoGallery')
 
-export function useVnLightbox({ getImageAction, privacySettings, t, showToast, overlay }) {
+export function useVnLightbox({ getImageAction, privacySettings, t, showToast }) {
   // 控制大图查看器的展示
   const showImageLightbox = ref(false)
   const lightboxImageIndex = ref(0) // 记录当前查看的图片索引
   const lightboxImagesList = ref([]) // 大图画廊的数据列表（可以是截图，也可以是封面等）
   const scrollContainer = ref(null) // 滚动容器的 DOM 引用
-  const ionContentRef = ref(null) // ion-content 的 DOM 引用
   const lightboxImageOptions = (img) => ({
     context: img?.image ? 'card' : 'screenshot',
     type: img?.image ? 'release' : 'vn'
@@ -40,7 +39,7 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
 
   const canSaveCurrentLightboxImage = computed(() => {
     const img = currentLightboxImage.value
-    if (!img?.url) return false
+    if (!showImageLightbox.value || !img?.url) return false
     const action = getLightboxImageAction(img)
     if (action === 'hide') return false
     if (action === 'show') return true
@@ -57,25 +56,8 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
     lightboxImagesList.value = allowed
     lightboxImageIndex.value = selectedIndex
     revealedLightboxKey.value = ''
-    window.history.pushState({ vnLightbox: true }, '')
     showImageLightbox.value = true
-
-    // 锁定背景滚动（同时处理 body 和 ion-content）
-    document.body.style.overflow = 'hidden'
-    // Ionic 的实际滚动容器在 ion-content 内部，需要单独禁用
-    nextTick(() => {
-      if (!showImageLightbox.value) return
-      const ionContent = ionContentRef.value?.$el || ionContentRef.value
-      if (ionContent) {
-        ionContent.style.setProperty('--overflow', 'hidden')
-        // 同时禁用 ion-content 内部的滚动容器
-        const scrollEl = ionContent.querySelector?.('.inner-scroll, ion-scroll, [class*="scroll"]')
-        if (scrollEl) {
-          scrollEl.style.overflow = 'hidden'
-        }
-      }
-    })
-
+    window.addEventListener('resize', resizeViewer)
     // 绑定键盘监听
     window.addEventListener('keydown', handleKeyDown)
 
@@ -86,31 +68,13 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
   }
 
   // 关闭大图查看器
-  const closeLightbox = (fromPopState = false) => {
+  const closeLightbox = () => {
     if (!showImageLightbox.value) return
-
-    if (!fromPopState) {
-      overlay.ignoreNextPop = true
-    }
-
     showImageLightbox.value = false
     cancelPendingScroll()
     revealedLightboxKey.value = ''
-    // 恢复背景滚动
-    document.body.style.overflow = ''
-    const ionContent = ionContentRef.value?.$el || ionContentRef.value
-    if (ionContent) {
-      ionContent.style.removeProperty('--overflow')
-      const scrollEl = ionContent.querySelector?.('.inner-scroll, ion-scroll, [class*="scroll"]')
-      if (scrollEl) {
-        scrollEl.style.overflow = ''
-      }
-    }
+    window.removeEventListener('resize', resizeViewer)
     window.removeEventListener('keydown', handleKeyDown)
-
-    if (!fromPopState) {
-      window.history.back()
-    }
   }
 
   const getImageSaveInfo = (url) => {
@@ -231,6 +195,12 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
     }
   }
 
+  function selectImage(index) {
+    if (!showImageLightbox.value || !lightboxImagesList.value[index]) return
+    lightboxImageIndex.value = index
+    scrollToIndex(index, 'auto')
+  }
+
   // 切换下一张图片
   const nextImage = () => {
     if (lightboxImagesList.value.length === 0) return
@@ -247,14 +217,17 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
     scrollToIndex(prevIdx, 'smooth')
   }
 
+  function resizeViewer() {
+    zoom.value = 1
+    selectImage(lightboxImageIndex.value)
+  }
+
   // 处理键盘快捷键
   const handleKeyDown = (e) => {
     if (e.key === 'ArrowRight' || e.key === 'Right') {
       nextImage()
     } else if (e.key === 'ArrowLeft' || e.key === 'Left') {
       prevImage()
-    } else if (e.key === 'Escape') {
-      closeLightbox()
     }
   }
 
@@ -309,14 +282,14 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast, o
   }
 
   onUnmounted(() => {
-    if (showImageLightbox.value) closeLightbox(true)
+    if (showImageLightbox.value) closeLightbox()
     else cancelPendingScroll()
   })
 
   return {
-    showImageLightbox, lightboxImageIndex, lightboxImagesList, scrollContainer, ionContentRef,
+    showImageLightbox, lightboxImageIndex, lightboxImagesList, scrollContainer,
     handleLightboxReveal, canSaveCurrentLightboxImage, openLightbox, closeLightbox, savingImage,
     saveImageToPhone, handleScroll, nextImage, prevImage, zoom, handleTouchStart, handleTouchMove,
-    handleTouchEnd
+    handleTouchEnd, selectImage
   }
 }

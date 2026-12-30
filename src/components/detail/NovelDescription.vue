@@ -3,7 +3,7 @@ import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import DescriptionView from '@/components/DescriptionView.vue'
 const { t } = useI18n()
-defineProps(['vn', 'translateDescription', 'translationLoading', 'translatedDescription', 'translationError'])
+defineProps(['vn', 'translation'])
 const descriptionSectionOpen = defineModel('descriptionSectionOpen')
 const isDescriptionExpanded = defineModel('isDescriptionExpanded')
 </script>
@@ -13,10 +13,10 @@ const isDescriptionExpanded = defineModel('isDescriptionExpanded')
       <Icon icon="lucide:file-text" /><span>{{ t('vn.description') }}</span><Icon :icon="descriptionSectionOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'" />
     </button>
     <div v-show="descriptionSectionOpen">
-      <div class="description-preview" :class="{ collapsed: !isDescriptionExpanded && !translatedDescription && !translationLoading && !translationError }">
-        <DescriptionView :text="vn.description" :translated="translatedDescription" :loading="translationLoading" :error="translationError" translatable @translate="isDescriptionExpanded = true; translateDescription()" />
+      <div class="description-preview" :class="{ collapsed: !isDescriptionExpanded && !translation.translated.value }">
+        <DescriptionView :text="vn.description" :controller="translation" translatable @expand="isDescriptionExpanded = true" />
       </div>
-      <button v-if="!translatedDescription" type="button" class="description-expand" :aria-expanded="isDescriptionExpanded" @click="isDescriptionExpanded = !isDescriptionExpanded">
+      <button v-if="!translation.translated.value" type="button" class="description-expand" :aria-expanded="isDescriptionExpanded" @click="isDescriptionExpanded = !isDescriptionExpanded">
         {{ isDescriptionExpanded ? t('vn.collapse') : t('vn.expand') }}<Icon :icon="isDescriptionExpanded ? 'lucide:chevron-up' : 'lucide:chevron-down'" />
       </button>
     </div>

@@ -45,7 +45,7 @@ function component() {
     onIonViewWillEnter: fn => enters.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useRouter: () => ({ push() {} }), useI18n: () => ({ t: key => key }),
     IonPage: passthrough, IonContent: passthrough, Icon: { render: () => null },
-    AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, SmartFolders: { render: () => Vue.h('fieldset') },
+    AppHeader: { render: () => null }, ListEditor: { render: () => null }, VnList, WishlistPlan: passthrough, DataConfirm: passthrough, trackTitles() {}, SmartFolders: { render: () => Vue.h('fieldset') },
     useWords: () => (...words) => words[0], matchesSmartFolder: () => true, enqueueOffline: async ids => downloads.push(ids), clearListTask: () => false, queueListFailures: () => false,
     getUserListTotal: () => { const pending = deferred(); totals.push(pending); return pending.promise },
     getUserList: params => { const pending = deferred(); requests.push({ params, ...pending }); return pending.promise },
@@ -90,6 +90,7 @@ function component() {
     nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
   })
   const app = renderer.createApp(compiled)
+  app.component('RouterLink', { render() { return Vue.h('a', this.$slots.default?.()) } })
   app.mount(element('root'))
   return {
     state, requests, totals, downloads, labelRequests, statusWrites, folderWrites, folderDeletes,

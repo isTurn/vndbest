@@ -222,7 +222,7 @@ const sortOptions = [
         </div>
 
         <!-- Description -->
-        <section v-if="staff.description" class="panel"><DescriptionView :text="staff.description" /></section>
+        <section v-if="staff.description" class="panel"><DescriptionView :text="staff.description" translatable /></section>
 
         <!-- Aliases -->
         <div v-if="staff.aliases?.length > 1" class="space-y-2">

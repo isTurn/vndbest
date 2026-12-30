@@ -1,5 +1,6 @@
+import { uiMessages } from './chineseUi.js'
 // Page-scoped messages shared by the list and quick editor.
-export default {
+export default uiMessages({
   zh: {
     local: '本地收藏', cloud: 'VNDB 列表', hint: '长按作品可快速编辑',
     localHint: '在作品详情页点击收藏即可加入本地，数据仅保存在此设备。',
@@ -39,4 +40,4 @@ export default {
     checkDates: '終了日には開始日以降の日付を指定してください。', labelsError: 'ラベルの取得に失敗しました', more: 'さらに読み込む',
     noFolders: 'フォルダー管理でフォルダーを作成できます。', noLabels: 'カスタムラベルはありません。'
   }
-}
+})

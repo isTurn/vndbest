@@ -473,6 +473,14 @@ html.oled.dark :is(.bg-white,.dark\:bg-neutral-900) { background-color: black; }
 html.has-custom-bg .app-custom-bg::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--bg-shade)); }
 html.has-custom-bg .page-container .bg-white { background-color: rgb(255 255 255 / var(--panel-opacity)); }
 html.dark.has-custom-bg .page-container .bg-white { background-color: rgb(24 34 50 / var(--panel-opacity)); }
+html.has-custom-bg .page-container :is(.panel,.tool-panel,.tools details,.bg-white) {
+  -webkit-backdrop-filter: var(--panel-filter, none);
+  backdrop-filter: var(--panel-filter, none);
+}
+html.has-custom-bg .page-container :is(.panel,.tool-panel) :is(.panel,.tool-panel,.bg-white,details) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 ion-content[data-release]::before {
   content: '↻';
   position: absolute;
@@ -578,3 +586,8 @@ ion-spinner, .page-container .animate-spin { color: var(--accent-ink); }
 .empty-view { display: grid; justify-items: center; gap: .65rem; text-align: center; padding: 2.4rem 1rem; color: var(--muted); font-size: .85rem; }
 .empty-view > svg { color: var(--accent-ink); background: var(--accent-soft); width: 3.2rem; height: 3.2rem; padding: .8rem; border-radius: 1.15rem; }
 .empty-view strong { color: var(--ink); font-size: .95rem; }
+
+html .page-container :is(.tool-panel, .panel, .dashboard, .settings-card) { border-radius:var(--card-radius, 1rem); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior:auto !important; transition-duration: .01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
+}

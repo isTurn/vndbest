@@ -8,11 +8,15 @@ import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import VnList from '@/components/VnList.vue'
 import ListEditor from '@/components/ListEditor.vue'
+import WishlistPlan from '@/components/WishlistPlan.vue'
+import DataConfirm from '@/components/DataConfirm.vue'
+import { trackTitles } from '@/utils/collection/tracker'
 import SmartFolders from '@/components/SmartFolders.vue'
 import { matchesSmartFolder } from '@/utils/collection/smartFolders'
 import { enqueueOffline } from '@/composables/useOfflineQueue'
 import { clearListTask, queueListFailures } from '@/utils/sync/syncTasks'
 import { getImageAction } from '@/composables/usePrivacy'
+import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
 import { getUserList, getUserListLabels, getUserListTotal, patchVnListItem, deleteVnListItem } from '@/api/vndb'
 import { getLabelName, getLabelIcon, getLabelColor } from '@/utils/collection/ulistLabels'
@@ -31,6 +35,16 @@ const { t } = useI18n({ useScope: 'global' })
 const { t: c } = useI18n({ useScope: 'local', messages })
 const { showToast } = useToast()
 const w = useWords()
+const { books } = usePlayLog()
+const confirmAction = ref(null)
+const vote = ref(8)
+function trackSelected() {
+  try {
+    trackTitles(selectedItems.value.map(row => row.id))
+    endSelection()
+    showToast(t('vn.status.save_success'))
+  } catch { showToast(c('storageError'),'error') }
+}
 const smartRule = ref(null)
 const toolsOpen = ref(false)
 const panelKey = ref(0)
@@ -114,7 +128,7 @@ function parentOptions(folder) {
 const items = computed(() => {
   const rows = cloud.value ? remote.value : filterAndSort(localItems.value, activeLabel.value, sortBy.value, reverse.value)
   if (!searchText.value && !smartRule.value) return rows
-  return rows.filter(row => matchesSmartFolder(row, smartRule.value) && matchesCollectionText(row, searchText.value))
+  return rows.filter(row => matchesSmartFolder(row, smartRule.value, books.value) && matchesCollectionText(row, searchText.value))
 })
 const resultCount = computed(() => list.value?.displayItems?.length ?? items.value.length)
 const filtering = computed(() => !!(searchText.value || smartRule.value))
@@ -337,9 +351,9 @@ function commitFolder() {
     editFolder()
   } catch { folderError.value = c('storageError') }
 }
-function removeFolder(id) {
+async function removeFolder(id) {
   if (syncAccount() || cloud.value || busy.value) return
-  if (!window.confirm(c('deleteFolder'))) return
+  if (!await confirmAction.value.ask(c('deleteFolder'),t('common.remove'),true) || syncAccount()) return
   try {
     deleteFolder(id)
     if (id === activeLabel.value) changeQuery(null)
@@ -407,7 +421,7 @@ async function perform(action) {
   const rows = wasEditor ? [editor.value] : selectedItems.value
   if (!rows.length) return
   const source = c(cloud.value ? 'cloud' : 'local')
-  if (action.type === 'remove' && !window.confirm(c('confirmRemove', { source, n: rows.length }))) return
+  if (action.type === 'remove' && (!await confirmAction.value.ask(c('confirmRemove', { source, n: rows.length }), t('common.remove'), true) || syncAccount() || !active.value)) return
   const scope = captureAccountScope()
   let index = 0
   busy.value = true
@@ -453,6 +467,7 @@ async function perform(action) {
 
 <template>
   <ion-page class="page-wide">
+    <DataConfirm ref="confirmAction" />
     <AppHeader mode="page" icon="lucide:library" :title="t('list.title')">
       <template #actions>
         <div v-if="!cloud || loggedIn" class="flex items-center gap-1.5">
@@ -508,6 +523,7 @@ async function perform(action) {
             </select>
             <button class="control" :disabled="busy" @click="changeQuery(activeLabel, sortBy, !reverse)">{{ t(reverse ? 'list.descending' : 'list.ascending') }}</button>
           </div>
+          <WishlistPlan v-if="!cloud && toolsOpen && !selecting" />
           <SmartFolders v-show="toolsOpen" :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy || !active || !toolsOpen" :labels="labels"
             :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
             :search-text="searchText" @apply="applyRule" />
@@ -552,6 +568,11 @@ async function perform(action) {
           <fieldset v-if="selecting" :disabled="busy" class="sticky top-0 z-10 min-w-0 flex flex-wrap gap-2 rounded-xl bg-neutral-100 p-3 shadow-sm dark:bg-neutral-800">
             <button class="control" @click="selected = new Set(list.displayItems.map(row => row.id))">{{ c('selectAll') }}</button>
             <button class="control" @click="selected = new Set()">{{ c('clear') }} ({{ selectedItems.length }})</button>
+            <button class="control" :disabled="!selectedItems.length" @click="trackSelected">{{ w('追踪汉化','Track Chinese','中国語版を追跡') }}</button>
+            <form v-if="!cloud" class="flex flex-wrap gap-2" @submit.prevent="perform({type:'vote', vote:vote ? Math.round(vote * 10) : null})">
+              <input v-model.number="vote" class="control w-20" min="1" max="10" step="0.1" type="number" placeholder="1–10" :aria-label="w('评分','Score','評価')">
+              <button class="control" :disabled="!selectedItems.length">{{ vote ? w('批量评分','Rate selected','一括評価') : w('清除评分','Clear scores','評価削除') }}</button>
+            </form>
             <button class="control" :disabled="!selectedItems.length" @click="exportSelected">{{ c('export') }}</button>
             <button class="control" :disabled="!selectedItems.length" @click="downloadSelected">{{ w('离线下载', 'Download offline', 'オフライン保存') }}</button>
             <button class="control text-red-500" :disabled="!selectedItems.length" @click="perform({ type: 'remove' })">{{ c('remove') }}</button>

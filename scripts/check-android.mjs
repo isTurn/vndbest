@@ -4,7 +4,7 @@ const read = path => readFileSync(new URL('../android/app/src/main/' + path, imp
 const plugins = JSON.parse(read('assets/capacitor.plugins.json'))
 const activity = read('java/com/vndb/MainActivity.java')
 const packages = ['@capacitor/app', '@capacitor/local-notifications', '@capacitor/network', '@capacitor/status-bar', '@capgo/inappbrowser']
-const local = ['PhotoGallery', 'CookieKeeper', 'ExternalBrowser', 'ShareImage', 'Documents']
+const local = ['PhotoGallery', 'CookieKeeper', 'ExternalBrowser', 'ShareImage', 'Documents', 'DeviceSettings']
 for (const pkg of packages) {
   if (!plugins.some(plugin => plugin.pkg === pkg && plugin.classpath)) throw new Error('Missing native package: ' + pkg)
 }

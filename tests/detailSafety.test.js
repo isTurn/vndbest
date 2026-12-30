@@ -7,6 +7,8 @@ import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createDetailRequests, mergeDetailPage } from '../src/utils/detailRequests.js'
 import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection/collection.js'
 import { useVnSections } from '../src/composables/useVnSections.js'
+import { visibleTraits } from '../src/utils/characterMatches.js'
+import { useDescriptionTranslation, requestTranslation } from '../src/composables/useDescriptionTranslation.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
 const names = ['Vn', 'Character', 'Release', 'Producer', 'Staff', 'Tag', 'Trait']
@@ -27,7 +29,7 @@ function mount(name, expose, overrides = {}) {
   const empty = async () => ({ results: [], more: false })
   const mocks = {
     ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
-    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections,
+    createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, requestTranslation, visibleTraits,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),
     useI18n: () => ({ t: key => key, locale }),
     useTranslation: () => ({}), useImageLoader: () => ({}),
@@ -218,21 +220,21 @@ test('VN character and quote failures retry independently and switching works cl
 
 for (const name of ['Vn', 'Character', 'Tag', 'Trait']) test(`${name} translation rejects locale round trips and releases its spinner`, async () => {
   const calls = []
-  const component = mount(name, ['translateDescription', name === 'Vn' || name === 'Character' ? 'translatedDescription' : 'translated', name === 'Vn' || name === 'Character' ? 'translationLoading' : 'translating', name.toLowerCase()], {
+  const component = mount(name, ['translation', name.toLowerCase()], {
     CapacitorHttp: { post: data => { const pending = deferred(); calls.push({ ...pending, data }); return pending.promise } }
   })
   await flush()
   component.state[name.toLowerCase()].value = { id: component.route.params.id, description: 'Description' }
-  const pending = component.state.translateDescription()
+  const pending = component.state.translation.translate()
   component.locale.value = 'ja'
   component.locale.value = 'en'
   calls[0].resolve({ data: { choices: [{ message: { content: 'OLD' } }] } })
   await pending
-  const translated = component.state.translatedDescription || component.state.translated
-  const loading = component.state.translationLoading || component.state.translating
+  const translated = component.state.translation.translated
+  const loading = component.state.translation.loading
   assert.equal(translated.value, '')
   assert.equal(loading.value, false)
-  const retry = component.state.translateDescription()
+  const retry = component.state.translation.translate()
   calls[1].resolve({ data: { choices: [{ message: { content: 'NEW' } }] } })
   await retry
   assert.equal(translated.value, 'NEW')
@@ -567,4 +569,23 @@ test('local collection vote timestamps are preserved, set on change and cleared 
   assert.equal(cleared.voted, null)
   const newVote = applyAction({ ...item, vote: null, voted: null }, { type: 'edit', ids: [1], fields: { vote: 70 } }, labels)
   assert.ok(newVote.voted >= before && newVote.voted <= Math.floor(Date.now() / 1000))
+})
+
+
+test('failed VN detail uses only a matching copy and ignores late reads from older visits', async () => {
+  const outdated = deferred()
+  const component = mount('Vn', ['offlineBook', 'loading'], {
+    getVnDetail: async () => { throw new Error('Offline') },
+    captureAccountScope: () => ({ environment: 'sandbox' }),
+    bookKey: (id, environment) => environment + ':' + id,
+    archive: (store, operation, key) => key === 'sandbox:v1' ? outdated.promise : Promise.resolve({ id: key, title: 'Two' })
+  })
+  await flush()
+  component.route.params.id = 'v2'
+  await flush()
+  outdated.resolve({ id: 'sandbox:v1', title: 'One' })
+  await flush()
+  assert.equal(component.state.offlineBook.value.id, 'v2')
+  assert.equal(component.state.loading.value, false)
+  component.dispose()
 })

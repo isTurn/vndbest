@@ -219,7 +219,7 @@ const handleSaveCancel = () => {
           :show-lang-flag="field.key === 'selectedLang' || field.key === 'selectedOrigLang'" />
         <slot name="actions" />
       </div>
-      <slot name="filters" />
+      <slot name="filters" :filters="filters" />
       <button v-if="$slots.filters" class="collapse-filters" @click="expanded = false">
         <Icon icon="lucide:chevron-up" />{{ t('list.collapse') }}
       </button>

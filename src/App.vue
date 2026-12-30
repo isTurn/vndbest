@@ -6,7 +6,6 @@ import { Capacitor } from '@capacitor/core'
 import { documents } from '@/utils/saveFile'
 import { vndbPaths } from '@/utils/browser/vndbLink'
 import { useWords } from '@/composables/useWords'
-import { useFollowing } from '@/composables/useFollowing'
 import { autoBackup } from '@/utils/storage/localArchive'
 import ScrollTop from '@/components/ScrollTop.vue'
 import GlobalPlayTimer from '@/components/GlobalPlayTimer.vue'
@@ -27,7 +26,7 @@ onMounted(() => {
       await router.isReady()
       shared.value = paths.length > 1 ? paths : []
       if (paths.length === 1) navigate(paths[0])
-      if (!paths.length) useToast().showToast(w('未找到 VNDB 链接','No VNDB link found','VNDB リンクがありません'), 'error')
+      if (!paths.length && text?.trim()) router.push({ path:'/browse/vn', query:{ q:text.trim().slice(0,200) } })
     })
   }
   import('./utils/backgroundTasks').then(module => module.startTasks(router))
@@ -36,7 +35,6 @@ onMounted(() => {
   window.addEventListener('focus', checkBackup)
   backupInterval = setInterval(checkBackup, 60000)
   if (Capacitor.isNativePlatform()) appListener = import('@capacitor/app').then(({ App }) => App.addListener('appStateChange', ({ isActive }) => { if (isActive) checkBackup() })).catch(() => null)
-  useFollowing().checkFollowing().catch(() => {})
 })
 onBeforeUnmount(() => {
   listener?.then(handle => handle.remove())

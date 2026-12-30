@@ -1,4 +1,5 @@
-export default {
+import { uiMessages } from './chineseUi.js'
+export default uiMessages({
   zh: {
     title: '发售日历', grid: '月视图', list: '列表', pending: '日期待定', reminders: '我的提醒',
     current: '本月', next: '下月', previous: '上个月', forward: '下个月', full: '整月',
@@ -41,4 +42,4 @@ export default {
     storage: 'リマインダーの読み書きに失敗しました', sync: '一部のリマインダーや誕生日を更新できませんでした', more: 'さらに読み込む', refresh: '更新',
     partial: '残りの予定を読み込むと出力できます。', today: '今日', past: '終了'
   }
-}
+})

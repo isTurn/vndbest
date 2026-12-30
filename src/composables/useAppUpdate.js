@@ -73,6 +73,7 @@ export function useAppUpdate() {
   })
 
   function checkForUpdate() {
+    if (globalThis.location?.hostname === 'vndbest.localhost') return Promise.resolve({ hasUpdate: false })
     if (pendingUpdate) return pendingUpdate
     updateState.value = 'checking'
     const controller = new AbortController()

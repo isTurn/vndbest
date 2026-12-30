@@ -1,9 +1,12 @@
 <script setup>
-import { ref, reactive, onBeforeUnmount, watch } from 'vue'
-import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, status, pack, unpack } from '@/utils/sync/davArchive'
+import { computed, ref, reactive, onBeforeUnmount, watch } from 'vue'
+import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, archiveSettings, uploading, versionInfo, lastUpload, pack, unpack } from '@/utils/sync/davArchive'
 import { useWords } from '@/composables/useWords'
 import { saveFile } from '@/utils/saveFile'
-import { exportScopedBackup } from '@/utils/backup/backup'
+import { difference, exportScopedBackup, backupBase } from '@/utils/backup/backup'
+import { categoryLabel } from '@/utils/backup/labels'
+import { taskStatus } from '@/utils/taskStatus'
+import DataConfirm from './DataConfirm.vue'
 import { useRoute } from 'vue-router'
 import { onAccountScopeChange, captureAccountScope, isCurrentAccountScope } from '@/utils/storage/accountScope'
 const w = useWords()
@@ -11,10 +14,37 @@ const emit = defineEmits(['preview'])
 defineProps({ busy:Boolean })
 const config = reactive({ url:'', user:'', pass:'', secret:'', device:localStorage.getItem('vndbest_device') || '', wifi:false, interval:0, retain:5 })
 const remember = ref(false)
-const error = ref(false), pending = ref(false), diff = ref('')
+const dialog = ref(null)
+const error = ref(false), pending = ref(false)
+const compare = ref([]), diff = ref(null)
+const groups = computed(() => {
+  const devices = new Map()
+  for (const name of versions.value) {
+    const info = versionInfo.value[name]
+    if (!info) continue
+    if (!devices.has(info.device)) devices.set(info.device, [])
+    devices.get(info.device).push({ name, ...info })
+  }
+  return [...devices]
+})
+const encryption = value => value === undefined ? w('预览时检查加密状态','Preview to check encryption','プレビューで暗号化を確認')
+  : value ? w('已加密','Encrypted','暗号化') : w('明文','Plain text','平文')
+const when = stamp => new Date(stamp).toLocaleString()
+let generation = 0
+function clearSelection() {
+  generation++
+  diff.value = null
+  compare.value = []
+  dialog.value?.close()
+}
+watch(archiveActive, clearSelection)
+watch(versions, () => {
+  compare.value = compare.value.filter(file => versions.value.includes(file))
+  if (compare.value.length !== 2) diff.value = null
+})
 function reset() {
   config.pass = config.secret = config.user = config.url = ''
-  diff.value = ''
+  clearSelection()
   remember.value = false
 }
 const route = useRoute()
@@ -29,7 +59,9 @@ async function run(fn) {
   finally { pending.value = false }
 }
 async function confirmRemove(file) {
-  if (confirm(w('删除远程版本？','Delete remote version?','削除しますか？') + file)) await removeVersion(file)
+  const owner = captureAccountScope()
+  const ok = await dialog.value.ask(file, w('删除远程版本','Delete remote version','リモート版を削除'), true)
+  if (ok && isCurrentAccountScope(owner) && versions.value.includes(file)) await removeVersion(file)
 }
 async function start() {
   localStorage.setItem('vndbest_device',config.device)
@@ -47,29 +79,49 @@ async function start() {
     throw error
   }
 }
-async function preview(name) {
+async function preview(name, journal = false) {
+  const request = generation
   const text = await readVersion(name)
-  const local = JSON.parse(exportScopedBackup()).values, remote = JSON.parse(text).values
-  const keys = [...new Set([...Object.keys(local),...Object.keys(remote)])]
-  diff.value = keys.filter(key=>JSON.stringify(local[key])!==JSON.stringify(remote[key])).map(key=>key.split(':')[0]).join(', ') || '='
-  emit('preview',text)
+  if (request !== generation) return
+  if (journal && !Object.keys(JSON.parse(text).values).some(key => backupBase(key) === 'vndbest_journal')) {
+    diff.value = { missing:true }
+    return
+  }
+  emit('preview', text, journal)
+}
+async function compareVersions() {
+  if (compare.value.length !== 2) return
+  const request = generation
+  const [first, second] = [...compare.value].sort((a,b) => versionInfo.value[a].time - versionInfo.value[b].time)
+  const before = JSON.parse(await readVersion(first)).values
+  if (request !== generation) return
+  const after = JSON.parse(await readVersion(second)).values
+  if (request !== generation) return
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  const rows = [...keys].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map(key => difference(key,before[key],after[key],after[key]))
+  diff.value = { rows }
 }
 async function encrypt() {
   if (!config.secret) return
+  const request = generation
   const data = await pack(exportScopedBackup(), config.secret)
+  if (generation !== request) return
   await saveFile('vndbest-encrypted.json',data,'application/json')
 }
 async function decrypt(event) {
   const file = event.target.files[0]
   event.target.value = ''
   if (!file || file.size>7500000) throw new Error()
-  emit('preview',await unpack(await file.text(),config.secret))
+  const request = generation
+  const text = await unpack(await file.text(),config.secret)
+  if (generation === request) emit('preview',text)
 }
 </script>
 <template>
   <div class="tools mt-4"><details>
     <summary>{{ w('加密备份与 WebDAV 版本','Encryption & WebDAV history','暗号化・WebDAV 履歴') }}</summary>
-    <fieldset class="grid gap-2" :disabled="busy || pending">
+    <fieldset class="grid gap-2" :disabled="busy || pending || uploading">
       <template v-if="!archiveActive">
         <input type="password" autocomplete="off" v-model="config.secret" :placeholder="w('加密口令，留空则远端明文','Passphrase (empty = plain remote copy)','パスフレーズ（空欄は平文）')" />
         <button :disabled="!config.secret" @click="run(encrypt)">{{ w('加密导出当前账号','Encrypt account backup','暗号化エクスポート') }}</button>
@@ -84,14 +136,48 @@ async function decrypt(event) {
         <label><input v-model="remember" type="checkbox" /> {{ w('本机加密保存连接和口令，启动时重连','Remember credentials and passphrase on this device and reconnect on launch','端末で接続情報とパスフレーズを暗号化保存し起動時に再接続') }}</label>
         <button class="action" @click="run(start)">{{ w('连接并检查版本','Connect and check versions','接続と履歴の確認') }}</button>
       </template>
-      <template v-else>
+      <template v-else-if="archiveSettings">
+        <p class="ui-note">{{ archiveSettings.device }} · {{ encryption(archiveSettings.encrypted) }} {{ archiveSettings.wifi ? ' · Wi-Fi' : '' }}</p>
+        <p v-if="lastUpload" class="ui-note">{{ w('最近备份','Last backup','前回のバックアップ') }} · {{ when(lastUpload) }}</p>
+        <p v-if="archiveSettings.interval" class="ui-note">{{ w('下次定期备份','Next scheduled backup','次回バックアップ') }} · {{ lastUpload ? when(lastUpload + archiveSettings.interval*60000) : w('连接后','On connection','接続時') }}</p>
+        <p v-if="taskStatus.dav?.failures" role="alert" class="description-error">{{ w('连续自动备份失败','Consecutive auto-backup failures','連続失敗') }} × {{ taskStatus.dav.failures }}</p>
+        <button class="action" @click="run(()=>uploadVersion(true))">↑ {{ w('保存新版本','New version','新規保存') }}</button>
+        <button @click="run(()=>listVersions())">↻ {{ w('检查连接并刷新','Test connection and refresh','接続確認と更新') }}</button>
+        <p v-if="!groups.length" class="ui-note">{{ w('暂无远端版本','No remote versions','履歴なし') }}</p>
+        <template v-else>
+          <p class="ui-note">{{ w('勾选两个版本对比差异。游玩进度使用当前账号的独立日志。','Select two versions to compare. Play progress uses the current account’s private log.','2 件選択して比較します。進行状況はアカウント専用記録を使用します。') }}</p>
+          <button :disabled="compare.length !== 2" @click="run(compareVersions)">{{ w('版本对比','Compare versions','比較') }} · {{ compare.length }}/2</button>
+          <div v-if="diff" class="ui-note" role="status">
+            <p v-if="diff.missing">{{ w('该版本没有独立日志。','This version has no private log.','専用記録がありません。') }}</p>
+            <p v-else-if="!diff.rows.length">{{ w('数据相同','Identical data','変更なし') }}</p>
+            <template v-else>
+              <p>{{ w('从旧版到新版 · 新增 / 修改 / 删除','Older → newer · Added / edited / deleted','旧 → 新 · 追加 / 変更 / 削除') }}</p>
+              <p v-for="row in diff.rows" :key="row.key">{{ categoryLabel(row.key,w) }} · {{ row.added }} / {{ row.changed }} / {{ row.removed }}</p>
+            </template>
+          </div>
+          <details v-for="[device, files] in groups" :key="device" class="device" open>
+            <summary>{{ device }} · {{ files.length }}</summary>
+            <div v-for="file in files" :key="file.name" class="remote-file">
+              <label><input v-model="compare" type="checkbox" :value="file.name" :disabled="compare.length === 2 && !compare.includes(file.name)" @change="diff=null" /> {{ when(file.time) }}</label>
+              <small>{{ encryption(file.encrypted) }}{{ file.bytes ? ' · ' + (file.bytes/1024).toFixed(1) + ' KiB' : '' }}</small>
+              <div class="flex gap-2 flex-wrap">
+                <button @click="run(()=>preview(file.name))">{{ w('预览','Preview','プレビュー') }}</button>
+                <button @click="run(()=>preview(file.name,true))">{{ w('同步游玩进度','Sync progress','進行を同期') }}</button>
+                <button class="text-rose-500" @click="run(()=>confirmRemove(file.name))">{{ w('删除','Delete','削除') }}</button>
+              </div>
+            </div>
+          </details>
+        </template>
         <button @click="run(()=>forgetConnection())">{{ w('断开并删除本机连接信息','Disconnect and forget credentials','切断し接続情報を削除') }}</button>
-        <button @click="run(()=>uploadVersion(true))">↑ {{ w('保存新版本','New version','新規保存') }}</button>
-        <button @click="run(()=>listVersions())">↻ {{ status }}</button>
-        <div v-for="file in versions" :key="file" class="line"><button class="break-all" @click="run(()=>preview(file))">{{ file }}</button><button @click="run(()=>confirmRemove(file))">×</button></div>
-        <p class="break-all">{{ diff }}</p>
       </template>
       <p v-if="error" role="alert">{{ w('请检查网络、目录权限、口令及文件','Check connection, permissions, passphrase and file','接続・権限・パスワードを確認') }}</p>
     </fieldset>
   </details></div>
+  <DataConfirm ref="dialog" />
 </template>
+<style scoped>
+.device { overflow-wrap:anywhere; background:var(--canvas); border-radius:.8rem; padding:.8rem; }
+.remote-file { display:grid; gap:.4rem; padding:.65rem 0; border-top:1px solid var(--line); }
+.remote-file label { display:flex; align-items:center; gap:.5rem; min-height:2.5rem; }
+.remote-file small { color:var(--muted); }
+</style>

@@ -31,6 +31,7 @@ export function readAlerts(scope = captureAccountScope()) {
 export function saveAlerts(scope, value) {
   if (!isValidAlerts(value)) throw new Error('Invalid search alerts')
   writeAccountStorage(ALERTS_KEY, JSON.stringify(value), scope)
+  if (typeof window !== 'undefined') window.dispatchEvent?.(new Event('vndbest:alerts'))
 }
 
 export function searchSignature(search) {

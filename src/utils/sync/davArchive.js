@@ -36,7 +36,11 @@ export async function unpack(raw,password) {
   return decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(value.iv)},key,decode(value.data)))
 }
 let revision = 0
-let session, lastHash, lastTime = 0, running = false
+let session, lastHash, lastTime = 0
+export const uploading = ref(false)
+export const versionInfo = shallowRef({})
+export const archiveSettings = shallowRef(null)
+export const lastUpload = ref(0)
 export const archiveActive = ref(false), versions = shallowRef([]), status = ref('')
 export function disconnect() {
   revision++
@@ -46,6 +50,9 @@ export function disconnect() {
   lastHash = null
   archiveActive.value = false
   versions.value = []
+  versionInfo.value = {}
+  archiveSettings.value = null
+  lastUpload.value = 0
   status.value = ''
 }
 onAccountScopeChange(disconnect)
@@ -57,6 +64,8 @@ export function connect(config) {
   session = { owner, base:directory(config.url), auth:basic(config.user,config.pass), secret:config.secret,
     prefix:webDavFile(owner).slice(0,-5)+'-', device:config.device, interval:config.interval,
     wifi:config.wifi, retain:config.retain, controller:new AbortController() }
+  archiveSettings.value = { device: config.device, prefix: session.prefix, encrypted: !!config.secret,
+    interval: config.interval, wifi: config.wifi }
   archiveActive.value = true
 }
 export async function rememberConnection(config) {
@@ -98,13 +107,29 @@ export async function listVersions(s = session) {
   const raw = await transfer(s,'PROPFIND')
   const doc = new DOMParser().parseFromString(raw,'application/xml')
   if (doc.querySelector('parsererror')) throw new Error('Listing')
-  const files = [...doc.getElementsByTagNameNS('*','href')].map(node=>node.textContent.split('/').pop())
-  versions.value = [...new Set(files)].filter(name => name.startsWith(s.prefix) && /^[a-zA-Z0-9_-]+-[0-9]{13}[.]json$/.test(name)).sort((a,b)=>b.slice(-18).localeCompare(a.slice(-18)))
+  const info = {}
+  for (const node of doc.getElementsByTagNameNS('*','href')) {
+    const name = node.textContent.split('/').pop()
+    if (!name.startsWith(s.prefix) || !/^[a-zA-Z0-9_-]+-[0-9]{13}[.]json$/.test(name)) continue
+    const size = node.parentNode?.getElementsByTagNameNS('*','getcontentlength')[0]?.textContent
+    info[name] = { ...versionInfo.value[name], device:name.slice(s.prefix.length, -19),
+      time:Number(name.slice(-18, -5)), bytes: Number(size) || versionInfo.value[name]?.bytes }
+  }
+  guard(s)
+  versionInfo.value = info
+  versions.value = Object.keys(info).sort((a,b) => info[b].time - info[a].time)
+  if (!lastUpload.value) {
+    const latest = versions.value.find(file => info[file].device === s.device)
+    if (latest) lastUpload.value = info[latest].time
+  }
 }
 export async function readVersion(file,s = session) {
-  const text = await unpack(await transfer(s,'GET',file),s.secret)
+  const raw = await transfer(s,'GET',file)
+  const text = await unpack(raw,s.secret)
   guard(s)
   inspectScopedBackup(text,s.owner)
+  const encrypted = JSON.parse(raw).format === 'vndbest-encrypted-1'
+  versionInfo.value = { ...versionInfo.value, [file]:{ ...versionInfo.value[file], encrypted, bytes:encoder.encode(raw).length } }
   return text
 }
 export async function removeVersion(file) {
@@ -114,8 +139,8 @@ export async function removeVersion(file) {
 }
 export async function uploadVersion(force = false) {
   const s = session
-  if (!s || running || (!force && (!s.interval || document.hidden || !connected.value || (s.wifi && !wifi.value)))) return
-  running = true
+  if (!s || uploading.value || (!force && (!s.interval || document.hidden || !connected.value || (s.wifi && !wifi.value)))) return
+  uploading.value = true
   try {
     guard(s)
     const text = exportScopedBackup(s.owner)
@@ -125,17 +150,24 @@ export async function uploadVersion(force = false) {
     const file = prefix+Date.now()+'.json'
     await transfer(s,'PUT',file,await pack(text,s.secret))
     if (await readVersion(file,s) !== text) throw new Error('Mismatch')
-    lastHash = hash
-    lastTime = Date.now()
+    guard(s)
+    lastUpload.value = Date.now()
     await listVersions(s)
     const own = versions.value.filter(name => name.slice(0,-18) === prefix)
     for (const old of own.slice(s.retain)) {
       await transfer(s,'DELETE',old)
+      guard(s)
       versions.value = versions.value.filter(name=>name!==old)
     }
+    guard(s)
+    lastHash = hash
+    lastTime = lastUpload.value
     status.value = new Date().toLocaleString()
+    return true
   } catch {
-    if (session === s) status.value = '⚠ WebDAV'
+    if (session !== s) return
+    status.value = '⚠ WebDAV'
     if (force) throw new Error('Upload failed')
-  } finally { running = false }
+    return false
+  } finally { uploading.value = false }
 }

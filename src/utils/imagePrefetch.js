@@ -1,5 +1,7 @@
 /** 共享 WebView HTTP 缓存；只把成功的请求记入去重表。 */
 const MAX_CONCURRENT = 6
+export let allowPrefetch = () => true
+export function configurePrefetch(policy) { allowPrefetch = policy }
 const MAX_QUEUE = 120
 const MAX_WARMED = 512
 const warmed = new Set()
@@ -63,7 +65,7 @@ export function cancelPrefetch(owner) {
 
 /** priority 提升已排队的请求；replace 只替换本列表的旧窗口，不打断重叠请求。 */
 export function prefetchImages(urls, { priority = false, owner, replace = false } = {}) {
-  if (!Array.isArray(urls) || typeof Image === 'undefined') return
+  if (!allowPrefetch() || !Array.isArray(urls) || typeof Image === 'undefined') return
   const wanted = new Set()
   for (const raw of urls) {
     const url = typeof raw === 'string' ? raw.trim() : ''

@@ -1,5 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { getCharacterList } from '@/api/vndb'
+import { useFavorites } from '@/composables/useFavorites'
+import { loadDictionaries, useTranslation } from '@/composables/useTranslation'
+import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
 import { useWords } from '@/composables/useWords.js'
 import { hours } from '@/utils/records/playReport.js'
 
@@ -13,6 +18,59 @@ const props = defineProps({
 })
 defineEmits(['fetch-metadata', 'clear-metadata'])
 const w = useWords()
+const { favorites } = useFavorites()
+const { translateTraitName } = useTranslation()
+const router = useRouter()
+const characterIds = computed(() => favorites.value.filter(row => row.type === 'character').map(row => row.id))
+const traits = ref([])
+const loading = ref(false)
+const failed = ref(false)
+const found = ref(0)
+let request
+function reset() {
+  request?.abort()
+  traits.value = []
+  found.value = 0
+  loading.value = failed.value = false
+}
+const unsubscribe = onAccountScopeChange(reset)
+onBeforeUnmount(() => { unsubscribe(); request?.abort() })
+watch(() => characterIds.value.join(','), reset)
+watch(() => router.currentRoute.value.path, () => { if (loading.value) reset() })
+async function rankTraits() {
+  reset()
+  const scope = captureAccountScope()
+  const ids = characterIds.value
+  const totals = new Map()
+  const controller = request = new AbortController()
+  const current = () => !controller.signal.aborted && isCurrentAccountScope(scope)
+  loading.value = true
+  try {
+    void loadDictionaries()
+    for (let offset = 0; offset < ids.length; offset += 20) {
+      const batch = ids.slice(offset,offset+20)
+      const filters = batch.map(id => ['id','=',id])
+      const { results } = await getCharacterList(filters.length === 1 ? filters[0] : ['or',...filters], {
+        fields:'id,traits{id,name,spoiler,sexual}', results:batch.length
+      }, { signal:controller.signal, cache:false, background:true })
+      if (!current()) return
+      for (const character of results) {
+        if (!batch.includes(character.id)) continue
+        found.value++
+        const seen = new Set()
+        for (const trait of character.traits || []) {
+          if (trait.spoiler !== 0 || trait.sexual !== false || !trait.name || seen.has(trait.id)) continue
+          seen.add(trait.id)
+          const row = totals.get(trait.id) || { id:trait.id, name:trait.name, count:0 }
+          row.count++
+          totals.set(row.id,row)
+        }
+      }
+      traits.value = [...totals.values()].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0,10)
+    }
+  } catch { if (current()) failed.value = true }
+  finally { if (current()) loading.value = false }
+}
 const completion = computed(() => props.summary.started
   ? `${Math.round(props.summary.all.completed / props.summary.started * 100)}%`
   : '—')
@@ -73,18 +131,25 @@ const labels = {
         </ol>
       </div>
     </div>
+    <div v-if="characterIds.length" class="space-y-2 text-xs">
+      <h4>{{ w('收藏角色的常见特征','Common traits of favorite characters','お気に入りキャラクターの特徴') }} · {{ found }}/{{ characterIds.length }}</h4>
+      <button class="ui-button" @click="loading ? reset() : rankTraits()">{{ loading ? w('取消','Cancel','キャンセル') : w('读取公开特征','Load public traits','公開情報を取得') }}</button>
+      <p v-if="failed" role="alert">{{ w('部分资料读取失败，可重试','Some data unavailable. Retry.','一部取得できません。再試行してください。') }}</p>
+      <ol class="flex flex-wrap gap-2">
+        <li v-for="entry in traits" :key="entry.id" class="rounded-lg bg-[var(--accent-soft)] px-2 py-1">{{ translateTraitName(entry.name) }} · {{ entry.count }}</li>
+      </ol>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.report-card { border: 1px solid rgb(128 128 128 / .23); border-radius: 1rem; padding: 1rem; min-width: 0; background: rgb(255 255 255 / .74); box-shadow: 0 1px 4px rgb(0 0 0 / .04); }
-:global(.dark) .report-card { background: rgb(23 23 23 / .74); }
+.report-card { border: 1px solid rgb(128 128 128 / .23); border-radius: 1rem; padding: 1rem; min-width: 0; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .04); }
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: 1rem; }
-.stats-grid div { border-radius: .75rem; padding: .7rem .4rem; text-align: center; background: rgb(15 118 110 / .09); }
-.stats-grid b { display: block; font-size: 1.2rem; color: #0f766e; }
-.stats-grid small, .basis { color: rgb(115 115 115); font-size: .7rem; }
+.stats-grid div { border-radius: .75rem; padding: .7rem .4rem; text-align: center; background: var(--accent-soft); }
+.stats-grid b { display: block; font-size: 1.2rem; color: var(--accent-ink); }
+.stats-grid small, .basis { color: var(--muted); font-size: .8rem; }
 .basis { line-height: 1.55; }
-.primary { border-radius: .6rem; background: #0f766e; color: white; padding: .45rem .65rem; font-size: .8rem; }
+.primary { border-radius: .6rem; background: var(--accent-ink); color: var(--surface); padding: .45rem .65rem; font-size: .8rem; }
 .primary:disabled { opacity: .5; }
 @media (max-width: 420px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>

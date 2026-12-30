@@ -445,3 +445,25 @@ test('play metadata cache compacts fields, isolates accounts and tolerates corru
   storage.setItem(scope.accountStorageKey(stats.METADATA_CACHE_KEY, current), '{broken')
   assert.deepEqual(stats.readMetadataCache(current), {})
 })
+
+
+test('yearly goals stay scoped during backup, merge and replacement', async () => {
+  const current = scope.captureAccountScope()
+  const mine = scope.accountStorageKey('vndbest_play_goals',current)
+  const other = scope.accountStorageKey('vndbest_play_goals',{ ...current, account:'u2' })
+  const goal = { name:'Stories', target:30, metric:'finished', month:0 }
+  storage.setItem(mine,JSON.stringify({2026:[goal]}))
+  storage.setItem(other,JSON.stringify({2026:[{ ...goal, name:'Private' }]}))
+  const raw = backup.exportScopedBackup(current,storage)
+  assert.doesNotMatch(raw,/Private/)
+  assert.doesNotMatch(backup.exportDeviceSharedBackup(storage), /vndbest_play_goals/)
+  const data = JSON.parse(raw)
+  assert.throws(() => backup.inspectScopedBackup({ ...data, values:{ [other]:{2026:[goal]} } },current))
+  assert.throws(() => backup.inspectScopedBackup({ ...data, values:{ [mine]:{2026:[{...goal, target:-1}]} } },current))
+  data.values[mine][2026].push({ ...goal, target:35 })
+  await backup.restoreScoped(data,'merge',current,storage,async () => {})
+  assert.equal(JSON.parse(storage.getItem(mine))[2026].length,2)
+  await backup.restoreScoped({ ...data, values:{} },'replace',current,storage,async () => {})
+  assert.equal(storage.getItem(mine),null)
+  assert.match(storage.getItem(other),/Private/)
+})

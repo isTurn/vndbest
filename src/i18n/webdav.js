@@ -1,3 +1,4 @@
+import { uiMessages } from './chineseUi.js'
 const text = {
   title: ['WebDAV 手动备份', 'Manual WebDAV backup', 'WebDAV 手動バックアップ'],
   open: ['启用', 'Enable', '有効にする'],
@@ -38,6 +39,6 @@ const text = {
   debugging: ['已启用网络调试，WebDAV 已停用。', 'WebDAV is disabled while network debugging is on.', 'ネットワークデバッグ中は WebDAV を利用できません。']
 }
 
-export const messages = Object.fromEntries(['zh', 'en', 'ja'].map((locale, i) => [
+export const messages = uiMessages(Object.fromEntries(['zh', 'en', 'ja'].map((locale, i) => [
   locale, Object.fromEntries(Object.entries(text).map(([key, row]) => [key, row[i]]))
-]))
+])))

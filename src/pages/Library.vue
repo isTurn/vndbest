@@ -151,7 +151,9 @@ let debounceTimer = null
 function normalizeItem(type, it) {
   if (type === 'vn') {
     const title = preferredTitle(it, titlePriority.value) || it.id
-    const altTitle = alternateTitle(it, title)
+    const needle = query.value.trim().toLowerCase()
+    const matching = [...(it.aliases || []), ...(it.titles || []).flatMap(t => [t.title,t.latin])].find(name => name && name !== title && name.toLowerCase().includes(needle))
+    const altTitle = matching || alternateTitle(it, title)
     return {
       vn: it,
       id: it.id,
@@ -449,7 +451,7 @@ onUnmounted(() => {
               <span v-if="item.maskCard" class="flex-1 text-neutral-400 text-xs">{{ labels.masked }}</span>
               <div v-else class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100"><template v-for="(part,i) in highlight(item.title)" :key="i"><mark v-if="i===1">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
-                <p v-if="item.subtitle" class="truncate text-[11px] text-neutral-400 dark:text-neutral-500 mt-0.5">{{ item.subtitle }}</p>
+                <p v-if="item.subtitle" class="truncate text-[11px] text-neutral-400 dark:text-neutral-500 mt-0.5"><template v-for="(part,i) in highlight(item.subtitle)" :key="i"><mark v-if="i===1">{{ part }}</mark><template v-else>{{ part }}</template></template></p>
               </div>
               <span v-if="!item.maskCard && item.meta" class="shrink-0 text-[10px] font-medium text-neutral-400 dark:text-neutral-500">{{ item.meta }}</span>
               <Icon icon="lucide:chevron-right" class="h-4 w-4 shrink-0 text-neutral-300 dark:text-neutral-600" />

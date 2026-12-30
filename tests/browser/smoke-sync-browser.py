@@ -1,5 +1,6 @@
 """Run against Vite on port 4178. Both remote services use isolated fixtures."""
 from urllib.parse import urlsplit
+from diagnostics import smoke_browser
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:4178'
@@ -49,8 +50,7 @@ def respond(route):
         route.fulfill(json={})
 
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+with sync_playwright() as pw, smoke_browser(pw) as browser:
     page = browser.new_page(viewport={'width': 390, 'height': 826})
     page.on('pageerror', lambda error: errors.append(error))
     page.route('**/*', respond)
@@ -86,6 +86,7 @@ with sync_playwright() as pw:
     page.locator('summary').filter(has_text='One').click()
     page.locator('label').filter(has_text='本地 · 90').click()
     page.get_by_role('button', name='同步选定作品').click()
+    page.get_by_role('dialog').get_by_role('button', name='确认同步').click()
     page.get_by_text('已一致', exact=True).wait_for(timeout=5000)
     state = page.evaluate("""async () => {
       const { refreshAccountScope } = await import('/src/utils/storage/accountScope.js')
@@ -118,11 +119,12 @@ with sync_playwright() as pw:
       await dav.listVersions()
       const file = dav.versions.value[0]
       const backup = JSON.parse(await dav.readVersion(file))
+      const info = dav.versionInfo.value[file]
+      if (info.device !== 'browser' || !info.bytes || !info.encrypted || !dav.lastUpload.value) throw Error('Missing WebDAV metadata')
       await dav.forgetConnection()
       await dav.resumeConnection()
       return [backup.account, dav.archiveActive.value]
     }""")
     assert result == ['u2', False], result
     assert not errors, errors
-    browser.close()
     print('Search, selected field sync, account isolation and WebDAV retention/reconnect passed')

@@ -103,10 +103,13 @@ function handleBack() {
   }
   router.back()
 }
+function scrollToTop(event) {
+  if (!event.target.closest('button,a,input')) event.currentTarget.closest('.ion-page')?.querySelector('ion-content')?.scrollToTop?.(180)
+}
 </script>
 
 <template>
-  <div :class="rootClass">
+  <div :class="rootClass" @dblclick="scrollToTop">
     <div class="flex items-center gap-3" :class="{ 'justify-between': mode === 'center' }">
       <!-- ===== center 模式 ===== -->
       <template v-if="mode === 'center'">

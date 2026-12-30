@@ -3,21 +3,21 @@
 用法：
     python scripts/screenshots/screenshot-readme.py                  # 全部页面
     python scripts/screenshots/screenshot-readme.py records calendar # 只跑指定页
-    python scripts/screenshots/screenshot-readme.py --png-only       # 只留在 .shots/，不写 docs/screenshots
+    python scripts/screenshots/screenshot-readme.py --png-only       # 预览到 .shots/
+    python scripts/screenshots/screenshot-readme.py --publish        # 将已检查的预览转换为 JPEG
 
 前置：先起 dev server（默认 http://127.0.0.1:5188，可用环境变量 SHOT_BASE 覆盖），
 并装好 Playwright 与 chromium：
 
     npm run dev -- --host 127.0.0.1 --port 5188 --strictPort
-    pip install playwright Pillow && playwright install chromium
+    pip install playwright==1.60.0 Pillow && playwright install chromium
 
-脚本会向 localStorage 播种一批固定的收藏 / 游玩记录 / 关注 / 提醒数据（来自
-scripts/screenshots/screenshot-seed.json），保证每次截图内容一致。产物：
-    .shots/<name>.png            430x932 @3x 原图（不入库）
-    docs/screenshots/<name>.jpg  860 宽、quality 86（入库）
+脚本在隔离的浏览器环境生成示例收藏、游玩记录、关注及提醒数据。
+部分页面包含 VNDB 实时数据，发布前请检查图片内容。
+    .shots/<name>.png            手机 430x932 @3x、平板 1280x824 @2x
+    docs/screenshots/<name>.jpg  手机宽 860、平板宽 1920、quality 86
 
-并发：默认同时跑 CONCURRENCY 个独立 context（每页一个干净环境），
-串行要一分多钟，并发后 20 秒左右。
+默认同时打开 3 个独立浏览器上下文，遇到限流可调低 SHOT_CONCURRENCY。
 
 为什么要等封面：ion-img 加载完成后才会去掉 opacity-0，直接 sleep 会截到占位图。
 """
@@ -31,7 +31,7 @@ import time
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get('SHOT_BASE', 'http://127.0.0.1:5188')
-CONCURRENCY = int(os.environ.get('SHOT_CONCURRENCY', '4'))
+CONCURRENCY = max(1, int(os.environ.get('SHOT_CONCURRENCY', '3')))
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 TMP = os.path.join(ROOT, '.shots')
@@ -40,6 +40,7 @@ SEED_FILE = os.path.join(HERE, 'screenshot-seed.json')
 
 # 430x932 是主流大屏手机的逻辑视口，也是 docs/screenshots/README.md 约定的尺寸
 VIEWPORT = {'width': 430, 'height': 932}
+TABLET = {'width': 1280, 'height': 824}
 SCALE = 3
 JPEG_QUALITY = 86
 JPEG_WIDTH = 860
@@ -47,7 +48,7 @@ JPEG_WIDTH = 860
 # 全局搜索用的关键词，同时进搜索历史
 SEARCH_KEYWORD = '幸福噩梦'
 
-# 截图清单，按 README 里的排列顺序执行。
+# 截图清单。
 #   name    产物名
 #   route   哈希路由
 #   sel     等待该选择器出现（骨架屏结束）
@@ -56,8 +57,17 @@ SEARCH_KEYWORD = '幸福噩梦'
 #   scroll  截图前的滚动目标：('card', 文字) 滚到卡片顶部 / ('view', 文字) 滚到元素可见
 SHOTS = [
     ('home', '/#/', '.page-container', 1500, None, None),
-    ('vn-detail', '/#/vn/v10957', '.page-container', 1500, None, None),
-    ('character-detail', '/#/character/c19634', '.page-container', 1200, None, None),
+    ('vn-detail', '/#/vn/v10957', '.tab-section .filter-row', 500, None, None),
+    ('character-detail', '/#/character/c6487', '.character-info-actions', 1200, None, None),
+    ('character-traits', '/#/character/c6487', '.character-info-actions', 600, 'traits', None),
+    ('character-dark', '/#/character/c6487', '.character-info-actions', 600, 'traits', None),
+    ('reading', '/#/character/c6487', '.character-info-actions', 600, 'reading', None),
+    ('tablet', '/#/list?preview=v2002', '.detail-pane .filter-row', 900, None, None),
+    ('filters', '/#/browse/vn', '.filter-actions', 600, 'filters', None),
+    ('journal', '/#/vn/v2002', '.journal-btn', 500, 'journal', None),
+    ('recap', '/#/records', '.review', 500, 'recap', None),
+    ('goals', '/#/records', '.review', 500, 'goals', None),
+    ('restore', '/#/backup', '.export-card', 600, 'restore', ('.preview', '恢复预览')),
     ('release-detail', '/#/release/r47516', '.page-container', 1200, None, None),
     ('release-list', '/#/browse/releases', '.page-container', 1500, None, None),
     ('list', '/#/list', '.source-tabs', 800, None, None),
@@ -70,8 +80,8 @@ SHOTS = [
     ('settings', '/#/settings', '.page-container', 800, None, None),
     ('cross-search', '/#/vn/v10957', '.page-container', 1500, 'expand-cross',
      ('button', '跨站搜索')),
-    ('records', '/#/records', '.heat', 1200, None, None),
-    ('records-heat', '/#/records', '.heat', 1200, None, ('.report-card:has(.heat)', '热力图')),
+    ('records', '/#/records', '.heat', 1200, None, ('.report-card:has(.stats-grid)', '年度报告')),
+    ('records-heat', '/#/records', '.heat', 1200, 'metadata', ('.report-card:has(.heat)', '热力图')),
     ('period', '/#/records', '.heat', 600, 'period', None),
     ('discover', '/#/discover', '.page-container', 1800, None, None),
     ('calendar', '/#/calendar', '.page-container', 1500, None, None),
@@ -175,10 +185,19 @@ def build_seed(vns):
 
     # vndb_lang 只能写 zh / en / ja —— src/i18n/index.js 直接拿它当 locale，
     # 写 zh-Hans 之类会回落英文。
-    # vndb_theme 固定 light：浅色在 README 的白色背景上更干净，深色图会把
-    # 文档切出一块黑，视觉上像截图坏了。
+    # 示例只使用本地收藏和日志。按页面复制后再切换主题与演示状态。
+    year = str(time.localtime().tm_year)
+    for book in books.values():
+        book['finished'] = year + book['finished'][4:]
+        book['days'] = {year + day[4:]: entry for day, entry in book['days'].items()}
+        for route in book['routes']:
+            route['finishedAt'] = int(time.mktime(time.strptime(book['finished'], '%Y-%m-%d'))) * 1000
     return {
         'vndb_lang': 'zh',
+        'vndbest_play_goals:scope:production:device': {year: [
+            {'name': '年度通关计划', 'metric': 'finished', 'month': 0, 'target': 30},
+            {'name': '每月阅读', 'metric': 'hours', 'month': 12, 'target': 36},
+        ]},
         'vndb_theme': 'light',
         'vndb_local_favorites:scope:production:device': favorites,
         'vndbest_picks:scope:production:device': {
@@ -194,18 +213,6 @@ def build_seed(vns):
         'vndb_recent_views': recent,
         'vndb_title_lang_priority': ['zh-Hans', 'zh-Hant', 'ja', 'en'],
         'vndbest_auto_backup': '1',
-        # 隐私过滤默认值是 1（图标占位），照默认截会把每张封面都换成禁止图标，
-        # 截图要展示真实界面，所以三处都设为 0 = 完全显示。
-        # 见 src/composables/usePrivacy.js:20-70。
-        'vndb_privacy_card_list': {
-            'sexual_vn': 0, 'sexual_release': 0,
-            'nsfw_cover_vn': 0, 'nsfw_cover_release': 0,
-        },
-        'vndb_privacy_detail': {
-            'sexual_vn': 0, 'sexual_release': 0,
-            'nsfw_cover_vn': 0, 'nsfw_cover_release': 0,
-        },
-        'vndb_privacy_screenshots': {'sexual_screenshot': 0, 'nsfw_screenshot': 0},
     }
 
 
@@ -238,13 +245,14 @@ SETTLE_JS = """() => {
 }"""
 
 
-async def wait_covers(page, timeout=25000):
+async def wait_covers(page, timeout=7000):
     """只等待视口内的图片，避免未触发的懒加载阻塞截图。"""
     try:
         await page.wait_for_function(
             """() => [...document.querySelectorAll('ion-img.opacity-0, img')].every(img => {
                 const box = img.getBoundingClientRect();
-                return !box.width || box.bottom <= 0 || box.top >= innerHeight || img.complete;
+                const image = img.shadowRoot?.querySelector('img') || img;
+                return !box.width || box.bottom <= 0 || box.top >= innerHeight || image.complete;
             })""",
             timeout=timeout,
         )
@@ -264,6 +272,29 @@ async def settle(page, ms=350):
     await page.evaluate(SETTLE_JS)
     await page.wait_for_timeout(ms)
     await page.evaluate(SETTLE_JS)
+
+
+async def prepare_reading(page):
+    """用本地双语示例展示逐段对照，避免调用翻译服务。"""
+    original = ['Kurisu is a neuroscience researcher at an American university.',
+                'She speaks English fluently and published her first paper at the age of eighteen.']
+    translation = ['红莉栖在美国的一所大学从事神经科学研究。',
+                   '她能说一口流利的英语，十八岁时就发表了第一篇论文。']
+
+    async def description(route):
+        response = await route.fetch()
+        data = await response.json()
+        for character in data['results']:
+            if character['id'] == 'c6487':
+                character['description'] = '\n\n'.join(original)
+        await route.fulfill(response=response, json=data)
+
+    async def translate(route):
+        message = {'content': '\n\n'.join(translation)}
+        await route.fulfill(json={'choices':[{'message': message}]})
+
+    await page.route('**/api/vndb/character', description)
+    await page.route('**/v1/translate', translate)
 
 
 async def prepare_merge(page, seed):
@@ -288,10 +319,58 @@ async def prepare_merge(page, seed):
 
 async def do_action(page, action):
     """截图前的交互。返回是否成功。"""
+    if action == 'traits':
+        await page.locator('.character-info-actions button').last.click()
+        await page.locator('.trait-option').first.wait_for()
+        if await page.locator('html').evaluate("el => el.classList.contains('dark')"):
+            await page.locator('.character-traits').evaluate('el => el.scrollTop = 390')
+        return True
+    if action == 'reading':
+        await page.locator('.character-info-actions button').first.click()
+        await page.get_by_role('button', name='翻译简介', exact=True).click()
+        await page.get_by_role('button', name='对照', exact=True).click()
+        await page.locator('.description-compare').first.wait_for()
+        return True
+    if action == 'filters':
+        await page.locator('.filter-actions button').first.click()
+        await page.get_by_role('button', name='选择标签').click()
+        choices = page.locator('.ui-filter-list button[aria-pressed]')
+        await choices.nth(0).click()
+        await choices.nth(2).click()
+        return True
+    if action == 'journal':
+        await page.locator('.journal-btn').click()
+        await page.locator('.journal .route-fields summary').last.click()
+        return True
+    if action == 'recap':
+        await page.locator('.review button').first.click()
+        await page.locator('.slides').wait_for()
+        return True
+    if action == 'goals':
+        await page.locator('.review summary').first.click()
+        await page.locator('.review summary').last.click()
+        return True
+    if action == 'restore':
+        data = await page.evaluate('''async () => {
+            const { exportDeviceSharedBackup } = await import('/src/utils/backup/backup.js');
+            return JSON.parse(exportDeviceSharedBackup());
+        }''')
+        data['values']['vndb_play_log']['books']['v10957'] = {'title': 'HAPYMAHER', 'days': {}, 'routes': []}
+        await page.locator('input[type=file]').first.set_input_files({
+            'name':'demo.json', 'mimeType':'application/json', 'buffer':json.dumps(data).encode()
+        })
+        await page.locator('.preview .choice').first.wait_for()
+        await page.wait_for_timeout(2800)
+        return True
     if action == 'preview-merge':
         await page.get_by_text('检查差异', exact=True).click()
         await page.locator('fieldset summary').first.click()
         await page.locator('fieldset input[type=radio]').first.check()
+        return True
+    if action == 'metadata':
+        await page.get_by_role('button', name='补全全部缺失资料').click()
+        await page.get_by_role('button', name='清除已缓存的偏好资料').wait_for()
+        await page.locator('.report-card h4 + button').first.wait_for(state='hidden', timeout=30000)
         return True
     if action == 'period':
         await page.get_by_text('月报、季报与自定义统计', exact=True).click()
@@ -307,9 +386,8 @@ async def do_action(page, action):
         return True
     if action == 'fill-search':
         # 输入后 useGlobalSearch 会按类型并发拉取；等结果分组真正渲染出来
-        # （.space-y-5 > section 是分组容器，"搜索中..." 那个 loading 块不是）
         await page.fill('input[type="text"]', SEARCH_KEYWORD)
-        await page.wait_for_selector('.page-container .space-y-5 > section', timeout=30000)
+        await page.wait_for_selector('.page-container .result-grid > section button', timeout=30000)
         await page.wait_for_selector('h3 svg[aria-label]', state='hidden', timeout=30000)
         return True
     if action == 'expand-cross':
@@ -361,15 +439,35 @@ async def do_scroll(page, scroll):
 async def grab(browser, seed, shot):
     """在独立 context 里截一页。每页独立 context 才能并发且互不污染。"""
     name, route, sel, delay, action, scroll = shot
-    ctx = await browser.new_context(viewport=VIEWPORT, device_scale_factor=SCALE,
+    tablet = name == 'tablet'
+    theme = 'dark' if name == 'character-dark' else 'light'
+    ctx = await browser.new_context(viewport=TABLET if tablet else VIEWPORT,
+                                    device_scale_factor=2 if tablet else SCALE,
                                     is_mobile=True, has_touch=True, locale='zh-CN',
-                                    color_scheme='light')
+                                    color_scheme=theme)
     page = await ctx.new_page()
+    await page.route_web_socket('**/*', lambda ws: None)
+    await page.route('https://api.github.com/**', lambda route: route.fulfill(status=404))
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
     try:
         # 空白同源页面可在应用初始化之前写入示例数据，避免首页重复请求。
         await page.route('**/seed.html', lambda route: route.fulfill(content_type='text/html', body='<html></html>'))
         await page.goto(BASE + '/seed.html')
-        seed = dict(seed)
+        seed = dict(seed, vndb_theme=theme)
+        if name in ('journal', 'home'):
+            seed = json.loads(json.dumps(seed))
+            entry = seed['vndb_local_favorites:scope:production:device'][1]
+            entry['extra']['collection']['labelIds'] = [1]
+            entry['extra']['vn']['length_minutes'] = 2340
+            book = seed['vndb_play_log']['books']['v2002']
+            book.update(finished=None, updated=int(time.time() * 1000) + 1,
+                        info={'route': '红莉栖路线', 'progress': 64},
+                        routes=[{'name': '共通路线', 'done': True, 'note': '', 'score': 9, 'ms': 21600000},
+                                {'name':'红莉栖路线', 'done':False, 'progress':28, 'note':'', 'score':None, 'ms':14400000}])
+            book['days'] = {time.strftime('%Y-%m-%d'): {'ms': 36000000, 'note': ''}}
+        if name == 'reading':
+            await prepare_reading(page)
         if name == 'merge':
             await prepare_merge(page, seed)
         await page.evaluate(SEED_JS, seed)
@@ -390,6 +488,8 @@ async def grab(browser, seed, shot):
             await do_scroll(page, scroll)
         await wait_covers(page)
         await settle(page)
+        if errors:
+            raise RuntimeError(f'{name}: {errors}')
         if 'NaN' in await page.locator('body').inner_text():
             raise ValueError(f'{name}: invalid number in screenshot')
         path = os.path.join(TMP, f'{name}.png')
@@ -402,7 +502,8 @@ async def grab(browser, seed, shot):
 def to_jpeg(png_path, jpg_path):
     from PIL import Image
     with Image.open(png_path) as im:
-        im = im.convert('RGB').resize((JPEG_WIDTH, int(JPEG_WIDTH * im.height / im.width)),
+        width = 1920 if im.width > im.height else JPEG_WIDTH
+        im = im.convert('RGB').resize((width, round(width * im.height / im.width)),
                                       Image.LANCZOS)
         im.save(jpg_path, 'JPEG', quality=JPEG_QUALITY, optimize=True, progressive=True)
     return os.path.getsize(jpg_path)
@@ -420,13 +521,25 @@ async def run(only, seed, png_only):
             async with sem:
                 await grab(browser, seed, shot)
 
-        await asyncio.gather(*(guarded(s) for s in only))
+        results = await asyncio.gather(*(guarded(s) for s in only), return_exceptions=True)
         await browser.close()
+        failures = [(shot[0], error) for shot, error in zip(only, results) if isinstance(error, Exception)]
+        for name, error in failures:
+            print(f'Failed {name}: {error}')
+        if failures:
+            return 1
 
     if png_only:
         print(f'PNG written to {TMP}/')
         return 0
 
+    return publish(only)
+
+
+def publish(only):
+    missing = [name for name, *_ in only if not os.path.isfile(os.path.join(TMP, name + '.png'))]
+    if missing:
+        raise FileNotFoundError('Generate previews first: ' + ', '.join(missing))
     print('converting to JPEG:')
     for shot in only:
         png = os.path.join(TMP, f'{shot[0]}.png')
@@ -445,6 +558,8 @@ def main():
         print(f'unknown page: {", ".join(unknown)} (known: {", ".join(NAMES)})')
         return 1
     only = [s for s in SHOTS if not args or s[0] in args]
+    if '--publish' in sys.argv:
+        return publish(only)
     seed = build_seed(load_vns())
     return asyncio.run(run(only, seed, png_only))
 

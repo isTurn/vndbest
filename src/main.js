@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
-import { schedule, watchNetwork } from './utils/network'
+import { configurePrefetch } from './utils/imagePrefetch'
+import { schedule, watchNetwork, wifi } from './utils/network'
 import { installScheduler } from './api/vndb'
 import { options } from './utils/storage/options'
 import { watch, watchEffect } from 'vue'
@@ -38,6 +39,7 @@ watch(i18n.global.locale, locale => { if (locale === 'zh') void loadDictionaries
 watch(privacySettings, () => { clearCovers().catch(() => {}) }, { deep: true })
 installScheduler(schedule)
 watchNetwork()
+configurePrefetch(() => !options.saver && (!options.wifiImages || wifi.value) && !navigator.connection?.saveData)
 watchEffect(() => {
   const root = document.documentElement
   root.classList.toggle('oled', options.black)
@@ -45,7 +47,9 @@ watchEffect(() => {
   root.style.fontSize = Math.min(23, Math.max(13, options.size)) + 'px'
   root.dataset.density = options.density
   root.style.setProperty('--cover-scale', String(options.coverSize / 100))
-  root.style.setProperty('--accent', options.accent)
+  root.style.setProperty('--accent', options.dynamicColor ? 'var(--system-accent, ' + (CSS.supports('color','AccentColor') ? 'AccentColor' : options.accent) + ')' : options.accent)
+  root.style.setProperty('--card-radius', options.radius + 'px')
+  root.style.setProperty('--panel-filter', options.blur && options.opacity < 100 ? 'blur(' + options.blur + 'px)' : 'none')
   root.style.setProperty('--text-space', options.spacing)
   root.style.setProperty('--text-weight', options.weight)
   root.style.setProperty('--panel-opacity', options.opacity + '%')
@@ -149,7 +153,7 @@ const pageTransition = (_baseEl, opts = {}) => {
   const enteringEl = opts.enteringEl
   const leavingEl = opts.leavingEl
   const backDirection = opts.direction === 'back'
-  const instant = nextNavInstant || options.reduce
+  const instant = nextNavInstant || options.reduce || window.matchMedia('(prefers-reduced-motion: reduce)').matches
   nextNavInstant = false
   const DURATION = instant ? 1 : 200
 

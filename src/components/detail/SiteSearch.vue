@@ -1,4 +1,5 @@
 <script setup>
+import ExternalRatings from '@/components/ExternalRatings.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
@@ -10,8 +11,10 @@ const showCrossSearch = defineModel('showCrossSearch')
 </script>
 
 <template>
-  <div v-if="crossSearchGroups.length">
+  <div>
+    <ExternalRatings v-if="!crossSearchGroups.length" :vn="vn" />
     <button
+      v-if="crossSearchGroups.length"
       type="button"
       :aria-expanded="showCrossSearch"
       @click="showCrossSearch = !showCrossSearch"
@@ -22,7 +25,8 @@ const showCrossSearch = defineModel('showCrossSearch')
       <span class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate flex-1 min-w-0">{{ crossSearchKeyword }}</span>
       <Icon :icon="showCrossSearch ? 'lucide:chevron-up' : 'lucide:chevron-down'" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 shrink-0" />
     </button>
-    <div v-if="showCrossSearch" class="mt-2 space-y-2">
+    <div v-if="showCrossSearch && crossSearchGroups.length" class="mt-2 space-y-2">
+      <ExternalRatings :vn="vn" />
       <!-- 搜索方式：游戏名 / v{id} -->
       <div class="flex flex-wrap items-center gap-1.5 min-w-0">
         <button
@@ -57,7 +61,7 @@ const showCrossSearch = defineModel('showCrossSearch')
             @click="handleCrossSearchClick($event, site)"
             class="inline-flex max-w-full wrap-anywhere items-center px-3 py-1.5 rounded-full text-xs border border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700 transition-colors"
           >
-            {{ site.name }}
+            {{ site.symbol }} {{ site.name }}
           </a>
         </div>
       </div>

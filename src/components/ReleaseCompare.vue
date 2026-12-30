@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { visibleDescription } from '@/utils/description'
 import { useDetailText } from '@/i18n/vnDetailExtras'
 
 const props = defineProps({ selected: { type: Array, required: true } })
@@ -30,12 +31,14 @@ const fields = [
   ['release.producers', r => list(r.producers, p => p.original || p.name)],
   ['release.catalog', r => r.catalog],
   ['release.extlinks', r => list(r.extlinks, l => l.url)],
-  ['release.notes', r => r.notes?.trim()]
+  ['release.notes', r => visibleDescription(r.notes)]
 ]
-const rows = computed(() => fields.map(([key, format]) => {
+const allRows = computed(() => fields.map(([key, format]) => {
   const cells = props.selected.map(r => format(r) || '—')
   return { key, cells, differs: new Set(cells).size > 1 }
-}).filter(row => !differencesOnly.value || row.differs))
+}))
+const differences = computed(() => allRows.value.filter(row => row.differs))
+const rows = computed(() => differencesOnly.value ? differences.value : allRows.value)
 </script>
 
 <template>
@@ -53,6 +56,7 @@ const rows = computed(() => fields.map(([key, format]) => {
       <button v-for="rel in selected" :key="rel.id" type="button" :aria-label="text('remove', { id: rel.id })" @click="emit('remove', rel)"
         class="rounded-md bg-neutral-100 dark:bg-neutral-800 px-2 py-1.5 tabular-nums">{{ rel.id }} ×</button>
     </div>
+    <p v-if="open && differences.length" class="ui-note py-2">{{ text('differences') }} · {{ differences.length }} · {{ differences.map(row => row.key.includes('.') ? t(row.key) : text(row.key)).join(' / ') }}</p>
     <div v-if="open" class="mt-2 overflow-auto max-h-[60vh]">
       <table class="w-full border-separate border-spacing-0 text-left text-[11px] leading-relaxed">
         <thead class="sticky top-0 z-10 bg-neutral-100 dark:bg-neutral-800">

@@ -26,6 +26,7 @@ const TraitDetail = () => import('@/pages/TraitDetail.vue')
 const ReleaseDetail = () => import('@/pages/ReleaseDetail.vue')
 
 const routes = [
+  { path: '/messages', name: 'Messages', component: () => import('@/pages/Messages.vue'), meta: { showTabBar: false } },
   { path: '/translations', name: 'Translations', component: () => import('@/pages/Translations.vue'), meta: { showTabBar: false } },
   { path: '/compare', name: 'Compare', component: () => import('@/pages/Compare.vue'), meta: { showTabBar: false } },
   { path: '/preferences', name: 'Preferences', component: () => import('@/pages/Preferences.vue'), meta: { showTabBar: false } },

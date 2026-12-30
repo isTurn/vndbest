@@ -3,7 +3,8 @@ import PrivacyImage from '@/components/PrivacyImage.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { parseBBCode } from '@/utils/description'
+import DescriptionView from '@/components/DescriptionView.vue'
+import { visibleDescription } from '@/utils/description'
 const { t } = useI18n()
 const router = useRouter()
 defineProps([
@@ -25,12 +26,12 @@ const showTraitSexual = defineModel('showTraitSexual')
     <!-- 角色特征筛选面板 -->
     <div v-else-if="characters.length > 0" class="flex flex-col gap-1.5 p-2.5 rounded-lg border border-neutral-200/80 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40">
       <!-- 剧透等级过滤 -->
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
           <Icon icon="lucide:info" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
           {{ t('vn.characters.trait_spoiler_filter') }}
         </span>
-        <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
+        <div class="flex flex-wrap items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
           <button
             v-for="level in [
               { val: 0, label: t('vn.characters.trait_spoiler_0') },
@@ -48,12 +49,12 @@ const showTraitSexual = defineModel('showTraitSexual')
       </div>
 
       <!-- 性内容过滤 -->
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
           <Icon icon="lucide:layers" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
           {{ t('vn.characters.trait_sexual_filter') }}
         </span>
-        <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
+        <div class="flex flex-wrap items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
           <button
             @click="showTraitSexual = false"
             class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
@@ -134,12 +135,8 @@ const showTraitSexual = defineModel('showTraitSexual')
 
             <!-- 角色简述 -->
             <div v-if="char.description || (char.traits && char.traits.length > 0)">
-              <p
-                v-if="char.description"
-                class="text-[10px] leading-relaxed text-neutral-500 dark:text-neutral-400 pt-1 border-t border-neutral-100 dark:border-neutral-800 transition-all duration-300 selectable-text"
-                :class="[expandedCharIds.has(char.id) ? '' : 'line-clamp-2']"
-                v-html="parseBBCode(char.description)"
-              ></p>
+              <DescriptionView v-if="char.description && expandedCharIds.has(char.id)" :text="char.description" translatable />
+              <p v-else-if="char.description" class="ui-note line-clamp-2">{{ visibleDescription(char.description) }}</p>
 
               <!-- 角色特征标签 (Traits) - 仅在展开时显示 -->
               <div

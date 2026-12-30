@@ -7,6 +7,9 @@ import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from
 import { exportScopedBackup } from '../utils/backup/scopedBackup.js'
 import { runWebDav, webDavDebugging, webDavError, webDavFile } from '../utils/sync/webdav.js'
 
+import DataConfirm from './DataConfirm.vue'
+
+const dialog = ref(null)
 const props = defineProps({ busy: Boolean })
 const emit = defineEmits(['preview'])
 const { t } = useI18n({ useScope: 'local', messages })
@@ -15,6 +18,7 @@ const file = ref(''), pending = ref(false), status = ref('')
 let scope, request
 
 function stop() {
+  dialog.value?.close()
   request?.abort()
   request = null
   pending.value = false
@@ -73,7 +77,7 @@ async function run(action) {
     const raw = await runWebDav({
       action, scope: current, signal: controller.signal, exportScopedBackup,
       url: directory.value.value, username: username.value.value, password: password.value.value,
-      confirmUpload: ({ host, file, overwrite }) => window.confirm(t(overwrite ? 'overwrite' : 'confirm', { host, file }))
+      confirmUpload: ({ host, file, overwrite }) => dialog.value.ask(t(overwrite ? 'overwrite' : 'confirm', { host, file }), t('upload'), overwrite)
     })
     if (controller.signal.aborted || props.busy || !isCurrentAccountScope(current)) return
     if (action === 'download') emit('preview', raw)
@@ -122,4 +126,5 @@ async function run(action) {
     </div>
     <p v-if="pending || status" role="status" class="mt-3 text-sm">{{ t(pending ? 'working' : status) }}</p>
   </section>
+  <DataConfirm ref="dialog" />
 </template>

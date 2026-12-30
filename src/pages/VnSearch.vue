@@ -6,6 +6,10 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import ReleaseDates from '@/components/ReleaseDates.vue'
+import { useLocalCollection } from '@/composables/useLocalCollection'
+import { useFollowing } from '@/composables/useFollowing'
+import { useWords } from '@/composables/useWords'
+import SearchTransfer from '@/components/SearchTransfer.vue'
 import SearchBase from '@/components/SearchBase.vue'
 import VnList from '@/components/VnList.vue'
 import TagChip from '@/components/TagChip.vue'
@@ -30,6 +34,22 @@ const router = useRouter()
 const { getById } = useSavedSearches()
 
 const query = ref('')
+const w = useWords()
+const { localItems } = useLocalCollection()
+const following = useFollowing()
+const priority = ref('')
+const ranked = computed(() => {
+  if (!priority.value) return items.value
+  const saved = new Map(localItems.value.map(row => [row.id,row]))
+  const rank = item => {
+    if (priority.value === 'cn') return Number(item.languages?.some(code => code.startsWith('zh')) || false)
+    if (priority.value === 'new') return Number(!saved.has(item.id))
+    if (priority.value === 'unplayed') return Number(!saved.get(item.id)?.labels.some(label => label.id === 2))
+    if (priority.value === 'studio') return Number(item.developers?.some(studio => following.subscriptions.value.has(studio.id)) || false)
+    return -(item.length_minutes || Infinity)
+  }
+  return items.value.slice().sort((a,b) => rank(b) - rank(a))
+})
 const resultsPerPage = 20
 const { items, loading: isLoading, error: errorMsg, more: hasMore, fetchPage, invalidate } = useSearchPages(
   (request, page) => getVnList(request.filters, { ...request.params, page, results: resultsPerPage }, request.options),
@@ -220,6 +240,7 @@ const excludedProducers = computed(() => excludedProducersText.value.split(/[\s,
 
 // 清除所有筛选
 function clearAllFilters() {
+  priority.value = ''
   selectedLang.value = 'all'
   selectedPlatform.value = 'all'
   selectedTags.value = []
@@ -268,7 +289,7 @@ function buildSearchQuery() {
   }
   return {
     filters,
-    params: { sort: currentSort, reverse: reverse.value },
+    params: { sort: currentSort, reverse: reverse.value, fields:'id,title,alttitle,titles{lang,title,latin},image{url,thumbnail,sexual},released,olang,rating,languages,developers.id,length_minutes' },
     options: (hideCompleted.value || hideBlacklist.value) ? { cache: false } : {}
   }
 }
@@ -449,7 +470,15 @@ onMounted(syncRouteQuery)
     <template #actions>
       <button @click="showTagModal = true"><Icon icon="lucide:tags" />{{ t('filter.tag_title') }} {{ selectedTags.length || '' }}</button>
     </template>
-    <template #filters>
+    <template #filters="{ filters }">
+      <SearchTransfer :filters="filters" :invalid="!!filterError" @apply="applyFilters($event); handleRefresh()" />
+      <label class="tools line">{{ w('已加载结果优先显示','Prioritize loaded results','読込済みの結果を優先') }}
+        <select v-model="priority">
+          <option value="">{{ w('原排序','Default','標準') }}</option><option value="cn">{{ labels.chinese }}</option>
+          <option value="new">{{ w('未收藏','Unsaved','未登録') }}</option><option value="unplayed">{{ w('未通关','Unfinished','未クリア') }}</option>
+          <option value="studio">{{ w('关注的会社','Followed studios','フォロー中の会社') }}</option><option value="short">{{ w('短篇','Shorter','短編') }}</option>
+        </select>
+      </label>
       <div class="checks">
         <label><input v-model="chineseOnly" type="checkbox" />{{ labels.chinese }}</label>
         <label><input v-model="hideCompleted" type="checkbox" />{{ labels.completed }}</label>
@@ -507,7 +536,7 @@ onMounted(syncRouteQuery)
     </template>
 
     <VnList
-      :items="items"
+      :items="ranked"
       :is-loading="isLoading"
       :has-more="hasMore"
       :error-msg="errorMsg"

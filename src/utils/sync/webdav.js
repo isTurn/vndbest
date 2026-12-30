@@ -121,8 +121,8 @@ export async function runWebDav({
       checkSize(result.body)
       return result.body
     } else if (action === 'upload') {
-      const confirm = overwrite => confirmUpload?.({ host: base.host, file, overwrite }) === true
-      if (!confirm(false)) fail('cancelled')
+      const confirm = overwrite => confirmUpload?.({ host: base.host, file, overwrite })
+      if (await confirm(false) !== true) fail('cancelled')
       guard()
       let text
       try { text = exportScopedBackup(scope) } catch { fail('invalid') }
@@ -131,7 +131,7 @@ export async function runWebDav({
       // Atomic create first, not a racy HEAD/PUT. Never retry a failed request unconditionally.
       let result = await send('PUT', { ...type, 'If-None-Match': '*' }, text)
       if (result.status === 412) {
-        if (!confirm(true)) fail('cancelled')
+        if (await confirm(true) !== true) fail('cancelled')
         result = await send('PUT', type, text)
       }
       if (![200, 201, 204].includes(result.status)) fail('server')

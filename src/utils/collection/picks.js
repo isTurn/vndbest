@@ -36,9 +36,27 @@ export function moveComparison(id, target) {
 export function clearComparison() {
   return save({ ...picks.value, compare: [] })
 }
-export function pick(list, id) {
-  const items = new Set(picks.value[list])
+export function resetRecommendations() {
+  return save({ ...picks.value, skip:[], like:[], avoid:[], preferredTags:[], summaries:{} })
+}
+export function pick(list, id, entry) {
+  const items = new Set(picks.value[list] || [])
   if (!items.delete(id)) items.add(id)
   if (list === 'compare' && items.size > picks.value.compareLimit) return false
-  return save({ ...picks.value, [list]: [...items] })
+  const next = { ...picks.value, [list]: [...items] }
+  if (items.has(id) && ['preferredTags','avoid'].includes(list)) {
+    const opposite = list === 'preferredTags' ? 'avoid' : 'preferredTags'
+    next[opposite] = (next[opposite] || []).filter(tag => tag !== id)
+  }
+  if (list !== 'compare') {
+    const summaries = { ...next.summaries }
+    if (entry && items.has(id)) {
+      const image = entry.image?.thumbnail
+      summaries[id] = { title:entry.title || entry.name || id, time:Date.now(),
+        image:image?.startsWith('https://t.vndb.org/') ? {thumbnail:image, sexual:entry.image.sexual} : null }
+    }
+    if (!['like','skip','avoid','preferredTags'].some(name => next[name]?.includes(id))) delete summaries[id]
+    next.summaries = summaries
+  }
+  return save(next)
 }

@@ -1,4 +1,5 @@
 <script setup>
+import { visibleDescription } from '@/utils/description'
 import AppSheet from '@/components/AppSheet.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { Icon } from '@iconify/vue'
@@ -117,10 +118,6 @@ function handleClose() {
   emit('close')
 }
 
-function cleanDescription(desc) {
-  if (!desc) return ''
-  return desc.replace(/\[\/?\w+.*?\]/g, '').trim()
-}
 
 function resetModal() {
   invalidate()
@@ -210,7 +207,7 @@ async function fetchPopularTraits() {
                     </div>
                     <div v-if="trait.description" class="mt-0.5">
                       <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
-                        {{ cleanDescription(trait.description) }}
+                        {{ visibleDescription(trait.description) }}
                       </p>
                     </div>
                   </div>
@@ -251,7 +248,7 @@ async function fetchPopularTraits() {
                     </div>
                     <div v-if="trait.description" class="mt-0.5">
                       <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
-                        {{ cleanDescription(trait.description) }}
+                        {{ visibleDescription(trait.description) }}
                       </p>
                     </div>
                   </div>

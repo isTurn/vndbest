@@ -1,9 +1,11 @@
 """Isolated Playwright smoke test: backup export, IndexedDB snapshot, replace restore."""
 import asyncio
+import gzip
 import json
 import tempfile
 from pathlib import Path
 from playwright.async_api import async_playwright
+from diagnostics import async_smoke_browser
 
 BASE_URL = "http://127.0.0.1:4178"
 
@@ -48,8 +50,7 @@ async def open_backup_page(context, errors):
     return page
 
 async def main():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+    async with async_playwright() as p, async_smoke_browser(p) as browser:
         context = await browser.new_context(accept_downloads=True)
 
         # Seed once. An init script would re-seed on every reload and hide real results.
@@ -88,13 +89,12 @@ async def main():
               localStorage.setItem('vndb_lang', 'zh');
               localStorage.setItem('vndb_local_favorites', JSON.stringify([{id:'v2',title:'Local VN'}]));
             }""")
-            await page.evaluate("() => { window.confirm = () => true }")
             await page.locator('input[type="file"][accept*="application/json"]').set_input_files(backup_path)
-            await page.get_by_role("button", name="Replace", exact=True).wait_for(timeout=20000)
+            await page.get_by_role("button", name="Use backup values").click()
             await page.get_by_role("button", name="Replace", exact=True).click()
 
             # A running timer must block a destructive replace and leave data untouched.
-            await page.wait_for_timeout(2000)
+            await page.get_by_text("Stop the timer or deselect that journal first.").wait_for()
             blocked = await read_state(page)
             assert blocked["lang"] == "zh", blocked
             assert blocked["favorites"][0]["id"] == "v2", blocked["favorites"]
@@ -110,6 +110,10 @@ async def main():
             }""")
             await page.get_by_role("button", name="Replace", exact=True).click()
 
+            confirm = page.get_by_role("dialog", name="Review changes")
+            await confirm.get_by_text("Favorites", exact=False).first.wait_for()
+            await confirm.get_by_role("button", name="Replace", exact=True).click()
+
             # The page reloads after a successful restore; re-read once it settles.
             await page.wait_for_timeout(3000)
             state = await read_state(page)
@@ -122,8 +126,33 @@ async def main():
             assert len(await read_snapshots(page)) >= 2, "Missing rollback snapshot"
             results["rollbackSnapshotWritten"] = "passed"
 
+            await page.get_by_role("checkbox", name="Compress as .json.gz").check()
+            async with page.expect_download() as info:
+                await page.get_by_role("button", name="Export full device backup").click()
+            zipped = Path(temp) / "copy.json.gz"
+            await (await info.value).save_as(zipped)
+            copy = json.loads(gzip.decompress(zipped.read_bytes()))
+            assert copy["values"]["vndb_play_log"] == state["playLog"]
+            await page.evaluate("""() => {
+              const log = JSON.parse(localStorage.vndb_play_log);
+              log.books.v1.title = 'Changed';
+              log.books.v2 = { title: 'Keep me', routes: [], days: {} };
+              localStorage.vndb_play_log = JSON.stringify(log);
+              localStorage.vndb_theme = 'dark';
+            }""")
+            await page.locator('input[type="file"][accept*="application/json"]').set_input_files(zipped)
+            await page.get_by_role('button', name='Use backup values').click()
+            await page.get_by_role('button', name='Select none').click()
+            await page.locator('summary').filter(has_text='Select titles').click()
+            await page.get_by_role('checkbox', name='Seed VN · v1').check()
+            await page.get_by_role('button', name='Replace', exact=True).click()
+            await confirm.get_by_role('button', name='Replace', exact=True).click()
+            await page.wait_for_function("JSON.parse(localStorage.vndb_play_log).books.v1.title === 'Seed VN'")
+            partial = await read_state(page)
+            assert partial["playLog"]["books"]["v2"]["title"] == 'Keep me'
+            assert await page.evaluate("localStorage.vndb_theme") == 'dark'
+            results['compressedSelectiveRestore'] = 'passed'
             assert not errors, errors
             print(json.dumps(results, ensure_ascii=False))
-        await browser.close()
 
 asyncio.run(main())

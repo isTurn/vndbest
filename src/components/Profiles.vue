@@ -1,4 +1,5 @@
 <script setup>
+import DataConfirm from '@/components/DataConfirm.vue'
 import { ref } from 'vue'
 import { getAuthInfo } from '@/api/vndb'
 import { cacheManager } from '@/utils/storage/cacheManager'
@@ -12,6 +13,7 @@ import { forgetConnection } from '@/utils/sync/davArchive'
 import { FOLLOWING_KEY } from '@/utils/collection/following'
 import { readJson } from '@/utils/storage/options'
 const w = useWords()
+const confirmation = ref()
 const owner = captureAccountScope()
 const { timer } = usePlayLog()
 const key = 'vndbest_profiles_' + owner.environment
@@ -55,12 +57,14 @@ async function migrate() {
   const backup = JSON.parse(exportScopedBackup(source))
   backup.account = owner.account
   backup.values = Object.fromEntries(Object.entries(backup.values).map(([key,value]) => [key.replace(/:device$/, ':'+owner.account),value]))
-  if (!confirm(w('合并游客收藏和私有记录至当前账号？','Merge guest data into this account?','ゲストデータを統合しますか？'))) return
+  if (!await confirmation.value.ask(w('合并游客收藏和私有记录至当前账号？','Merge guest data into this account?','ゲストデータを統合しますか？'), undefined, true)) return
+  if (timer.value || !isCurrentAccountScope(owner)) return
   await restoreScoped(JSON.stringify(backup),'merge',owner)
   location.reload()
 }
 async function clearData() {
-  if (!confirm(owner.account + ' · ' + w('清除当前账号的本地私有收藏、关注、记录、待办及保存的连接？','Clear local account library, records and pending tasks?','端末の個人データとタスクを削除しますか？'))) return
+  if (!await confirmation.value.ask(owner.account + ' · ' + w('清除当前账号的本地私有收藏、关注、记录、待办及保存的连接？','Clear local account library, records and pending tasks?','端末の個人データとタスクを削除しますか？'), undefined, true)) return
+  if (timer.value || !isCurrentAccountScope(owner)) return
   const suffix = accountStorageKey('',owner)
   await forgetConnection(owner)
   await forgetMerge(owner)
@@ -77,6 +81,7 @@ async function clearData() {
 </script>
 <template>
   <details><summary>{{ w('账号与数据','Accounts & data','アカウント') }} <span class="settings-note">{{ scopeLabel(owner, w) }}</span></summary>
+    <DataConfirm ref="confirmation" />
     <fieldset class="profile-actions" :disabled="busy || !!timer">
       <router-link to="/login">{{ w('登录 / 切换','Log in','ログイン') }}</router-link>
       <router-link to="/backup">{{ w('导出与恢复','Backup','バックアップ') }}</router-link>

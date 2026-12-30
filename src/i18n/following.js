@@ -1,4 +1,5 @@
-export const followingMessages = {
+import { uiMessages } from './chineseUi.js'
+export const followingMessages = uiMessages({
   zh: {
     title: '关注动态', updates: '动态', manage: '管理关注', refresh: '检查更新', checked: '上次检查',
     subscribe: '订阅汉化', subscribed: '已订阅汉化', unsubscribe: '取消订阅', unsubscribed: '已取消订阅', follow: '关注新作', followed: '已关注', unfollow: '取消关注', unfollowed: '已取消关注',
@@ -32,4 +33,4 @@ export const followingMessages = {
     start: '作品ページで中国語版を購読するか、ブランド、声優、シナリオライター、原画家のページで新作をフォローできます。',
     failed: '一部の更新確認に失敗しました。前回の記録は保持されています。後でもう一度お試しください。', storageError: '保存に失敗しました。変更が失われる可能性があります。', waiting: '初回確認待ち'
   }
-}
+})

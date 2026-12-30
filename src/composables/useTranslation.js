@@ -4,6 +4,7 @@
  */
 import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { chineseUi, simplifiedQuery } from '../i18n/chineseUi.js'
 const dictionary = shallowRef({ vnTagsMap: {}, charTraitsMap: {}, vnTagsReverseMap: {}, charTraitsReverseMap: {} })
 let pending
 export function loadDictionaries() {
@@ -22,7 +23,7 @@ export function useTranslation() {
   function translateTagName(name) {
     if (!name) return ''
     if (locale.value === 'zh') {
-      return dictionary.value.vnTagsMap[name] || name
+      return chineseUi(dictionary.value.vnTagsMap[name]) || name
     }
     return name
   }
@@ -35,7 +36,7 @@ export function useTranslation() {
   function translateTraitName(name) {
     if (!name) return ''
     if (locale.value === 'zh') {
-      return dictionary.value.charTraitsMap[name] || name
+      return chineseUi(dictionary.value.charTraitsMap[name]) || name
     }
     return name
   }
@@ -48,7 +49,7 @@ export function useTranslation() {
   function reverseLookupTagName(zhName) {
     if (!zhName) return ''
     if (locale.value === 'zh') {
-      return dictionary.value.vnTagsReverseMap[zhName] || zhName
+      return dictionary.value.vnTagsReverseMap[simplifiedQuery(zhName)] || zhName
     }
     return zhName
   }
@@ -61,7 +62,7 @@ export function useTranslation() {
   function reverseLookupTraitName(zhName) {
     if (!zhName) return ''
     if (locale.value === 'zh') {
-      return dictionary.value.charTraitsReverseMap[zhName] || zhName
+      return dictionary.value.charTraitsReverseMap[simplifiedQuery(zhName)] || zhName
     }
     return zhName
   }
@@ -73,12 +74,12 @@ export function useTranslation() {
    */
   function searchTagsByZh(keyword) {
     if (!keyword || locale.value !== 'zh') return []
-    const kw = keyword.trim().toLowerCase()
+    const kw = simplifiedQuery(keyword.trim()).toLowerCase()
     if (!kw) return []
     const results = []
     for (const [en, zh] of Object.entries(dictionary.value.vnTagsMap)) {
       if (zh.toLowerCase().includes(kw)) {
-        results.push({ en, zh })
+        results.push({ en, zh: chineseUi(zh) })
       }
     }
     return results
@@ -91,12 +92,12 @@ export function useTranslation() {
    */
   function searchTraitsByZh(keyword) {
     if (!keyword || locale.value !== 'zh') return []
-    const kw = keyword.trim().toLowerCase()
+    const kw = simplifiedQuery(keyword.trim()).toLowerCase()
     if (!kw) return []
     const results = []
     for (const [en, zh] of Object.entries(dictionary.value.charTraitsMap)) {
       if (zh.toLowerCase().includes(kw)) {
-        results.push({ en, zh })
+        results.push({ en, zh: chineseUi(zh) })
       }
     }
     return results

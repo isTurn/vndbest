@@ -207,11 +207,11 @@ const activeSectionMeta = computed(() => {
   return settingsSections.value.find(section => section.key === props.activeSection) || null
 })
 
-const languageOptions = [
-  { value: 'zh', label: '简体中文', flag: 'zh-Hans' },
+const languageOptions = computed(() => [
+  { value: 'zh', label: options.traditional ? '繁體中文' : '简体中文', flag: options.traditional ? 'zh-Hant' : 'zh-Hans' },
   { value: 'en', label: 'English', flag: 'en' },
   { value: 'ja', label: '日本語', flag: 'ja' }
-]
+])
 
 // ====== 游玩时长缓存（列表卡片上显示的「自己的游玩时长」） ======
 // 时长记录存在本地缓存里，平时后台每 6 小时自动从 VNDB 同步一次；

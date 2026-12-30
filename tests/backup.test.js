@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACKUP_KEYS, capture, captureRaw, inspectBackup, restore, snapshotBackup, backupBytes } from '../src/utils/backup/backup.js'
+import { gzipBackup, readBackupFile } from '../src/utils/backup/compression.js'
+import { MAX_ARCHIVE_BYTES, prepareRestore, BACKUP_KEYS, capture, captureRaw, inspectBackup, restore, snapshotBackup, backupBytes } from '../src/utils/backup/backup.js'
 
 class Storage {
   data = new Map()
@@ -577,4 +578,71 @@ test('automatic backups are due-only and coalesce foreground checks; snapshots r
     assert.equal(stores.snapshots.size, 2)
     assert.equal([...stores.snapshots.values()].at(-1).reason, 'auto')
   } finally { globalThis.indexedDB = oldIDB; globalThis.localStorage = oldStorage }
+})
+
+
+test('compressed archives above the JSON budget round-trip with a bounded decoded size', async () => {
+  const text = backup({ vndb_search_history:['x'.repeat(5 * 1024 * 1024)] })
+  await assert.rejects(readBackupFile(new Blob([text])), /5 MB/)
+  const compressed = await gzipBackup(text)
+  const file = await readBackupFile(compressed)
+  assert.equal(file.limit, MAX_ARCHIVE_BYTES)
+  assert.equal(file.text, text)
+  assert.throws(() => inspectBackup(file.text), /5 MB/)
+  const target = new Storage()
+  await prepareRestore(file.text,'merge',{ storage:target, limit:file.limit }).commit(async () => {})
+  assert.equal(JSON.parse(target.getItem('vndb_search_history'))[0].length, 5 * 1024 * 1024)
+  const oversized = new Blob(['x'.repeat(MAX_ARCHIVE_BYTES + 1)]).stream().pipeThrough(new CompressionStream('gzip'))
+  await assert.rejects(readBackupFile(await new Response(oversized).blob()), /24 MB/)
+  await assert.rejects(readBackupFile(compressed.slice(0, compressed.size - 3)))
+})
+
+test('restore review counts actual writes and preserves unselected titles and categories', async () => {
+  const storage = new Storage()
+  storage.setItem('vndb_lang', 'en')
+  storage.setItem('vndb_play_log', JSON.stringify({ books:{ v1:book('Old'), v2:book('Local'), v4:book('Unselected') }, timer:null }))
+  storage.setItem('vndb_search_history', JSON.stringify(['gone','gone2']))
+  const incoming = backup({ vndb_lang:'ja', vndb_play_log:{ books:{ v1:book('New'), v3:book('Added') }, timer:null } })
+  const options = { storage, selected:new Set(['vndb_play_log','vndb_search_history']),
+    selectedBooks:new Map([['vndb_play_log',new Set(['v1','v2','v3'])]]) }
+  const merge = prepareRestore(incoming, 'merge', options)
+  const row = merge.rows.find(row => row.key === 'vndb_play_log')
+  assert.deepEqual([row.local,row.incoming,row.added,row.changed,row.removed], [3,2,1,0,0])
+  const plan = prepareRestore(incoming, 'replace', options)
+  const result = plan.rows.find(row => row.key === 'vndb_play_log')
+  assert.deepEqual([result.local,result.incoming,result.added,result.changed,result.removed], [3,2,1,1,1])
+  assert.equal(plan.rows.find(row => row.key === 'vndb_search_history').removed,2)
+  const snapshots = []
+  await plan.commit(async data => snapshots.push(data))
+  assert.equal(snapshots.length,1)
+  assert.deepEqual(JSON.parse(storage.getItem('vndb_play_log')).books, { v1:book('New'),v3:book('Added'),v4:book('Unselected') })
+  assert.equal(storage.getItem('vndb_lang'),'en')
+  assert.equal(storage.getItem('vndb_search_history'),null)
+  await assert.rejects(plan.commit(), /already started/)
+})
+
+test('restore preview rejects stale confirmation and leaves an unselected active journal intact', async () => {
+  const storage = new Storage()
+  const raw = JSON.stringify({ books:{ v1:book('Playing') }, timer:{ id:'v1', start:123 } })
+  storage.setItem('vndb_play_log', raw)
+  const options = { storage, selected:new Set(['vndb_lang']) }
+  const file = backup({ vndb_lang:'en' })
+  const plan = prepareRestore(file, 'replace', options)
+  storage.setItem('vndb_lang','ja')
+  await assert.rejects(plan.commit(), /changed/)
+  assert.equal(storage.getItem('vndb_lang'),'ja')
+  await prepareRestore(file, 'replace', options).commit(async () => {})
+  assert.equal(storage.getItem('vndb_lang'),'en')
+  assert.equal(storage.getItem('vndb_play_log'),raw)
+})
+
+test('merging external links keeps different titles and sites and ignores duplicate identities', async () => {
+  const key = 'vndbest_linked_entries:scope:production:u1'
+  const rows = [1,2].map(id => ({ site:'bangumi', vnId:'v' + id, url:'https://bangumi.tv/subject/' + id }))
+  const storage = new Storage()
+  storage.setItem(key, JSON.stringify([rows[0]]))
+  const plan = prepareRestore(backup({ [key]:rows }), 'merge', { storage })
+  assert.equal(plan.rows[0].added,1)
+  await plan.commit(async () => {})
+  assert.deepEqual(JSON.parse(storage.getItem(key)),rows)
 })

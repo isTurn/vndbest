@@ -9,4 +9,7 @@
     <string name="widget_search">快速搜索</string>
     <string name="widget_records">游玩统计</string>
     <string name="widget_list">收藏列表</string>
+    <string name="device_lock_required">请先设置系统锁屏密码，再返回验证。
+Set a screen lock, then return to verify.
+画面ロックを設定してから認証してください。</string>
 </resources>

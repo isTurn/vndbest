@@ -7,6 +7,9 @@ import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
 import AppSheet from '@/components/AppSheet.vue'
+import CharacterCollection from '@/components/detail/CharacterCollection.vue'
+import SimilarCharacters from '@/components/detail/SimilarCharacters.vue'
+import { visibleTraits } from '@/utils/characterMatches'
 import DescriptionView from '@/components/DescriptionView.vue'
 import { useWords } from '@/composables/useWords'
 import { getTraitList } from '@/api/vndb'
@@ -20,6 +23,7 @@ import { useToast } from '@/composables/useToast'
 import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { IonPage, IonContent, IonSpinner, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
+import { useDescriptionTranslation, requestTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 
 const route = useRoute()
@@ -62,10 +66,8 @@ const quotesLoading = ref(false)
 const quotesError = ref(null)
 const quoteTranslations = ref({})
 
-const translatedDescription = ref('')
-const translationLoading = ref(false)
-const translationError = ref('')
-const translationSourceText = ref('')
+const translation = useDescriptionTranslation(() => character.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
+const { loading: translationLoading, reset: resetDescriptionTranslation } = translation
 
 const { isFavorite, toggleFavorite } = useFavorites()
 const { record: recordRecent } = useRecentViews()
@@ -87,7 +89,9 @@ function handleToggleCharFavorite() {
       imageSexual: character.value.image?.sexual,
       sex: character.value.sex,
       blood_type: character.value.blood_type,
-      birthday: character.value.birthday
+      birthday: character.value.birthday,
+      actors: visibleActors.value.filter(actor => character.value.vns?.some(v => v.id === actor.vnId && !v.spoiler)).map(actor => actor.original || actor.name).join(' / '),
+      works: (character.value.vns || []).filter(v => !v.spoiler).map(v => v.title).join(' / ')
     }
   })
   if (isFav === wasFavorite) return
@@ -113,34 +117,12 @@ const translateGender = (sex) => {
 const translateTraitGroup = (groupName) => {
   if (!groupName) return t('metadata.trait_group.other')
   const key = groupName.toLowerCase().replace(/\s+/g, '_').replace(/[()]/g, '')
-  return t(`metadata.trait_group.${key}`) || groupName
+  return t(`metadata.trait_group.${key}`, groupName)
 }
 
 // 翻译角色类型关系
 const translateCharRole = (role) => {
   return t(`metadata.role.${role.toLowerCase()}`) || role
-}
-
-// BBCode 渲染函数
-
-const getPlainTextFromBBCode = (text) => {
-  if (!text) return ''
-  return text
-    .replace(/\[quote\][\s\S]*?\[\/quote\]/gi, ' ')
-    .replace(/\[url=.*?\](.*?)\[\/url\]/gi, '$1')
-    .replace(/\[img\].*?\[\/img\]/gi, ' ')
-    .replace(/\[\/?.+?\]/g, ' ')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-const resetDescriptionTranslation = () => {
-  requests.invalidate('translation')
-  translatedDescription.value = ''
-  translationLoading.value = false
-  translationError.value = ''
-  translationSourceText.value = ''
 }
 
 const resetQuoteTranslations = () => {
@@ -168,28 +150,8 @@ const translateQuote = async (quote) => {
   }
 
   try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      data: {
-        locale: locale.value,
-        messages: [
-          {
-            role: 'user',
-            content: sourceText
-          }
-        ]
-      }
-    })
-
+    const content = await requestTranslation(CapacitorHttp, locale.value, sourceText, t('vn.translation.empty'))
     if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) {
-      throw new Error(t('vn.translation.empty'))
-    }
-
     quoteTranslations.value = {
       ...quoteTranslations.value,
       [quote.id]: {
@@ -214,80 +176,49 @@ const translateQuote = async (quote) => {
   }
 }
 
-const translateDescription = async () => {
-  if (!requests.activeId()) return
-  const sourceText = getPlainTextFromBBCode(character.value?.description || '')
-  if (!sourceText) return
-
-  if (translationLoading.value) return
-  const owns = requests.begin('translation', () => locale.value)
-
-  translationLoading.value = true
-  translationError.value = ''
-
-  try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      data: {
-        locale: locale.value,
-        messages: [
-          {
-            role: 'user',
-            content: sourceText
-          }
-        ]
-      }
-    })
-
-    if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) {
-      throw new Error(t('vn.translation.empty'))
-    }
-
-    translatedDescription.value = content
-    translationSourceText.value = sourceText
-  } catch (err) {
-    if (!owns()) return
-    console.error('角色简介翻译失败:', err)
-    translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
-  } finally {
-    if (owns()) translationLoading.value = false
-  }
-}
-
-// 分组展示特征标签（根据剧透等级和性内容过滤）
-const groupTraits = (traits) => {
-  if (!traits) return {}
-  const filtered = traits.filter(t => {
-    // 剧透级别过滤
-    if (t.spoiler > traitSpoilerLevel.value) return false
-    // 性内容过滤
-    if (!showTraitSexual.value && t.sexual) return false
-    return true
-  })
-  return filtered.reduce((acc, trait) => {
-    const group = trait.group_name || 'Other'
-    if (!acc[group]) acc[group] = []
-    acc[group].push(trait)
-    return acc
-  }, {})
-}
-
-// 经过筛选后的特征数量
 const visibleInstances = computed(() => (character.value?.vns || []).filter(vn => (vn.spoiler || 0) <= traitSpoilerLevel.value))
-
-const filteredTraitCount = computed(() => {
-  if (!character.value?.traits) return 0
-  return character.value.traits.filter(t => {
-    if (t.spoiler > traitSpoilerLevel.value) return false
-    if (!showTraitSexual.value && t.sexual) return false
-    return true
-  }).length
+const visibleActors = computed(() => {
+  const visible = new Map()
+  for (const actor of voiceActors.value) {
+    const vn = visibleInstances.value.find(item => item.id === actor.vnId)
+    if (!vn) continue
+    if (!visible.has(actor.id)) visible.set(actor.id, { ...actor, credits: [] })
+    visible.get(actor.id).credits.push({ title: actor.vnTitle, note: actor.note })
+  }
+  return [...visible.values()]
 })
+const traits = computed(() => visibleTraits(character.value?.traits, traitSpoilerLevel.value, showTraitSexual.value))
+const filteredTraitCount = computed(() => traits.value.length)
+const traitQuery = ref(''), category = ref(''), collapsed = ref([]), picking = ref(false), chosen = ref([])
+const searchable = computed(() => {
+  const q = traitQuery.value.trim().toLowerCase()
+  return traits.value.filter(item => !q || [item.name, translateTraitName(item.name), item.group_name, translateTraitGroup(item.group_name)].join(' ').toLowerCase().includes(q))
+})
+const groupedTraits = computed(() => {
+  const groups = new Map()
+  for (const trait of searchable.value) {
+    const key = trait.group_name || 'Other'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(trait)
+  }
+  return [...groups]
+})
+const shownGroups = computed(() => groupedTraits.value.filter(([key]) => !category.value || key === category.value))
+const allCollapsed = computed(() => shownGroups.value.every(([key]) => collapsed.value.includes(key)))
+function toggle(list, id) {
+  const index = list.indexOf(id)
+  if (index === -1) list.push(id)
+  else list.splice(index, 1)
+}
+watch([traitQuery, traitSpoilerLevel, showTraitSexual], () => {
+  category.value = ''
+  collapsed.value = []
+  chosen.value = chosen.value.filter(id => traits.value.some(item => item.id === id))
+})
+function favoriteTrait() {
+  const { id, name, group_name } = selectedTrait.value
+  toggleFavorite({ id, type: 'trait', title: name, subtitle: group_name || '' })
+}
 
 // 简介 / 特征 向上弹出的小卡
 const infoSheet = ref(null) // null | 'description' | 'traits'
@@ -316,8 +247,14 @@ async function openTrait(trait) {
   } finally { if (ticket === traitTicket) traitLoading.value = false }
 }
 function closeTrait() { traitTicket++; selectedTrait.value = null; traitDetail.value = null }
-const closeInfoSheet = () => { closeTrait(); infoSheet.value = null }
-const groupedTraits = computed(() => groupTraits(character.value?.traits))
+const closeInfoSheet = () => {
+  closeTrait()
+  infoSheet.value = null
+  picking.value = false
+  chosen.value = []
+  collapsed.value = []
+  traitQuery.value = category.value = ''
+}
 const traitSummary = computed(() => w('已显示 ', 'Showing ', '表示 ') + filteredTraitCount.value + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + ((character.value?.traits?.length || 0) - filteredTraitCount.value))
 
 
@@ -408,7 +345,7 @@ async function fetchQuotes() {
   }
 }
 
-// 拉取声优：跨作品去重，同一人物只保留一条，附带一个代表作标题
+// 在可见作品中归并声优，确保剧透等级变化时可重新计算。
 async function fetchVoiceActors() {
   if (!requests.activeId()) return
   const owns = requests.begin('voiceActors')
@@ -427,8 +364,9 @@ async function fetchVoiceActors() {
       for (const item of vn?.va || []) {
         if (item?.character?.id !== id) continue
         const staffId = item?.staff?.id
-        if (!staffId || seen.has(staffId)) continue
-        seen.add(staffId)
+        const credit = [staffId, vn.id, item.note].join(':')
+        if (!staffId || seen.has(credit)) continue
+        seen.add(credit)
         list.push({
           id: staffId,
           name: item.staff.name || '',
@@ -614,18 +552,22 @@ watch(locale, () => {
               @click="copyTitleText(character.name)"
             >{{ character.name }}</p>
 
+            <div v-if="character.aliases?.length" class="ui-note mt-1">
+              <button v-for="alias in character.aliases" :key="alias" @click="copyTitleText(alias)" class="mr-3 py-1">{{ alias }}</button>
+            </div>
+            <p v-if="visibleInstances.some(v => v.role)" class="ui-note">{{ [...new Set(visibleInstances.map(v => v.role).filter(Boolean).map(translateCharRole))].join(' / ') }}</p>
             <!-- 声优（CV）：名字下方，可点击跳转声优详情 -->
-            <div v-if="voiceActors.length > 0" class="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+            <div v-if="visibleActors.length > 0" class="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
               <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.voiced_by') }}</span>
               <button
-                v-for="va in voiceActors"
+                v-for="va in visibleActors"
                 :key="va.id"
                 type="button"
                 class="inline-flex flex-wrap max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 active:bg-sky-100 dark:active:bg-sky-900/50 transition-colors"
                 @click="router.push(`/staff/${va.id}`)"
               >
                 <Icon icon="lucide:mic" class="h-3 w-3 shrink-0" />
-                <span>{{ va.original || va.name }}</span>
+                <span>{{ va.original || va.name }}</span><span v-for="(credit, i) in va.credits" :key="i" class="text-[var(--muted)]">· {{ [credit.title, credit.note].filter(Boolean).join(' / ') }}</span>
                 <span v-if="va.original && va.name" class="text-[10px] font-normal text-neutral-400 dark:text-neutral-500">{{ va.name }}</span>
               </button>
             </div>
@@ -639,28 +581,28 @@ watch(locale, () => {
             </div>
           </div>
           
-          <div class="grid grid-cols-3 sm:grid-cols-6 gap-3 text-xs">
-            <div class="min-w-0">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            <div v-if="character.sex != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.gender') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ translateGender(character.sex) }}</span>
             </div>
-            <div class="min-w-0">
+            <div v-if="character.blood_type != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.blood_type') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold uppercase">{{ character.blood_type || '—' }}</span>
             </div>
-            <div class="min-w-0">
+            <div v-if="character.age != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.age') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.age || '—' }}</span>
             </div>
-            <div class="min-w-0">
+            <div v-if="character.height != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.height') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.height ? `${character.height}cm` : '—' }}</span>
             </div>
-            <div class="min-w-0">
+            <div v-if="character.weight != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.weight') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.weight ? `${character.weight}kg` : '—' }}</span>
             </div>
-            <div class="min-w-0">
+            <div v-if="character.birthday != null" class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.birthday') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">
                 {{ character.birthday ? t('vn.characters.birthday_val', { month: character.birthday[0], day: character.birthday[1] }) : '—' }}
@@ -678,6 +620,7 @@ watch(locale, () => {
         </div>
       </div>
 
+      <CharacterCollection :character="character" :actors="visibleActors" :instances="visibleInstances" />
       <!-- 简介 / 特征：同级切换 · 向上弹出的小卡 -->
       <div v-if="character.description || (character.traits && character.traits.length > 0)" class="character-info-actions flex items-stretch gap-2">
         <button
@@ -707,7 +650,7 @@ watch(locale, () => {
           <button v-if="character.traits?.length" type="button" :aria-pressed="infoSheet === 'traits'" @click="infoSheet = 'traits'">{{ t('library.traits') }} · {{ filteredTraitCount }}</button>
         </div>
         <div v-show="infoSheet === 'description'" class="ui-sheet-scroll" data-description-scroll>
-          <DescriptionView :text="character.description || ''" :translated="translatedDescription" :loading="translationLoading" :error="translationError" translatable @translate="translateDescription" />
+          <DescriptionView :text="character.description || ''" :controller="translation" translatable />
         </div>
         <div v-show="infoSheet === 'traits'" class="ui-sheet-scroll character-traits">
           <div class="trait-controls">
@@ -719,12 +662,28 @@ watch(locale, () => {
             </div>
           </div>
           <p class="ui-note trait-summary" role="status">{{ traitSummary }}</p>
-          <p v-if="!filteredTraitCount" class="empty-view">{{ t('vn.characters.trait_empty') }}</p>
-          <section v-for="(traits, group) in groupedTraits" :key="group" class="trait-group">
-            <h3>{{ translateTraitGroup(group) }}<span>{{ traits.length }}</span></h3>
-            <div class="trait-options">
-              <button v-for="trait in traits" :key="trait.id" type="button" class="trait-option" :class="{ 'trait-spoiler': trait.spoiler > 0 }" @click="openTrait(trait)">
-                <Icon v-if="trait.spoiler" icon="lucide:eye-off" />{{ translateTraitName(trait.name) }}<Icon icon="lucide:info" />
+          <div v-if="filteredTraitCount" class="flex flex-wrap gap-2 pt-2">
+            <input v-model="traitQuery" type="search" :placeholder="w('搜索特征或分组','Search traits or groups','特徴や分類を検索')" class="ui-button min-w-0 flex-1 w-full" />
+            <select v-if="groupedTraits.length > 1" v-model="category" class="ui-button max-w-full" :aria-label="w('分组','Group','分類')">
+              <option value="">{{ w('全部分组','All groups','すべて') }}</option>
+              <option v-for="[group, items] in groupedTraits" :key="group" :value="group">{{ translateTraitGroup(group) }} · {{ items.length }}</option>
+            </select>
+          </div>
+          <div v-if="filteredTraitCount" class="flex flex-wrap gap-2 pt-2">
+            <button v-if="shownGroups.length > 1" class="ui-button" @click="collapsed = allCollapsed ? [] : shownGroups.map(([group]) => group)">{{ t(allCollapsed ? 'vn.releases.expand_all' : 'vn.releases.collapse_all') }}</button>
+            <button class="ui-button" :aria-pressed="picking" @click="picking = !picking; chosen = []">{{ picking ? t('common.cancel') : w('多选','Select traits','複数選択') }}</button>
+            <SimilarCharacters :character="character" :actors="visibleActors" :traits="traits" :level="traitSpoilerLevel" :sexual="showTraitSexual" :selected="chosen" />
+          </div>
+          <p v-if="!shownGroups.length" class="empty-view">{{ t('vn.characters.trait_empty') }}</p>
+          <section v-for="[group, items] in shownGroups" :key="group" class="trait-group">
+            <h3><button :aria-expanded="!collapsed.includes(group)" @click="toggle(collapsed, group)">{{ translateTraitGroup(group) }} <span>{{ items.length }}</span> {{ collapsed.includes(group) ? '+' : '−' }}</button></h3>
+            <div v-if="!collapsed.includes(group)" class="trait-options">
+              <button v-for="trait in items" :key="trait.id" type="button" class="trait-option" :class="{ 'trait-spoiler': trait.spoiler > 0 }"
+                :aria-pressed="picking ? chosen.includes(trait.id) : undefined"
+                @contextmenu.prevent="copyTitleText(trait.name)" @click="picking ? toggle(chosen, trait.id) : openTrait(trait)">
+                <span>{{ translateTraitName(trait.name) }}<small v-if="translateTraitName(trait.name) !== trait.name" class="block opacity-70">{{ trait.name }}</small></span>
+                <small v-if="trait.spoiler">{{ t('vn.characters.trait_spoiler_' + trait.spoiler) }}</small>
+                <Icon :icon="picking ? (chosen.includes(trait.id) ? 'lucide:check' : 'lucide:plus') : isFavorite(trait.id) ? 'lucide:heart' : 'lucide:info'" />
               </button>
             </div>
           </section>
@@ -732,11 +691,15 @@ watch(locale, () => {
       </AppSheet>
       <AppSheet :open="!!selectedTrait" :title="selectedTrait ? translateTraitName(selectedTrait.name) : ''" size="small" @close="closeTrait">
         <div class="ui-sheet-scroll space-y-3">
-          <p class="ui-note">{{ translateTraitGroup(selectedTrait?.group_name) }}</p>
+          <p class="ui-note">{{ translateTraitGroup(selectedTrait?.group_name) }} · {{ selectedTrait?.name }}</p>
+          <div class="flex gap-2 flex-wrap">
+            <button class="ui-button" @click="favoriteTrait">{{ isFavorite(selectedTrait?.id) ? t('favorites.remove') : t('favorites.title') }}</button>
+            <button class="ui-button" @click="copyTitleText(selectedTrait.name)">{{ w('复制名称','Copy name','名前をコピー') }}</button>
+          </div>
           <p v-if="selectedTrait?.spoiler" class="trait-spoiler-note"><Icon icon="lucide:eye-off" />{{ t('vn.characters.trait_spoiler_' + selectedTrait.spoiler) }}</p>
           <p v-if="traitLoading" role="status" class="ui-note">{{ t('common.loading') }}</p>
           <div v-else-if="traitError" role="alert" class="description-error">{{ traitError }}<button class="ui-button" @click="openTrait(selectedTrait)">{{ t('common.retry') }}</button></div>
-          <DescriptionView v-else-if="traitDetail?.description" :text="traitDetail.description" />
+          <DescriptionView v-else-if="traitDetail?.description" :text="traitDetail.description" translatable />
           <p v-else class="ui-note">{{ t('common.no_description') }}</p>
         </div>
         <div class="ui-sheet-footer"><button class="ui-button ui-button-primary w-full" @click="router.push('/browse/characters?trait=' + selectedTrait.id)">{{ t('trait.view_related_chars') }}</button></div>
@@ -904,7 +867,7 @@ watch(locale, () => {
 .trait-group h3 span { font-size: .75rem; padding: .1rem .45rem; background: var(--canvas); border-radius: 1rem; }
 .trait-options { display: flex; flex-wrap: wrap; gap: .5rem; }
 .trait-option { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .75rem; border-radius: .8rem; background: var(--canvas); border: 1px solid transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
-.trait-option:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+.trait-option[aria-pressed=true], .trait-option:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 .trait-option svg { height: .85rem; width: .85rem; flex-shrink: 0; color: var(--muted); }
 .trait-spoiler { border-color: #d89b49; }
 .trait-spoiler-note { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }

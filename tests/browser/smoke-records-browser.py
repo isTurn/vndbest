@@ -1,5 +1,6 @@
 """Records page mobile layout probe. Requires Vite on port 4178."""
 import json
+from diagnostics import smoke_browser
 from playwright.sync_api import sync_playwright
 
 SEED = """(() => {
@@ -11,8 +12,7 @@ SEED = """(() => {
   })));
 })()"""
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+with sync_playwright() as pw, smoke_browser(pw) as browser:
     failures = []
     for lang in ('zh', 'en', 'ja'):
         page = browser.new_page(is_mobile=True, has_touch=True)
@@ -48,7 +48,6 @@ with sync_playwright() as pw:
             print(lang, width, result)
             if result['scrollWidth'] > width or result['overflow'] or not result['noteVisible'] or result['topRows'] != 10:
                 failures.append((lang, width, result))
+            assert not failures, failures
         page.close()
-    browser.close()
-    assert not failures, failures
     print('ALL PASS')

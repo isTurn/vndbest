@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { createAsyncResource } from '../utils/asyncResource.js'
 
-const fields = 'id,title,alttitle,released,languages{lang,main},platforms,official,patch,freeware,notes,uncensored,minage,extlinks{url,label,name},images{url,dims,type,languages,sexual,thumbnail,thumbnail_dims},resolution,voiced,engine,media{medium,qty},producers{id,name,original},catalog'
+const fields = 'id,title,alttitle,released,vns{id,rtype},languages{lang,main},platforms,official,patch,freeware,notes,uncensored,minage,extlinks{url,label,name},images{url,dims,type,languages,sexual,thumbnail,thumbnail_dims},resolution,voiced,engine,media{medium,qty},producers{id,name,original},catalog'
 export const chineseLanguages = ['zh-Hans', 'zh-Hant', 'zh']
 export const isChineseRelease = release => release.languages?.some(l => chineseLanguages.includes(l?.lang || l))
 

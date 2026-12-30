@@ -112,7 +112,7 @@ export function useGlobalSearch(api, categories, normalize) {
     term.value = keyword.toLowerCase()
     const filter = ['search', '=', keyword]
     const params = {
-      vn: { results: 4, fields: 'id, title, alttitle, titles{lang,title}, image{url,thumbnail,sexual}, released, rating, length_minutes, developers{id}, staff{id,role,name,original}' },
+      vn: { results: 4, fields: 'id, title, alttitle, aliases, titles{lang,title,latin}, image{url,thumbnail,sexual}, released, rating, length_minutes, developers{id}, staff{id,role,name,original}' },
       releases: { results: 6, fields: releaseFields },
       characters: { results: 6, fields: characterFields }
     }

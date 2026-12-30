@@ -1,4 +1,5 @@
 <script setup>
+import DataConfirm from '@/components/DataConfirm.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -23,6 +24,7 @@ const { translateTagName } = useTranslation()
 const { showToast } = useToast()
 const { localItems, getLocalItem } = useLocalCollection()
 const w = useWords()
+const confirmation = ref()
 const { list: recent } = useRecentViews()
 const differences = ref(false)
 const dragging = ref('')
@@ -72,9 +74,11 @@ function changeLimit(event) {
   try { setCompareLimit(Number(event.target.value)) } catch { saveFailure() }
   event.target.value = String(picks.value.compareLimit)
 }
-function clearAll() {
-  if (!window.confirm(w('清空已选的对比作品？', 'Clear all selected titles?', '比較中の作品をすべて解除しますか？'))) return
+async function clearAll() {
+  const original = picks.value
+  if (!await confirmation.value.ask(w('清空已选的对比作品？', 'Clear all selected titles?', '比較中の作品をすべて解除しますか？'), undefined, true)) return
   try {
+    if (original !== picks.value) return
     clearComparison()
     input.value = ''
   } catch { saveFailure() }
@@ -195,6 +199,7 @@ const unique = computed(() => loaded.value.map((vn, index) => {
 
 <template>
   <ion-page class="page-wide">
+      <DataConfirm ref="confirmation" />
     <AppHeader mode="back" :title="w('作品对比','Compare novels','作品比較')">
       <template #actions>
         <button v-if="ids.length" class="flex items-center gap-1.5 p-2 text-xs font-medium text-[var(--muted)]" @click="clearAll">

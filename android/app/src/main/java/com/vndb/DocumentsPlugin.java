@@ -223,10 +223,20 @@ public class DocumentsPlugin extends Plugin {
     }
 
     private void share(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            Uri target = intent.getData();
+            if ("https".equals(target.getScheme()) && "vndb.org".equals(target.getHost()) && target.getPath() != null
+                    && target.getPath().matches("/[vrcspgi][1-9][0-9]{0,9}/?")) {
+                JSObject event = new JSObject();
+                event.put("text", "https://vndb.org" + target.getPath());
+                notifyListeners("sharedText", event, true);
+            }
+            return;
+        }
         if (intent != null && "com.vndb.OPEN".equals(intent.getAction())) {
             String path = intent.getStringExtra("path");
             intent.removeExtra("path");
-            if (path != null && path.matches("/(library|browse/image|records|list|discover|calendar|vn/v[0-9]+)?")) {
+            if (path != null && path.matches("/(library|browse/image|records|list|discover|calendar|translations|messages|offline|compare|vn/v[0-9]+)?")) {
                 JSObject shortcut = new JSObject();
                 shortcut.put("path", path);
                 notifyListeners("shortcut", shortcut, true);

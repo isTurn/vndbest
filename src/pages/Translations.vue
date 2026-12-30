@@ -1,4 +1,5 @@
 <script setup>
+import ReleaseAlerts from '@/components/ReleaseAlerts.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -132,6 +133,7 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
   <ion-page class="page-wide">
     <AppHeader mode="back" :title="w('汉化动态','Chinese releases','中国語版')">
       <template #actions>
+        <ReleaseAlerts />
         <button class="grid size-10 place-items-center" :disabled="busy" :aria-label="t('list.refresh')" @click="load()">
           <Icon icon="lucide:refresh-cw" class="size-4" :class="{ 'animate-spin': busy }" />
         </button>
@@ -222,6 +224,9 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
                 <span class="truncate">{{ v.alttitle || v.title || v.id }}</span>
                 <Icon icon="lucide:chevron-right" class="size-3 shrink-0" />
               </router-link>
+              <button class="track shrink-0" :aria-pressed="!!tracking.muted?.includes(v.id)" @click="toggle('muted', v.id)">
+                {{ tracking.muted?.includes(v.id) ? w('恢复提醒','Unmute','通知オン') : w('静音','Mute','通知オフ') }}
+              </button>
               <button class="track shrink-0" :aria-pressed="tracking.watch.includes(v.id)" @click="toggle('watch', v.id)">
                 <Icon icon="lucide:star" class="size-3.5" :class="{ 'fill-current': tracking.watch.includes(v.id) }" />
                 {{ tracking.watch.includes(v.id) ? w('已追踪','Tracking','追跡中') : w('追踪','Track','追跡') }}

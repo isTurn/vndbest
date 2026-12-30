@@ -30,7 +30,7 @@ function toggleHidden() {
   const before = picks.value
   const id = props.vn.id
   run(() => {
-    pick('skip', id)
+    pick('skip', id, props.vn)
     const after = picks.value
     if (!before.skip.includes(id)) {
       expanded.value = false
@@ -102,7 +102,7 @@ async function copyTitle() {
       <button :aria-pressed="tracked" :disabled="busy" @click="run(() => mark('watch',vn.id))">
         <Icon icon="lucide:languages" />{{ tracked ? w('已追踪汉化','Tracking','追跡中') : w('追踪汉化','Track Chinese','中国語版を追跡') }}
       </button>
-      <button :aria-pressed="liked" :disabled="busy" @click="run(() => pick('like',vn.id))">
+      <button :aria-pressed="liked" :disabled="busy" @click="run(() => pick('like',vn.id,vn))">
         <Icon icon="lucide:heart" :class="{ 'fill-current': liked }" />{{ liked ? w('已喜欢','Liked','いいね済み') : w('喜欢','Like','好き') }}
       </button>
       <button :aria-pressed="skipped" :disabled="busy" @click="toggleHidden">

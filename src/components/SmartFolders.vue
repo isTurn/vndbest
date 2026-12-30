@@ -1,7 +1,9 @@
 <script setup>
+import DataConfirm from '@/components/DataConfirm.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { usePlayLog } from '@/composables/usePlayLog'
 import { useWords } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { getImageAction } from '@/composables/usePrivacy'
@@ -18,6 +20,8 @@ const props = defineProps({
 const emit = defineEmits(['apply'])
 const { t } = useI18n()
 const w = useWords()
+const confirmation = ref()
+const { books } = usePlayLog()
 const router = useRouter()
 const { showToast } = useToast()
 // The parent remounts this panel on source/account changes. Never apply an old
@@ -49,10 +53,12 @@ function edit(rule) {
   drawOpen.value = false
   draft.value = rule ? { ...rule } : { id: null, source, name: '', status: null, folder: null, minRating: null, minVote: null, language: null, maxMinutes: null }
 }
-function commit(remove = false) {
+async function commit(remove = false) {
+  const original = draft.value
   if (props.disabled || !draft.value || !isCurrentAccountScope(scope)) return
-  if (remove && !window.confirm(w('只删除此规则？收藏不会被移除。', 'Delete this rule? Favorites will stay in your list.', 'このルールを削除しますか？作品はリストに残ります。'))) return
+  if (remove && !await confirmation.value.ask(w('只删除此规则？收藏不会被移除。', 'Delete this rule? Favorites will stay in your list.', 'このルールを削除しますか？作品はリストに残ります。'), undefined, true)) return
   try {
+    if (original !== draft.value || !isCurrentAccountScope(scope)) return
     const rules = readSmartFolders(scope)
     const rule = { ...draft.value, name: draft.value.name.trim() }
     for (const key of ['minRating', 'minVote', 'maxMinutes']) if (rule[key] === '') rule[key] = null
@@ -102,7 +108,7 @@ async function draw(all) {
       rows = await fetchDrawRows(getUserList, query, valid)
       if (!valid() || !rows) return
       if (label === null) {
-        rows = rows.filter(row => matchesSmartFolder(row, props.rule) && matchesCollectionText(row, props.searchText))
+        rows = rows.filter(row => matchesSmartFolder(row, props.rule, books.value) && matchesCollectionText(row, props.searchText))
       }
     }
     const chosen = pickRandomId(rows, label, getImageAction)
@@ -119,6 +125,7 @@ async function draw(all) {
 <template>
   <fieldset :disabled="disabled" class="panel min-w-0 space-y-2 text-xs">
     <div class="flex flex-wrap items-center gap-2">
+      <DataConfirm ref="confirmation" />
       <select class="control min-w-0 flex-1 basis-24" :aria-label="w('智能收藏夹', 'Smart folders', 'スマートフォルダー')" :value="rule?.id ?? ''" :disabled="failed"
         @change="draft = null; emit('apply', rules.find(r => r.id === Number($event.target.value)) || null)">
         <option value="">{{ w('智能收藏夹', 'Smart folders', 'スマートフォルダー') }}</option>
@@ -134,6 +141,16 @@ async function draw(all) {
       <p>{{ w('同时满足所有条件；缺少所需资料的作品会被排除。仅保存规则，不改动收藏或标签。', 'All conditions must match. Missing data is excluded. Rules do not change favorites or labels.', 'すべての条件を満たす作品が対象です。情報不足の作品は除外し、お気に入りやラベルは変更しません。') }}</p>
       <input v-model="draft.name" required maxlength="48" class="control w-full" :placeholder="w('规则名称', 'Rule name', 'ルール名')" :aria-label="w('规则名称', 'Rule name', 'ルール名')" />
       <div class="grid grid-cols-2 gap-3">
+        <label class="col-span-full">{{ w('附加条件','Extra condition','追加条件') }}
+          <select v-model="draft.special" class="control mt-1 w-full">
+            <option :value="undefined">—</option>
+            <option value="recent">{{ w('近 30 天新增','Added in last 30 days','過去30日に追加') }}</option>
+            <option value="missing">{{ w('暂无中文版','No Chinese edition','中国語版なし') }}</option>
+            <option value="stalled">{{ w('游玩中且超过 60 天未记录','Inactive for 60 days','60日以上プレイなし') }}</option>
+            <option value="unrated">{{ w('已通关未评分','Finished, unrated','クリア・未評価') }}</option>
+            <option value="continue">{{ w('有记录且未通关','Started, unfinished','プレイ中') }}</option>
+          </select>
+        </label>
         <label>{{ w('状态', 'Status', '状態') }}
           <select v-model="draft.status" class="control mt-1 w-full">
             <option :value="null">—</option>

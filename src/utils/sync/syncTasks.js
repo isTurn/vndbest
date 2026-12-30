@@ -162,7 +162,7 @@ export async function retryListTask(scope, selected, api, confirm, active = () =
       next = remove ? null : applyAction(row, action, [])
       const patch = remove ? null : diffEntry(row, next)
       if (remove || Object.keys(patch).length) {
-        if ((conflict || remove) && confirm?.({ id, action, conflict, remove }) !== true) return { status: 'cancelled' }
+        if ((conflict || remove) && await confirm?.({ id, action, conflict, remove }) !== true) return { status: 'cancelled' }
         if (!latest()) return stale
         const result = remove ? await api.deleteVnListItem(id) : await api.patchVnListItem(id, patch)
         if (!latest()) return stale

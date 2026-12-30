@@ -1,6 +1,7 @@
 """Check shared sheets and reading controls against synthetic public data."""
 from pathlib import Path
 import re
+from diagnostics import smoke_browser
 from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://127.0.0.1:4178'
@@ -27,6 +28,7 @@ def fixture(route):
                 'tag': [{'id': 'g1', 'name': 'Romance', 'vn_count': 20, 'category': 'cont', 'description': 'Tag description.'}]}
         route.fulfill(json={'results': data.get(resource, []), 'more': False})
     elif url.endswith('/v1/translate'):
+        assert 'Hidden text' not in route.request.post_data
         route.fulfill(json={'choices': [{'message': {'content': 'Translated profile.\n\nSecond paragraph.'}}]})
     elif url.startswith(BASE + '/'):
         route.continue_()
@@ -34,8 +36,7 @@ def fixture(route):
         route.abort()
 
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+with sync_playwright() as pw, smoke_browser(pw) as browser:
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     page.set_default_timeout(12000)
     page.add_init_script("localStorage.setItem('vndb_lang','en');localStorage.setItem('vndb_theme','light')")
@@ -60,6 +61,8 @@ with sync_playwright() as pw:
     assert scroll.evaluate('(el) => el.scrollTop') >= 190
     sheet.get_by_role('button', name='Translate', exact=True).click()
     expect(sheet.locator('.description-translated')).to_have_text('Translated profile.\n\nSecond paragraph.')
+    expect(sheet.locator('.reader-spoiler summary')).to_be_visible()
+    expect(sheet.locator('.reader-spoiler .description-prose')).to_be_hidden()
     sheet.get_by_role('button', name='Compare', exact=True).click()
     expect(sheet.locator('.description-prose').first).to_be_visible()
     expect(sheet.locator('.description-translated')).to_be_visible()
@@ -187,4 +190,30 @@ with sync_playwright() as pw:
     page.wait_for_function("!document.getElementById('app').inert")
     assert not errors, errors
     print('UI sheets, nested dialogs, translation, history, drag, responsive layout and filter drafts passed')
-    browser.close()
+
+    # Wallpaper blur and translucent panel blur are independent. The selected
+    # script and manual color should survive a reload without changing locale.
+    prefs = browser.new_page(viewport={'width': 390, 'height': 844})
+    prefs.on('pageerror', lambda error: errors.append(str(error)))
+    prefs.route('**/*', fixture)
+    prefs.add_init_script("""if (!localStorage.vndb_lang) {
+        localStorage.vndb_lang = 'zh'
+        localStorage.vndbest_display_v1 = JSON.stringify({dynamicColor:true, opacity:60})
+        localStorage.vndb_custom_bg = JSON.stringify({image:'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',opacity:50,blur:8})
+    }""")
+    prefs.goto(BASE + '/#/preferences', wait_until='domcontentloaded')
+    prefs.locator('#traditional').click()
+    expect(prefs.locator('html')).to_have_attribute('lang', 'zh-Hant')
+    expect(prefs.locator('.app-header')).to_contain_text('偏好與數據')
+    prefs.locator('#blur').evaluate("el => {el.value=14; el.dispatchEvent(new Event('input',{bubbles:true}))}")
+    prefs.locator('.colors button[title="海洋藍"]').click()
+    expect(prefs.locator('#dynamicColor')).not_to_be_checked()
+    prefs.reload(wait_until='domcontentloaded')
+    expect(prefs.locator('.colors button[title="海洋藍"]')).to_have_attribute('aria-pressed', 'true')
+    expect(prefs.locator('.app-custom-bg__image')).to_have_css('filter', 'blur(8px)')
+    expect(prefs.locator('.settings-grid .tool-panel').first).to_have_css('backdrop-filter', 'blur(14px)')
+    prefs.locator('#traditional').click()
+    expect(prefs.locator('.app-header')).to_contain_text('偏好与数据')
+    assert prefs.evaluate('localStorage.vndb_lang') == 'zh'
+    assert not errors, errors
+    print('Traditional UI, custom accents and independent wallpaper and panel blur passed')

@@ -1,5 +1,33 @@
+import { uiMessages } from './chineseUi.js'
 // Share a local vue-i18n scope between the detail card, report and poster.
 const text = {
+  draft: ['本次使用期间自动保留草稿','Draft kept for this session','このセッション中は下書きを保持します'],
+  dropDraft: ['放弃草稿','Discard draft','下書きを破棄'],
+  mood: ['心情','Mood','気分'],
+  tags: ['标签','Tags','タグ'],
+  routeStart: ['路线开始日','Route start','開始日'],
+  routeEnd: ['路线通关日','Route completed','クリア日'],
+  routeDetail: ['路线详情','Route details','ルート詳細'],
+  character: ['关联角色','Linked character','関連キャラクター'],
+  loadCast: ['读取无剧透角色','Load spoiler-free cast','ネタバレなしの登場人物を読み込む'],
+  ending: ['结局类型','Ending','エンディング'],
+  normal: ['普通结局','Normal ending','ノーマル'],
+  bad: ['坏结局','Bad ending','バッド'],
+  true: ['真结局','True ending','トゥルー'],
+  other: ['其他','Other','その他'],
+  up: ['上移路线','Move route up','上へ移動'],
+  down: ['下移路线','Move route down','下へ移動'],
+  progress: ['进度','Progress','進捗'],
+  loadFailed: ['读取失败，请重试','Could not load. Try again.','取得に失敗しました。再試行してください。'],
+  journalStatus: ['更新本地收藏状态','Update local list status','端末のリスト状態を変更'],
+  stall: ['设为搁置中','Mark as stalled','保留にする'],
+  playing: ['设为游玩中','Mark as playing','プレイ中にする'],
+  finish: ['设为已通关','Mark as finished','クリア済みにする'],
+  prompt: ['开始或通关时提示更新本地收藏','Suggest local list changes on start or completion','開始・クリア時に端末のリスト更新を提案'],
+  overallScore: ['作品评分','Title rating','作品評価'],
+  editDate: ['同时填写空缺的起止日期','Fill missing start and finish dates','未入力の開始日・終了日も記録'],
+  daySessions: ['计时片段','Timed intervals','計測区間'],
+  paused: ['已暂停','Paused','一時停止中'],
   journal: ['游玩记录', 'Play log', 'プレイ記録'],
   close: ['关闭', 'Close', '閉じる'],
   local: ['仅保存在本机。计时会持续到手动停止。', 'Saved on this device. Timers run until stopped.', 'この端末にのみ保存。停止するまで計測を続けます。'],
@@ -52,6 +80,6 @@ const text = {
   basis: ['通关按结束日或全路线完成日统计，无日期的通关仅计入总数。评分与十佳优先按评分日期归属，缺少日期时采用通关日期；均无日期则不计入年度。按整数部分分组。', 'Completions use finish or all-routes dates. Undated finishes only count in totals. Scores and rankings use vote dates, then completion dates as a fallback; undated ratings are excluded from annual results. Scores are grouped by integer part.', '終了日または全ルートクリア日で集計。日付なしのクリアは総数のみ。評価と順位は評価日を優先し、不明な場合はクリア日を使用。両方不明の評価は年間集計から除外し、評価は整数部で分類します。'],
   timeBasis: ['时长优先采用每日日志，无计时则按通关年计入个人时长投票。热力图显示有日志或通关的作品数。', 'Daily logs take priority. Otherwise personal length votes count in the finish year. Heat shows titles logged or finished each day.', '日別記録を優先し、計測がない作品はクリア年に個人の時間投票を集計します。色は日ごとの記録・クリア作品数を示します。']
 }
-export const messages = Object.fromEntries(['zh', 'en', 'ja'].map((locale, i) => [
+export const messages = uiMessages(Object.fromEntries(['zh', 'en', 'ja'].map((locale, i) => [
   locale, Object.fromEntries(Object.entries(text).map(([key, row]) => [key, row[i]]))
-]))
+])))

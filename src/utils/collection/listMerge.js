@@ -35,7 +35,8 @@ export function buildDiff(local, remote, base) {
         if (same(b[key],base[id][key])) choice[key] = 'local'
       }
     }
-    rows.push({ id, a, b, keys, choice, vn: (here || there).vn })
+    const conflict = !!(a && b && keys.some(key => !choice[key]))
+    rows.push({ id, a, b, keys, choice, conflict, vn: (here || there).vn })
   }
   return rows
 }
@@ -43,7 +44,10 @@ let database
 const db = () => database ??= openDB('vndbest.compare', 1, {
   upgrade(store) { store.createObjectStore('base') }
 }).catch(error => { database = undefined; throw error })
-export function log(scope) { return readJson(accountStorageKey('vndbest_sync_log',scope), []) }
+export function log(scope) {
+  const rows = readJson(accountStorageKey('vndbest_sync_log',scope), [])
+  return Array.isArray(rows) ? rows.filter(row => row?.id && Number.isFinite(row.time)) : []
+}
 function check(scope, active) {
   if (!isCurrentAccountScope(scope) || !active()) throw new Error('Changed')
 }
@@ -135,7 +139,9 @@ export async function applyRow(session, row, active) {
   base[row.id] = JSON.parse(JSON.stringify(target))
   await store.put('base', base, key)
   check(scope,active)
-  const record = { id: row.id, time: Date.now(), upload }
+  const record = { id: row.id, title: row.vn?.title?.slice(0, 160), time: Date.now(), upload,
+    uploaded: row.keys.filter(key => row.choice[key] === 'local'),
+    downloaded: row.keys.filter(key => row.choice[key] === 'remote') }
   localStorage.setItem(accountStorageKey('vndbest_sync_log',scope),JSON.stringify([record,...log(scope)].slice(0,100)))
 }
 export async function forgetMerge(scope) {

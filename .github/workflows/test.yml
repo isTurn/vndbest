@@ -5,8 +5,25 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - 'scripts/screenshots/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - 'scripts/screenshots/**'
+
+# A release calls this workflow with its original tag event. Never cancel a release check.
+concurrency:
+  group: vndbest-checks-${{ github.workflow }}-${{ github.ref_type == 'tag' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
 permissions:
   contents: read
@@ -14,16 +31,64 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.scope.outputs.android }}
+      browser: ${{ steps.scope.outputs.browser }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      # Compare the whole push or PR merge. Missing history, tags and manual runs default to all checks.
+      - name: Select checks for this change
+        id: scope
+        if: github.workflow == 'Tests and web build' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch'))
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git diff --no-renames --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-paths"; then
+            echo 'Base revision unavailable, running all checks.'
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/changed-paths" <<'PY'
+          import os, pathlib, sys
+          paths = pathlib.Path(sys.argv[1]).read_bytes().split(b'\0')
+          desktop = any(path.startswith(b'desktop/') or path == b'.github/workflows/test.yml' for path in paths)
+          android = browser = False
+          for path in filter(None, paths):
+              if path.startswith((b'docs/', b'scripts/screenshots/', b'desktop/')):
+                  continue
+              if b'/' not in path and path.endswith(b'.md'):
+                  continue
+              if path.startswith(b'android/') or path == b'scripts/check-android.mjs':
+                  android = True
+              elif path.startswith(b'tests/browser/') or path == b'scripts/test-browser.mjs':
+                  browser = True
+              elif not path.startswith(b'tests/'):
+                  android = browser = True
+                  break
+          if any(paths):
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+                  print('desktop=' + str(desktop).lower(), file=out)
+                  print('android=' + str(android).lower(), file=out)
+                  print('browser=' + str(browser).lower(), file=out)
+          PY
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
       - run: npm run verify
+      - uses: actions/setup-dotnet@v4
+        if: steps.scope.outputs.desktop != 'false'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Cross-compile Windows client
+        if: steps.scope.outputs.desktop != 'false'
+        run: dotnet build desktop/VNDBest.csproj -c Release -p:EnableWindowsTargeting=true
 
   android-debug:
+    needs: test
+    if: needs.test.outputs.android != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -57,8 +122,11 @@ jobs:
 
   browser-smoke:
     needs: test
+    if: needs.test.outputs.browser != 'false'
     # Playwright 1.60.0 尚不支持在 Ubuntu 26.04 上安装 Chromium 依赖。
     runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_VERSION: '1.60.0'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -69,8 +137,28 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-ubuntu-24.04-${{ runner.arch }}-${{ env.PLAYWRIGHT_VERSION }}
       - name: Install Playwright
+        shell: bash
         run: |
-          python -m pip install playwright==1.60.0
-          python -m playwright install --with-deps chromium
-      - run: npm run test:browser
+          mkdir -p .shots/ci-browser
+          python -m pip install "playwright==$PLAYWRIGHT_VERSION" 2>&1 | tee .shots/ci-browser/output.log
+          python -m playwright install --with-deps chromium 2>&1 | tee -a .shots/ci-browser/output.log
+      - name: Run browser scenarios
+        shell: bash
+        run: |
+          npm run test:browser 2>&1 | tee -a .shots/ci-browser/output.log
+      - name: Upload browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            .shots/ci-browser/output.log
+            .shots/ci-browser/failure.png

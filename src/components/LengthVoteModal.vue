@@ -808,7 +808,6 @@ function translateSyncError(code) {
 
 async function sync() {
   if (syncing.value || saving.value || !validate()) return
-  if (props.beforeSync && !props.beforeSync({ id: props.vnId, scope: editorScope, conflict: conflict.value, checked: mineLoaded.value && !mineLoading.value && !mineError.value })) return
   syncing.value = true
   syncErrorCode.value = ''
   feedback.value = ''
@@ -817,6 +816,10 @@ async function sync() {
   const scope = editorScope
   const submittedForm = JSON.stringify(form.value)
   try {
+    if (props.beforeSync) {
+      const approved = await props.beforeSync({ id, scope, conflict: conflict.value, checked: mineLoaded.value && !mineLoading.value && !mineError.value })
+      if (!approved || !isActive(request,id,scope) || submittedForm !== JSON.stringify(form.value)) return
+    }
     const entry = saveLengthVote(props.vnId, buildEntry(), editorScope)
     emit('saved', entry)
     pending.value = true

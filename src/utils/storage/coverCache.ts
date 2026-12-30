@@ -52,7 +52,8 @@ export async function fetchCover(url: string) {
     if (response.status !== 200 || response.data.length > 7000000) return
     image = new Blob([Uint8Array.from(atob(response.data), c => c.charCodeAt(0))], { type: response.headers['Content-Type'] || response.headers['content-type'] })
   } else {
-    const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000) })
+    const source = location.hostname === 'vndbest.localhost' ? url.replace('https://t.vndb.org/', '/api/cover/') : url
+    const response = await fetch(source, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000) })
     if (!response.ok) return
     image = await response.blob()
   }

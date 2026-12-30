@@ -1,4 +1,5 @@
-export const dashboardMessages = {
+import { uiMessages } from './chineseUi.js'
+export const dashboardMessages = uiMessages({
   zh: {
     layout: '自定义首页', drag: '拖动左侧手柄排序。关闭的模块不加载数据。',
     standard: '默认布局', compact: '精简', releases: '发售优先',
@@ -29,4 +30,4 @@ export const dashboardMessages = {
     failed: '読み込みに失敗しました', login: 'この検索を表示するにはログインしてください。', storage: '保存に失敗しました。空き容量を確認してください。',
     refresh: '更新', close: '閉じる', searchPage: '検索へ'
   }
-}
+})

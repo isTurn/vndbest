@@ -1,3 +1,4 @@
+import { uiMessages } from './chineseUi.js'
 import { useI18n } from 'vue-i18n'
 
 const messages = {
@@ -37,6 +38,7 @@ Object.assign(messages.zh, { manual: '自定义顺序', up: '向上移动', down
 Object.assign(messages.en, { manual: 'Custom order', up: 'Move up', down: 'Move down' })
 Object.assign(messages.ja, { manual: 'カスタム順', up: '上へ移動', down: '下へ移動' })
 
+const localized = uiMessages(messages)
 export function useDetailText() {
-  return useI18n({ useScope: 'local', messages }).t
+  return useI18n({ useScope: 'local', messages: localized }).t
 }

@@ -1,3 +1,5 @@
+import { options } from '../utils/storage/options'
+import { wifi } from '../utils/network'
 import { diskCover } from '../utils/storage/coverCache'
 import { reactive, onScopeDispose } from 'vue'
 
@@ -61,17 +63,20 @@ export function useImageLoader() {
   const urls = reactive(new Map())
   const pending = new Set()
   let disposed = false
-  function resolveCover(src) {
-    if (urls.has(src)) return urls.get(src)
-    if (pending.has(src)) return undefined
-    const task = diskCover(src, true)
-    if (!task) return src
-    pending.add(src)
+  function resolveCover(src, restricted) {
+    const key = restricted ? 'offline:' + src : src
+    const saved = urls.get(src)
+    if (saved?.startsWith('blob:')) return saved
+    if (urls.has(key)) return urls.get(key)
+    if (pending.has(key)) return undefined
+    const task = diskCover(src, !restricted)
+    if (!task) return restricted ? '' : src
+    pending.add(key)
     task.then(blob => {
-      pending.delete(src)
+      pending.delete(key)
       if (disposed) return
       if (blob && urls.size < 96) urls.set(src, URL.createObjectURL(blob))
-      else urls.set(src, src)
+      else urls.set(key, restricted ? '' : src)
     })
     // ion-img starts its IntersectionObserver when src becomes available.
     return undefined
@@ -123,8 +128,10 @@ export function useImageLoader() {
     }
     const fallback = thumbFallback(src)
     const use = fallback && fallback !== src && failedSrc[key] === src ? fallback : src
+    const restricted = options.wifiImages && !wifi.value && use.startsWith('https://')
     currentSrc[key] = use
-    return cacheable ? resolveCover(use) : use
+    if (!cacheable) return restricted ? '' : use
+    return resolveCover(use, restricted)
   }
 
   /** 图片加载成功 */

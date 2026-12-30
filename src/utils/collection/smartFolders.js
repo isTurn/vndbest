@@ -11,7 +11,7 @@ export function isValidSmartFolders(value) {
   if (!Array.isArray(value)) return false
   const ids = new Set(), names = new Set()
   for (const rule of value) {
-    if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).length !== fields.length ||
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule) || Object.keys(rule).some(key => key !== 'special' && !fields.includes(key)) ||
       !fields.every(key => Object.hasOwn(rule, key))) return false
     const { id, name, source, status, folder, minRating, minVote, language, maxMinutes } = rule
     if (!positive(id) || ids.has(id) || !['local', 'vndb'].includes(source) ||
@@ -19,7 +19,7 @@ export function isValidSmartFolders(value) {
       (status !== null && !(Number.isInteger(status) && status >= 1 && status <= 6)) ||
       (folder !== null && !(Number.isSafeInteger(folder) && folder > 7)) ||
       !score(minRating) || !score(minVote) || (language !== null && !smartLanguages.includes(language)) ||
-      (maxMinutes !== null && !positive(maxMinutes)) || !conditions.some(key => rule[key] !== null)) return false
+      (maxMinutes !== null && !positive(maxMinutes)) || (rule.special != null && !['recent','missing','stalled','unrated','continue'].includes(rule.special)) || (!rule.special && !conditions.some(key => rule[key] !== null))) return false
     ids.add(id)
     names.add(`${source}:${name}`)
   }
@@ -40,9 +40,15 @@ export function saveSmartFolders(scope, rules) {
 
 const hasLabel = (row, id) => id === null || row.labels?.some(label => Number(label.id) === id)
 
-export function matchesSmartFolder(row, rule) {
+export function matchesSmartFolder(row, rule, books = {}) {
   if (!rule) return true
   const vn = row.vn || {}
+  const book = books[row.id]
+  if (rule.special === 'recent' && !(row.added * 1000 > Date.now() - 30 * 86400000)) return false
+  if (rule.special === 'missing' && (!Array.isArray(vn.languages) || vn.languages.some(lang => lang.startsWith('zh')))) return false
+  if (rule.special === 'stalled' && (!hasLabel(row,1) || !(book?.updated && book.updated < Date.now() - 60 * 86400000))) return false
+  if (rule.special === 'unrated' && (row.vote || !hasLabel(row,2))) return false
+  if (rule.special === 'continue' && (!book || book.finished || hasLabel(row,2))) return false
   const { status, folder, minRating, minVote, language, maxMinutes } = rule
   if (!hasLabel(row, status) || !hasLabel(row, folder)) return false
   // VNDB stores both scores in tenths. Unknown metadata cannot satisfy a bound.

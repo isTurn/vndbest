@@ -3,14 +3,17 @@ import { snapshot } from '../storage/localArchive.js'
 import { checkData, validDay } from '../../composables/usePlayLog.js'
 import { isAccountStorageKey, LEGACY_FAVORITES_IMPORT_KEY, isLegacyFavoritesImportKey, captureAccountScope, accountStorageKey, isCurrentAccountScope } from '../storage/accountScope.js'
 import { isValidSmartFolders } from '../collection/smartFolders.js'
-import { validLinks } from '../collection/linkedEntries.js'
+import { linkId, validLinks } from '../collection/linkedEntries.js'
 import { DEFAULT_COMPARE_LIMIT, MAX_COMPARE_LIMIT, validCompareLimit } from '../collection/comparison.js'
+import { validGoal } from '../records/journalInsights.js'
 import { isValidAlerts } from '../search/savedSearchAlerts.js'
 
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
-export function backupBytes(data) {
+// Local compressed archives and their rollback snapshots have a separate decoded limit.
+export const MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
+export function backupBytes(data, limit = MAX_BACKUP_BYTES) {
   const bytes = new Blob([typeof data === 'string' ? data : JSON.stringify(data)]).size
-  if (bytes > MAX_BACKUP_BYTES) throw new Error('Backup exceeds 5 MB')
+  if (bytes > limit) throw new Error('Backup exceeds ' + (limit / 1048576) + ' MB')
   return bytes
 }
 
@@ -32,10 +35,10 @@ const lists = new Set(['vndb_local_favorites','vndb_local_folders','vndb_recent_
   'vndb_saved_searches','vndb_title_lang_priority','vndb_home_layout','vndbest_calendar_reminders'])
 export const BACKUP_KEYS = [...text, ...lists, 'vndb_length_votes','vndb_play_log','vndb_custom_bg','vndbest_display_v1','vndbest_shortcuts',
   'vndb_privacy_card_list','vndb_privacy_detail','vndb_privacy_screenshots','vndb_discover_preferences','vndbest_following_v1',
-  'vndbest_journal','vndbest_translations','vndbest_picks','vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts',...jsonScalars]
+  'vndbest_journal','vndbest_translations','vndbest_picks','vndbest_smart_folders','vndbest_linked_entries','vndb_saved_search_alerts','vndbest_play_goals',...jsonScalars]
 const series = key => /^vndb_series_order_v\d+$/.test(key)
-const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
-const scopedOnly = ['vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts']
+const scopedBases = ['vndb_local_favorites', 'vndb_local_folders', 'vndb_length_votes', 'vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts', 'vndbest_play_goals']
+const scopedOnly = ['vndbest_journal', 'vndbest_translations', 'vndbest_picks', 'vndbest_smart_folders', 'vndbest_linked_entries', 'vndb_saved_search_alerts', 'vndbest_play_goals']
 // 只包含所有账号共享的纯设备数据；账号私有、旧版未归属数据和账号混存数据都不在此层。
 const deviceSharedExclusions = new Set([...scopedBases, 'vndb_use_sandbox', 'vndbest_following_v1', LEGACY_FAVORITES_IMPORT_KEY])
 export const DEVICE_SHARED_KEYS = Object.freeze(BACKUP_KEYS.filter(key => !deviceSharedExclusions.has(key)))
@@ -121,7 +124,12 @@ function validate(storageKey, value) {
   const invalid = () => { throw new Error(`Invalid backup entry: ${storageKey}`) }
   if (!isBackupKey(storageKey)) throw new Error('Backup contains unsupported data')
   safeTree(value)
-  if (key === LEGACY_FAVORITES_IMPORT_KEY) {
+  if (key === 'vndbest_play_goals') {
+    if (!object(value)) invalid()
+    for (const [year, goals] of Object.entries(value)) {
+      if (!/^[0-9]{4}$/.test(year) || !Array.isArray(goals) || !goals.every(validGoal)) invalid()
+    }
+  } else if (key === LEGACY_FAVORITES_IMPORT_KEY) {
     if (value !== 1) invalid()
   } else if (text.has(key)) {
     if (typeof value !== 'string' || value.length > 256) invalid()
@@ -180,7 +188,24 @@ function validate(storageKey, value) {
   } else if (!object(value)) invalid()
   if (key === 'vndb_play_log' || key === 'vndbest_journal') checkData(value)
   if (key === 'vndbest_translations' && !['watch','seen','ignore','read'].every(name => strings(value[name]) && value[name].every(id => /^[vr]\d+$/.test(id)))) invalid()
+  if (key === 'vndbest_translations') {
+    optional(value, { baseline:ids => strings(ids) && ids.every(vnId), pendingAlerts:ids => strings(ids) && ids.every(id => /^r[0-9]+$/.test(id)),
+      muted:ids => strings(ids) && ids.every(vnId), rules:object, snapshots:object, events:Array.isArray, checked:nonnegative },invalid)
+    if (value.rules) optional(value.rules, { source:string, script:string, platform:string, full:boolean, noTrial:boolean },invalid)
+    for (const [id, signature] of Object.entries(value.snapshots || {})) {
+      if (!/^r[0-9]+$/.test(id) || !string(signature)) invalid()
+    }
+    for (const row of value.events || []) {
+      if (!object(row) || !/^r[0-9]+$/.test(row.id)) invalid()
+      optional(row, { title:string, released:string, time:nonnegative, platforms:strings, languages:strings, changed:boolean, official:boolean, patch:boolean },invalid)
+    }
+  }
   if (key === 'vndbest_picks') {
+    optional(value, { preferredTags:ids => strings(ids) && ids.every(id => /^g[0-9]+$/.test(id)), summaries:object }, invalid)
+    for (const [id, summary] of Object.entries(value.summaries || {})) {
+      if (!/^[vg][0-9]+$/.test(id) || !object(summary) || !string(summary.title)) invalid()
+      optional(summary, { time:nonnegative, image:image => object(image) && string(image.thumbnail) && image.thumbnail.startsWith('https://t.vndb.org/') }, invalid)
+    }
     const limit = value.compareLimit === undefined ? DEFAULT_COMPARE_LIMIT : value.compareLimit
     if (!validCompareLimit(limit) || value.compare?.length > limit) invalid()
   }
@@ -204,6 +229,7 @@ function validate(storageKey, value) {
     const range = (min, max) => n => finite(n) && n >= min && n <= max
     const columns = max => n => Number.isInteger(n) && (n === 0 || n >= 2 && n <= max)
     const fields = {
+      radius:range(0,28), blur:range(0,24), dynamicColor:boolean, traditional:boolean,
       density: name => ['compact','standard','comfortable'].includes(name),
       coverSize:range(75,125), columns:columns(6), tabletColumns:columns(10),
       coverTint:boolean, splitView:boolean, subtitles:boolean, personalRating:boolean,
@@ -211,7 +237,7 @@ function validate(storageKey, value) {
       accent: color => string(color) && /^#[a-f0-9]{6}$/i.test(color),
       black:boolean, reduce:boolean, haptic:boolean, rating:boolean, date:boolean, length:boolean, badges:boolean,
       tab: path => ['/list','/records','/translations','/discover'].includes(path),
-      dashboard: name => ['browse','collect','play','minimal'].includes(name)
+      dashboard: name => ['browse','collect','play','minimal','discover','tracking'].includes(name)
     }
     for (const [field, setting] of Object.entries(value)) {
       if (!Object.hasOwn(fields, field) || !fields[field](setting)) invalid()
@@ -223,9 +249,24 @@ function validate(storageKey, value) {
     optional(value, { opacity:v => finite(v) && v >= 0 && v <= 100, blur:v => finite(v) && v >= 0 && v <= 40 }, invalid)
   }
 }
-export function capture(storage = globalThis.localStorage) {
+export function estimateBackup(storage = globalThis.localStorage, scope = captureAccountScope()) {
+  const sizes = { device:0, shared:0, scope:0, background:0 }
+  const account = scope.account === 'unverified' ? new Set() : new Set(scopedKeys(scope))
+  for (const key of keysOf(storage)) {
+    const raw = storage.getItem(key)
+    if (raw == null) continue
+    const bytes = new Blob([raw]).size
+    sizes.device += bytes
+    if (account.has(key)) sizes.scope += bytes
+    if (isDeviceSharedKey(key)) sizes.shared += bytes
+    if (key === 'vndb_custom_bg') sizes.background = bytes
+  }
+  return sizes
+}
+export function capture(storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES, background = true) {
   const values = {}
   for (const key of keysOf(storage)) {
+    if (!background && key === 'vndb_custom_bg') continue
     const raw = storage.getItem(key)
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
@@ -233,18 +274,19 @@ export function capture(storage = globalThis.localStorage) {
     values[key] = ['vndb_play_log','vndbest_journal'].includes(backupBase(key)) ? { books: value.books, timer: null } : value
   }
   const data = { format:'vndbest-backup', version:1, createdAt:new Date().toISOString(), values }
-  backupBytes(data)
+  if (!background) data.omittedBackground = true
+  backupBytes(data, limit)
   return data
 }
 // Recovery snapshots are local-only, not an unchecked alternate import format.
-export function captureRaw(storage = globalThis.localStorage) {
+export function captureRaw(storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES) {
   const rawValues = Object.fromEntries([...keysOf(storage)].map(key => [key, storage.getItem(key)]).filter(([,value]) => value !== null))
   const data = { format:'vndbest-recovery', version:1, createdAt:new Date().toISOString(), rawValues }
-  backupBytes(data)
+  backupBytes(data, limit)
   return data
 }
 export function snapshotBackup(row) {
-  if (row.data?.format === 'vndbest-backup') return inspectBackup(row.data).data
+  if (row.data?.format === 'vndbest-backup') return inspectBackup(row.data, MAX_ARCHIVE_BYTES).data
   const values = {}
   const rawValues = row.data?.format === 'vndbest-recovery' ? row.data.rawValues : row.data
   for (const [key, raw] of Object.entries(rawValues || {})) if (isBackupKey(key)) {
@@ -254,22 +296,22 @@ export function snapshotBackup(row) {
       values[key] = value
     } catch { /* Raw damaged rows remain available through the recovery download. */ }
   }
-  return inspectBackup({ format:'vndbest-backup', version:1, createdAt:new Date(row.id).toISOString(), values }).data
+  return inspectBackup({ format:'vndbest-backup', version:1, createdAt:new Date(row.id).toISOString(), values }, MAX_ARCHIVE_BYTES).data
 }
-export function inspectBackup(raw) {
+export function inspectBackup(raw, limit = MAX_BACKUP_BYTES) {
   const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
-  const bytes = backupBytes(source)
+  const bytes = backupBytes(source, limit)
   const data = JSON.parse(source)
   if (data?.format !== 'vndbest-backup' || data.version !== 1 || !object(data.values)) throw new Error('Invalid backup file')
   const rows = Object.entries(data.values).map(([key, value]) => {
     validate(key, value)
     if (['vndb_play_log','vndbest_journal'].includes(backupBase(key))) data.values[key] = { books: value.books, timer: null }
-    return { key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(key === 'vndb_play_log' ? value.books : value).length : 1 }
+    return { key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(isJournal(key) ? value.books : value).length : 1 }
   })
   return { data, rows, bytes, createdAt:data.createdAt }
 }
 function combine(local, incoming) {
-  const id = item => typeof item === 'string' ? item.toLowerCase() : item.id
+  const id = item => typeof item === 'string' ? item.toLowerCase() : item.id ?? linkId(item)
   const records = new Map()
   for (const item of [...local, ...incoming]) {
     const key = id(item)
@@ -360,6 +402,16 @@ function mergeCollections(values, baseline) {
 function merge(storageKey, current, incoming) {
   const key = backupBase(storageKey)
   if (key === 'vndb_play_log' || key === 'vndbest_journal') return { books:{ ...incoming.books, ...current.books }, timer:current.timer || null }
+  if (key === 'vndbest_play_goals') {
+    const identity = goal => JSON.stringify([goal.name, goal.metric, goal.month, goal.target])
+    const years = { ...current }
+    for (const [year, goals] of Object.entries(incoming)) {
+      const local = current[year] || []
+      const known = new Set(local.map(identity))
+      years[year] = [...local, ...goals.filter(goal => !known.has(identity(goal)))]
+    }
+    return years
+  }
   if (key === 'vndbest_following_v1') {
     const accounts = { ...incoming, ...current }
     for (const id of Object.keys(current)) {
@@ -372,9 +424,12 @@ function merge(storageKey, current, incoming) {
   }
   if (key === 'vndbest_picks' || key === 'vndbest_translations') {
     const merged = { ...incoming, ...current }
+    if (key === 'vndbest_picks' && (incoming.summaries || current.summaries)) merged.summaries = { ...incoming.summaries, ...current.summaries }
+    if (key === 'vndbest_translations' && (incoming.snapshots || current.snapshots)) merged.snapshots = { ...incoming.snapshots, ...current.snapshots }
     for (const name of Object.keys(current)) {
       if (!Array.isArray(current[name]) || !Array.isArray(incoming[name])) continue
-      merged[name] = [...new Set([...current[name], ...incoming[name]])]
+      merged[name] = name === 'events' ? combine(current[name], incoming[name]).slice(0,300)
+        : [...new Set([...current[name], ...incoming[name]])]
     }
     if (key === 'vndbest_picks') {
       merged.compare = merged.compare.slice(0, MAX_COMPARE_LIMIT)
@@ -385,64 +440,6 @@ function merge(storageKey, current, incoming) {
   if (Array.isArray(current)) return combine(current, incoming)
   return object(current) ? { ...incoming, ...current } : current
 }
-export async function restore(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {
-  if (!['merge','replace'].includes(mode)) throw new Error('Invalid restore mode')
-  const { values } = inspectBackup(raw).data
-  const previous = new Map(), next = new Map()
-  const rawBefore = captureRaw(storage)
-  const baseline = new Map([...new Set([...keysOf(storage), ...Object.keys(values)])].map(key => [key, storage.getItem(key)]))
-  const identityKeys = ['vndb_api_token', 'vndb_user_id']
-  const identity = identityKeys.map(key => storage.getItem(key))
-  let log
-  try { log = JSON.parse(storage.getItem('vndb_play_log') || 'null') } catch { /* Damaged JSON can be replaced. */ }
-  if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
-  const collections = mode === 'merge' ? mergeCollections(values, baseline) : new Map()
-  for (const [key, before] of baseline) {
-    if (mode === 'replace' && backupBase(key) === 'vndbest_journal' && JSON.parse(before)?.timer) throw new Error('ACTIVE_TIMER')
-    let value = collections.has(key) ? collections.get(key) : values[key]
-    if (value === undefined && mode === 'merge') continue
-    if (mode === 'merge' && before != null && !collections.has(key)) {
-      try {
-        const current = text.has(key) ? before : JSON.parse(before)
-        validate(key, current)
-        value = merge(key, current, value)
-      } catch { throw new Error(`Damaged local data: ${key}. Use replace to recover.`) }
-    }
-    const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
-    if (before === after) continue
-    previous.set(key, before)
-    next.set(key, after)
-  }
-  if (next.size) {
-    const projected = { ...rawBefore.rawValues }
-    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
-    backupBytes({ ...rawBefore, rawValues:projected })
-    await saveSnapshot(rawBefore, 'before-restore')
-    // Check every owned key, including untouched/new keys and the active timer.
-    const currentKeys = keysOf(storage)
-    if ([...currentKeys].some(key => !baseline.has(key)) || [...baseline].some(([key, old]) => storage.getItem(key) !== old) ||
-      identityKeys.some((key, i) => storage.getItem(key) !== identity[i])) throw new Error('Local data changed. Retry.')
-  }
-  const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key,value)
-  const written = []
-  try {
-    // Free space before growing other keys. Undo in reverse to stay within the same quota.
-    const growth = ([key,value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
-    for (const [key,value] of [...next].sort((a,b) => growth(a)-growth(b))) {
-      write(key,value)
-      written.push(key)
-    }
-  } catch (error) {
-    const rollbackErrors = []
-    for (const key of written.reverse()) {
-      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
-    }
-    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause:error })
-    throw error
-  }
-  return { mode, keys:next.size }
-}
-
 export function scopedScope(scope) {
   if (!scope || !['production', 'sandbox'].includes(scope.environment) || !/^(device|u[0-9]+)$/.test(scope.account)) {
     throw new Error('Invalid backup scope')
@@ -453,11 +450,11 @@ export function scopedKeys(scope) {
   scopedScope(scope)
   return scopedBases.map(base => accountStorageKey(base, scope))
 }
-export function exportScopedBackup(scope = captureAccountScope(), storage = globalThis.localStorage) {
+export function exportScopedBackup(scope = captureAccountScope(), storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES) {
   scopedScope(scope)
   const values = {}
-  for (const base of scopedBases) {
-    const key = accountStorageKey(base, scope)
+  for (const key of scopedKeys(scope)) {
+    const base = backupBase(key)
     const raw = storage.getItem(key)
     if (raw == null) continue
     const value = text.has(base) ? raw : JSON.parse(raw)
@@ -466,12 +463,12 @@ export function exportScopedBackup(scope = captureAccountScope(), storage = glob
   }
   const data = { format: 'vndbest-scoped-backup', version: 1, environment: scope.environment, account: scope.account,
     createdAt: new Date().toISOString(), values }
-  backupBytes(data)
+  backupBytes(data, limit)
   return JSON.stringify(data)
 }
-export function inspectScopedBackup(raw, expectedScope = null) {
+export function inspectScopedBackup(raw, expectedScope = null, limit = MAX_BACKUP_BYTES) {
   const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
-  const bytes = backupBytes(source)
+  const bytes = backupBytes(source, limit)
   const data = JSON.parse(source)
   if (data?.format !== 'vndbest-scoped-backup' || data.version !== 1 || !object(data.values) ||
       !['production', 'sandbox'].includes(data.environment) || !/^(device|u[0-9]+)$/.test(data.account)) {
@@ -487,81 +484,13 @@ export function inspectScopedBackup(raw, expectedScope = null) {
     validate(key, value)
     if (backupBase(key) === 'vndbest_journal') value.timer = null
   }
-  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
+  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(isJournal(key) ? value.books : value).length : 1 }))
   return { data, rows, bytes, createdAt: data.createdAt, scope }
 }
-export async function restoreScoped(raw, mode = 'merge', expectedScope = captureAccountScope(), storage = globalThis.localStorage, saveSnapshot = snapshot) {
-  if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid restore mode')
-  scopedScope(expectedScope)
-  if (!isCurrentAccountScope(expectedScope)) throw new Error('Account or environment changed')
-  const { data } = inspectScopedBackup(raw, expectedScope)
-  if (data.environment !== expectedScope.environment || data.account !== expectedScope.account) throw new Error('Scope changed')
-  const values = data.values
-  const keys = scopedKeys(expectedScope)
-  const baseline = new Map(keys.map(key => [key, storage.getItem(key)]))
-  for (const [key, value] of Object.entries(values)) baseline.set(key, baseline.has(key) ? baseline.get(key) : null)
-  const allBaseline = new Map([...keysOf(storage), ...baseline.keys()].map(key => [key, storage.getItem(key)]))
-  const rawBefore = captureRaw(storage)
-  const identityKeys = ['vndb_api_token', 'vndb_user_id']
-  const identity = identityKeys.map(key => storage.getItem(key))
-  const collections = mode === 'merge' ? mergeCollections(values, allBaseline) : new Map()
-  const previous = new Map(), next = new Map()
-  for (const key of keys) {
-    const before = baseline.get(key)
-    if (mode === 'replace' && backupBase(key) === 'vndbest_journal' && JSON.parse(before)?.timer) throw new Error('ACTIVE_TIMER')
-    let value = collections.has(key) ? collections.get(key) : values[key]
-    if (value === undefined && mode === 'merge') continue
-    // For the device scope, an explicitly absent favorites/folders key must
-    // become an empty scoped collection instead of falling back to unowned legacy data.
-    if (value === undefined && mode === 'replace' && expectedScope.account === 'device' &&
-        (key === accountStorageKey('vndb_local_favorites', expectedScope) || key === accountStorageKey('vndb_local_folders', expectedScope))) {
-      value = []
-    }
-    if (mode === 'merge' && before != null && !collections.has(key)) {
-      try {
-        const current = text.has(key) ? before : JSON.parse(before)
-        validate(key, current)
-        value = merge(key, current, value)
-      } catch { throw new Error('Damaged local data. Use replace to recover.') }
-    }
-    const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
-    if (before === after) continue
-    previous.set(key, before)
-    next.set(key, after)
-  }
-  if (next.size) {
-    const projected = { ...rawBefore.rawValues }
-    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
-    backupBytes({ ...rawBefore, rawValues: projected })
-    await saveSnapshot(rawBefore, 'before-restore')
-    const currentKeys = keysOf(storage)
-    if ([...currentKeys].some(key => !allBaseline.has(key)) ||
-        [...allBaseline].some(([key, old]) => storage.getItem(key) !== old) ||
-        identityKeys.some((key, i) => storage.getItem(key) !== identity[i]) || !isCurrentAccountScope(expectedScope)) {
-      throw new Error('Local data changed. Retry.')
-    }
-  }
-  const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key, value)
-  const written = []
-  try {
-    const growth = ([key, value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
-    for (const [key, value] of [...next].sort((a, b) => growth(a) - growth(b))) {
-      write(key, value); written.push(key)
-    }
-  } catch (error) {
-    const rollbackErrors = []
-    for (const key of written.reverse()) {
-      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
-    }
-    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
-    throw error
-  }
-  return { mode, keys: next.size, scope: { environment: expectedScope.environment, account: expectedScope.account } }
-}
-
-export function exportDeviceSharedBackup(storage = globalThis.localStorage) {
+export function exportDeviceSharedBackup(storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES, background = true) {
   const values = {}
   for (const key of deviceSharedKeys(storage)) {
+    if (!background && key === 'vndb_custom_bg') continue
     const raw = storage.getItem(key)
     if (raw == null) continue
     const value = text.has(key) ? raw : JSON.parse(raw)
@@ -569,12 +498,13 @@ export function exportDeviceSharedBackup(storage = globalThis.localStorage) {
     values[key] = ['vndb_play_log','vndbest_journal'].includes(backupBase(key)) ? { books: value.books, timer: null } : value
   }
   const data = { format: 'vndbest-device-backup', version: 1, createdAt: new Date().toISOString(), values }
-  backupBytes(data)
+  if (!background) data.omittedBackground = true
+  backupBytes(data, limit)
   return JSON.stringify(data)
 }
-export function inspectDeviceBackup(raw) {
+export function inspectDeviceBackup(raw, limit = MAX_BACKUP_BYTES) {
   const source = typeof raw === 'string' ? raw : JSON.stringify(raw)
-  const bytes = backupBytes(source)
+  const bytes = backupBytes(source, limit)
   const data = JSON.parse(source)
   if (data?.format !== 'vndbest-device-backup' || data.version !== 1 || !object(data.values)) {
     throw new Error('Invalid device backup file')
@@ -584,65 +514,167 @@ export function inspectDeviceBackup(raw) {
     validate(key, value)
     if (['vndb_play_log','vndbest_journal'].includes(backupBase(key))) data.values[key] = { books: value.books, timer: null }
   }
-  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(value).length : 1 }))
+  const rows = Object.entries(data.values).map(([key, value]) => ({ key, count: Array.isArray(value) ? value.length : object(value) ? Object.keys(isJournal(key) ? value.books : value).length : 1 }))
   return { data, rows, bytes, createdAt: data.createdAt }
 }
-export async function restoreDeviceShared(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {
+
+export function isJournal(key) {
+  return ['vndb_play_log', 'vndbest_journal'].includes(backupBase(key))
+}
+
+function readValue(key, raw) {
+  if (raw == null) return undefined
+  const value = text.has(key) ? raw : JSON.parse(raw)
+  validate(key, value)
+  return value
+}
+
+function records(key, value) {
+  if (value == null) return new Map()
+  if (isJournal(key)) return new Map(Object.entries(value.books))
+  if (Array.isArray(value)) {
+    return new Map(value.map(row => [string(row) ? row.toLowerCase() : row.id ?? linkId(row), row]))
+  }
+  if (object(value)) return new Map(Object.entries(value))
+  return new Map([[key, value]])
+}
+
+export function difference(key, local, incoming, result) {
+  const current = records(key, local)
+  const remote = records(key, incoming)
+  const after = records(key, result)
+  const row = { key, local: current.size, incoming: remote.size, added: 0, changed: 0, removed: 0 }
+  for (const [id, value] of after) {
+    if (!current.has(id)) row.added++
+    else if (JSON.stringify(current.get(id)) !== JSON.stringify(value)) row.changed++
+  }
+  for (const id of current.keys()) if (!after.has(id)) row.removed++
+  if (isJournal(key)) {
+    row.books = [...new Set([...remote.keys(), ...current.keys()])].map(id => ({
+      id, title: remote.get(id)?.title || current.get(id)?.title || id,
+      local: current.get(id)?.updated, incoming: remote.get(id)?.updated,
+      inBackup: remote.has(id), inLocal: current.has(id),
+      same: JSON.stringify(current.get(id)) === JSON.stringify(remote.get(id))
+    }))
+  }
+  return row
+}
+
+// The UI and all three restore entry points share the exact same write plan.
+// Keep ownership checks and raw rollback data in the closure, outside Vue state.
+export function prepareRestore(raw, mode, {
+  format, owner, storage = globalThis.localStorage, limit = MAX_BACKUP_BYTES,
+  selected, selectedBooks
+} = {}) {
   if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid restore mode')
-  const { data } = inspectDeviceBackup(raw)
-  const values = data.values
-  const keys = new Set([...deviceSharedKeys(storage), ...Object.keys(values)])
-  const baseline = new Map([...keys].map(key => [key, storage.getItem(key)]))
-  const allBaseline = new Map([...keysOf(storage), ...baseline.keys()].map(key => [key, storage.getItem(key)]))
-  const rawBefore = captureRaw(storage)
-  const identityKeys = ['vndb_api_token', 'vndb_user_id']
-  const identity = identityKeys.map(key => storage.getItem(key))
-  let log
-  try { log = JSON.parse(storage.getItem('vndb_play_log') || 'null') } catch { /* Damaged JSON can be replaced. */ }
-  if (mode === 'replace' && log?.timer) throw new Error('ACTIVE_TIMER')
-  const previous = new Map(), next = new Map()
+  const scoped = format === 'vndbest-scoped-backup'
+  const shared = format === 'vndbest-device-backup'
+  if (scoped && !isCurrentAccountScope(scopedScope(owner))) throw new Error('Account or environment changed')
+  const { data } = scoped ? inspectScopedBackup(raw, owner, limit)
+    : shared ? inspectDeviceBackup(raw, limit) : inspectBackup(raw, limit)
+  const allowed = scoped ? scopedKeys(owner) : shared ? deviceSharedKeys(storage) : keysOf(storage)
+  const keys = new Set([...allowed, ...Object.keys(data.values)])
+  const baseline = new Map([...keysOf(storage), ...keys].map(key => [key, storage.getItem(key)]))
+  const identity = ['vndb_api_token', 'vndb_user_id'].map(key => [key, storage.getItem(key)])
+  const rawBefore = captureRaw(storage, MAX_ARCHIVE_BYTES)
+  const enabled = key => selected == null || selected.has(key)
+  const values = Object.fromEntries(Object.entries(data.values).filter(([key]) => enabled(key)))
+  const collections = mode === 'merge' ? mergeCollections(values, baseline) : new Map()
+  const next = new Map()
+  const rows = []
   for (const key of keys) {
-    let value = values[key]
-    if (value === undefined && mode === 'merge') continue
+    if (key === 'vndb_custom_bg' && data.omittedBackground === true && !Object.hasOwn(values,key)) continue
     const before = baseline.get(key)
-    if (mode === 'merge' && before != null) {
-      try {
-        const current = text.has(key) ? before : JSON.parse(before)
-        validate(key, current)
-        value = merge(key, current, value)
-      } catch { throw new Error(`Damaged local data: ${key}. Use replace to recover.`) }
+    const base = backupBase(key)
+    const incoming = data.values[key]
+    let value = collections.has(key) ? collections.get(key) : incoming
+    // A cleared guest collection needs an explicit empty array to prevent legacy fallback.
+    if (value === undefined && mode === 'replace' && scoped && owner.account === 'device' &&
+        ['vndb_local_favorites', 'vndb_local_folders'].includes(base)) value = []
+    if (before === null && value === undefined) continue
+    let current, damaged = false
+    try { current = readValue(key, before) } catch { damaged = true }
+    const apply = enabled(key) && (mode === 'replace' || value !== undefined)
+    if (apply) {
+      if (mode === 'replace' && isJournal(key)) {
+        let timer
+        try { timer = JSON.parse(before)?.timer } catch { /* malformed JSON can be replaced */ }
+        if (timer) throw new Error('ACTIVE_TIMER')
+      }
+      const ids = isJournal(key) && selectedBooks?.get(key)
+      if (damaged && (mode === 'merge' || ids)) throw new Error('Damaged local data: ' + key + '. Use replace to recover.')
+      if (mode === 'merge' && current !== undefined && !collections.has(key)) value = merge(key, current, value)
+      if (ids) {
+        const books = { ...current?.books }
+        for (const id of ids) {
+          if (!vnId(id)) throw new Error('Invalid book')
+          if (value?.books[id]) books[id] = value.books[id]
+          else if (mode === 'replace') delete books[id]
+        }
+        value = { books, timer: current?.timer || null }
+      }
+      if (value !== undefined) validate(key, value)
+      const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
+      if (before !== after) next.set(key, after)
     }
-    const after = value === undefined ? null : text.has(key) ? value : JSON.stringify(value)
-    if (before === after) continue
-    previous.set(key, before)
-    next.set(key, after)
+    const row = difference(key, current, incoming, apply ? value : current)
+    rows.push({ ...row, damaged, missing: incoming === undefined, writes: next.has(key) })
   }
-  if (next.size) {
-    const projected = { ...rawBefore.rawValues }
-    for (const [key, value] of next) { if (value === null) delete projected[key]; else projected[key] = value }
-    backupBytes({ ...rawBefore, rawValues: projected })
-    await saveSnapshot(rawBefore, 'before-restore')
-    const currentKeys = keysOf(storage)
-    if ([...currentKeys].some(key => !allBaseline.has(key)) ||
-        [...allBaseline].some(([key, old]) => storage.getItem(key) !== old) ||
-        identityKeys.some((key, i) => storage.getItem(key) !== identity[i])) {
-      throw new Error('Local data changed. Retry.')
+  const projected = { ...rawBefore.rawValues }
+  for (const [key, value] of next) {
+    if (value === null) delete projected[key]
+    else projected[key] = value
+  }
+  const projectedBytes = backupBytes({ ...rawBefore, rawValues: projected }, MAX_ARCHIVE_BYTES)
+  function verify() {
+    if ([...keysOf(storage)].some(key => !baseline.has(key)) ||
+        [...baseline, ...identity].some(([key, old]) => storage.getItem(key) !== old) ||
+        (scoped && !isCurrentAccountScope(owner))) throw new Error('Local data changed. Retry.')
+  }
+  let started = false
+  async function commit(saveSnapshot = snapshot) {
+    if (started) throw new Error('Restore already started')
+    started = true
+    if (next.size) {
+      verify()
+      await saveSnapshot(rawBefore, 'before-restore')
+      verify()
+      writeChanges(storage, next, baseline)
     }
+    const result = { mode, keys: next.size }
+    if (shared) result.scope = 'device'
+    if (scoped) result.scope = { environment: owner.environment, account: owner.account }
+    return result
   }
+  return { rows, projectedBytes, commit }
+}
+
+function writeChanges(storage, next, baseline) {
   const write = (key, value) => value == null ? storage.removeItem(key) : storage.setItem(key, value)
   const written = []
   try {
-    const growth = ([key, value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
+    // Release space first. Reverse that order on failure so rollback fits the quota.
+    const growth = ([key, value]) => (value?.length || 0) - (baseline.get(key)?.length || 0)
     for (const [key, value] of [...next].sort((a, b) => growth(a) - growth(b))) {
-      write(key, value); written.push(key)
+      write(key, value)
+      written.push(key)
     }
   } catch (error) {
-    const rollbackErrors = []
+    let incomplete = false
     for (const key of written.reverse()) {
-      try { write(key, previous.get(key)) } catch (failure) { rollbackErrors.push(failure) }
+      try { write(key, baseline.get(key)) } catch { incomplete = true }
     }
-    if (rollbackErrors.length) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
+    if (incomplete) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
     throw error
   }
-  return { mode, keys: next.size, scope: 'device' }
+}
+
+export async function restore(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {
+  return prepareRestore(raw, mode, { storage }).commit(saveSnapshot)
+}
+export async function restoreScoped(raw, mode = 'merge', expectedScope = captureAccountScope(), storage = globalThis.localStorage, saveSnapshot = snapshot) {
+  return prepareRestore(raw, mode, { format: 'vndbest-scoped-backup', owner: expectedScope, storage }).commit(saveSnapshot)
+}
+export async function restoreDeviceShared(raw, mode = 'merge', storage = globalThis.localStorage, saveSnapshot = snapshot) {
+  return prepareRestore(raw, mode, { format: 'vndbest-device-backup', storage }).commit(saveSnapshot)
 }

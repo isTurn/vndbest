@@ -3,6 +3,7 @@ import { vCoverTint } from '@/utils/coverTint'
 import SiteSearch from '@/components/detail/SiteSearch.vue'
 import RelatedNovels from '@/components/detail/RelatedNovels.vue'
 import NovelDescription from '@/components/detail/NovelDescription.vue'
+import NovelSummary from '@/components/detail/NovelSummary.vue'
 import NovelBasics from '@/components/detail/NovelBasics.vue'
 import ImageViewer from '@/components/detail/ImageViewer.vue'
 import EditionGroups from '@/components/detail/EditionGroups.vue'
@@ -26,6 +27,10 @@ import AppHeader from '@/components/AppHeader.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getSimilarVns } from '@/api/vndb'
+import AppSheet from '@/components/AppSheet.vue'
+import { bookKey } from '@/utils/storage/offline'
+import { archive } from '@/utils/storage/localArchive'
+const OfflineNovel = defineAsyncComponent(() => import('@/components/detail/OfflineNovel.vue'))
 import OfflineButton from '@/components/OfflineButton.vue'
 import FollowButton from '@/components/FollowButton.vue'
 import PlayLog from '@/components/PlayLog.vue'
@@ -54,6 +59,7 @@ import { useFavorites } from '@/composables/useFavorites'
 import { useRecentViews } from '@/composables/useRecentViews'
 import { useUlistStatus } from '@/composables/useUlistStatus'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
+import { useDescriptionTranslation, requestTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
 import { useVnLightbox } from '@/composables/useVnLightbox'
 import { useVnSections } from '@/composables/useVnSections'
@@ -80,13 +86,12 @@ onIonViewWillEnter(() => { detailActive.value = true })
 onIonViewWillLeave(() => {
   detailActive.value = false
   requests.invalidate()
-  if (showImageLightbox.value) closeLightbox(true)
+  if (showImageLightbox.value) closeLightbox()
   showEditModal.value = false
   showStatusActionSheet.value = false
   showLengthVote.value = false
   showSpoilerConfirm.value = false
   showTraitSpoilerConfirm.value = false
-  document.body.style.overflow = ''
 })
 onUnmounted(requests.invalidate)
 const router = useRouter()
@@ -94,6 +99,8 @@ const { t, locale } = useI18n()
 const { translateTagName, translateTraitName } = useTranslation()
 
 const vn = ref(null)
+const offlineBook = ref(null)
+let detailEnvironment
 const detailText = useDetailText()
 const { localItems } = useLocalCollection()
 const {
@@ -174,8 +181,6 @@ const showTraitSpoilerConfirm = ref(false)
 // 控制剧透警告确认弹窗的展示
 const showSpoilerConfirm = ref(false)
 
-const overlay = { ignoreNextPop: false }
-
 // 控制简介展开/收起
 const isDescriptionExpanded = ref(false)
 // 控制简介整块折叠（连翻译卡一起收起）—— 默认折叠
@@ -188,10 +193,8 @@ const showSeries = ref(false)
 const notesExpanded = ref(false)
 
 // 简介 AI 翻译状态
-const translatedDescription = ref('')
-const translationLoading = ref(false)
-const translationError = ref('')
-const translationSourceText = ref('')
+const translation = useDescriptionTranslation(() => vn.value?.description || '', locale, t, CapacitorHttp, requests.activeId)
+const { loading: translationLoading, reset: resetDescriptionTranslation } = translation
 
 // 相关作品：同人作开关（默认显示全部关联，包括非官方/同人作）
 const showDoujin = ref(true)
@@ -227,11 +230,11 @@ const showToast = (message, type = 'success') => {
 onUnmounted(() => clearTimeout(toastTimer))
 
 const {
-  showImageLightbox, lightboxImageIndex, lightboxImagesList, scrollContainer, ionContentRef,
+  showImageLightbox, lightboxImageIndex, lightboxImagesList, scrollContainer,
   handleLightboxReveal, canSaveCurrentLightboxImage, openLightbox, closeLightbox, savingImage,
   saveImageToPhone, handleScroll, nextImage, prevImage, zoom, handleTouchStart, handleTouchMove,
-  handleTouchEnd
-} = useVnLightbox({ getImageAction, privacySettings, t, showToast, overlay })
+  handleTouchEnd, selectImage
+} = useVnLightbox({ getImageAction, privacySettings, t, showToast })
 
 const {
   collectionEntry, collectionLoading, statusLoading, collectionLoaded, userLabels, userLabelsLoading,
@@ -399,17 +402,6 @@ const confirmSpoilerLevel = () => {
   showSpoilerConfirm.value = false
 }
 
-const handlePopState = () => {
-  if (overlay.ignoreNextPop) {
-    overlay.ignoreNextPop = false
-    return
-  }
-
-  if (showImageLightbox.value) {
-    closeLightbox(true)
-  }
-}
-
 function collectionChanged({ detail }) {
   invalidateSimilar()
   if (detail?.source !== 'vn-detail' && vn.value?.id && detail?.id === vn.value.id) {
@@ -419,12 +411,10 @@ function collectionChanged({ detail }) {
 }
 onMounted(() => {
   window.addEventListener('vndb:ulist-changed', collectionChanged)
-  window.addEventListener('popstate', handlePopState)
 })
 
 onUnmounted(() => {
   window.removeEventListener('vndb:ulist-changed', collectionChanged)
-  window.removeEventListener('popstate', handlePopState)
 })
 
 // 格式化时长（对齐 VNDB 官网风格：Medium (11h from 4 votes)）
@@ -476,26 +466,6 @@ const translateStaffRole = (role) => {
   return t(`metadata.staff_role.${role.toLowerCase()}`) || role
 }
 
-const getPlainTextFromBBCode = (text) => {
-  if (!text) return ''
-  return text
-    .replace(/\[quote\][\s\S]*?\[\/quote\]/gi, ' ')
-    .replace(/\[url=.*?\](.*?)\[\/url\]/gi, '$1')
-    .replace(/\[img\].*?\[\/img\]/gi, ' ')
-    .replace(/\[\/?.+?\]/g, ' ')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-const resetDescriptionTranslation = () => {
-  requests.invalidate('translation')
-  translatedDescription.value = ''
-  translationError.value = ''
-  translationLoading.value = false
-  translationSourceText.value = ''
-}
-
 const resetQuoteTranslations = () => {
   for (const id of Object.keys(quoteTranslations.value)) requests.invalidate(`quote:${id}`)
   quoteTranslations.value = {}
@@ -521,28 +491,8 @@ const translateQuote = async (quote) => {
   }
 
   try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      data: {
-        locale: locale.value,
-        messages: [
-          {
-            role: 'user',
-            content: sourceText
-          }
-        ]
-      }
-    })
-
+    const content = await requestTranslation(CapacitorHttp, locale.value, sourceText, t('vn.translation.empty'))
     if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) {
-      throw new Error(t('vn.translation.empty'))
-    }
-
     quoteTranslations.value = {
       ...quoteTranslations.value,
       [quote.id]: {
@@ -579,51 +529,6 @@ const translateQuote = async (quote) => {
   }
 }
 
-const translateDescription = async () => {
-  if (!requests.activeId()) return
-  const sourceText = getPlainTextFromBBCode(vn.value?.description || '')
-  if (!sourceText) return
-
-  if (translationLoading.value) return
-  const owns = requests.begin('translation', () => locale.value)
-
-  translationLoading.value = true
-  translationError.value = ''
-
-  try {
-    const response = await CapacitorHttp.post({
-      url: 'https://workers.hekinyan.vip/v1/translate',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      data: {
-        locale: locale.value,
-        messages: [
-          {
-            role: 'user',
-            content: sourceText
-          }
-        ]
-      }
-    })
-
-    if (!owns()) return
-    const content = response?.data?.choices?.[0]?.message?.content?.trim()
-    if (!content) {
-      throw new Error(t('vn.translation.empty'))
-    }
-
-    translatedDescription.value = content
-    translationSourceText.value = sourceText
-  } catch (err) {
-    if (!owns()) return
-    console.error('简介翻译失败:', err)
-    translationError.value = err?.response?.data?.error || err?.message || t('vn.translation.failed')
-  } finally {
-    if (owns()) translationLoading.value = false
-  }
-}
-
 // 翻译角色类型关系
 const translateCharRole = (role) => {
   return t(`metadata.role.${role.toLowerCase()}`) || role
@@ -641,6 +546,9 @@ const loadVnDetail = async (id) => {
   if (requests.activeId() !== id) return
   requests.invalidate()
   const owns = requests.begin('detail')
+  const environment = captureAccountScope().environment
+  detailEnvironment = environment
+  offlineBook.value = null
   if (vn.value?.id !== id) {
     setCrossSearchMode('title')
     showCrossSearch.value = route.query?.cross === '1'
@@ -670,7 +578,7 @@ const loadVnDetail = async (id) => {
   invalidateSimilar()
   try {
     const data = await getVnDetail(id)
-    if (!owns()) return
+    if (!owns() || captureAccountScope().environment !== environment) return
     if (data && data.results && data.results.length > 0) {
       vn.value = data.results[0]
       currentLoadedId.value = id
@@ -694,9 +602,9 @@ const loadVnDetail = async (id) => {
       collectionLoaded.value = false
       collectionLoading.value = true
       resetQuoteTranslations()
-      statsData.value = null
+      statsData.value = getCachedVnStats(id)
       statsError.value = ''
-      statsLoadedFor.value = ''
+      statsLoadedFor.value = statsData.value ? id : ''
       
       // 并发异步加载其余所有子选项卡数据，加快响应时间
       expandedReleaseGroups.value = new Set()
@@ -718,8 +626,16 @@ const loadVnDetail = async (id) => {
     }
   } catch (err) {
     if (!owns()) return
-    console.error('获取VN详情失败:', err)
-    error.value = translateError(err, t, 'list.error_fetching')
+    try {
+      const key = bookKey(id, environment)
+      const copy = await archive('books', 'get', key)
+      if (!owns() || captureAccountScope().environment !== environment) return
+      if (copy?.id === key && copy.title) {
+        offlineBook.value = { ...copy, id }
+        return
+      }
+    } catch { /* Show the original request failure if the archive is unavailable. */ }
+    if (owns()) error.value = translateError(err, t, 'list.error_fetching')
   } finally {
     if (owns()) loading.value = false
   }
@@ -750,10 +666,10 @@ const releaseLangOf = (rel) => {
   return (main && main.lang) || list[0]
 }
 
-// 分组排序：日语优先、中文第二，其余按版本数降序；无语言归到「其他版本」放最后
+// 分组排序：中文优先、日语第二，其余按版本数降序；无语言归到「其他版本」放最后
 const releaseGroupRank = (lang) => {
-  if (lang === 'ja') return 0
-  if (ZH_LANGS.includes(lang)) return 1
+  if (ZH_LANGS.includes(lang)) return 0
+  if (lang === 'ja') return 1
   return 2
 }
 
@@ -970,7 +886,7 @@ const crossSearchGroups = computed(() =>
     zhTitle: crossSearchZhTitle.value,
     // 只在「没手动挑标题」时让中文站优先用中文标题，与用户脚本一致
     preferZh: crossSearchMode.value === 'title' && !crossSearchPickedTitle.value
-  }), crossSearchKeyword.value)
+  }), crossSearchKeyword.value, crossSearchMode.value === 'title' && !crossSearchPickedTitle.value ? crossSearchTitles.value : [])
 )
 
 // 面板里最多再列 8 个候选标题（与脚本一致）
@@ -1069,7 +985,7 @@ watch(locale, () => {
 }, { flush: 'sync' })
 
 watch(() => privacySettings, () => {
-  if (showImageLightbox.value) closeLightbox(true)
+  if (showImageLightbox.value) closeLightbox()
 }, { deep: true, flush: 'sync' })
 
 // Account changes must also clear already-rendered private state, not only reject
@@ -1088,6 +1004,11 @@ const stopAccountScope = onAccountScopeChange(() => {
   showStatusActionSheet.value = false
   closeEditModal()
   currentLoadedId.value = null
+  if (offlineBook.value || detailEnvironment !== captureAccountScope().environment) {
+    offlineBook.value = null
+    if (requests.activeId()) loadVnDetail(requests.activeId())
+    return
+  }
   if (requests.activeId() === vn.value?.id) {
     loadCollectionStatus(vn.value.id)
     loadUserLabels()
@@ -1115,7 +1036,7 @@ onUnmounted(stopAccountScope)
       </button>
     </template>
   </AppHeader>
-  <ion-content ref="ionContentRef">
+  <ion-content>
   <div class="page-container space-y-4">
 
     <!-- 骨架屏 -->
@@ -1130,6 +1051,7 @@ onUnmounted(stopAccountScope)
       </div>
     </div>
 
+    <OfflineNovel v-else-if="offlineBook" :key="offlineBook.id" :book="offlineBook" @retry="retryLoad" />
     <!-- 错误处理 -->
     <div v-else-if="error || !vn" class="text-center py-12 text-sm text-neutral-400 dark:text-neutral-500">
       {{ error || t('vn.not_found') }}
@@ -1167,6 +1089,7 @@ onUnmounted(stopAccountScope)
           <div class="headline-facts">
             <button v-if="vn.rating" class="rating-link" @click="selectTab('stats')" :title="t('vn.tabs.stats')">
               <strong>{{ (vn.rating / 10).toFixed(2) }}</strong>
+              <span v-if="statsData?.averageRank">{{ t('vn.stats.rank', { rank: statsData.averageRank }) }}</span>
               <span class="stars" :style="{ '--score': vn.rating + '%' }" aria-hidden="true">★★★★★</span>
               <span v-if="vn.votecount != null">{{ t('vn.votes', { count: vn.votecount }) }}</span>
             </button>
@@ -1174,6 +1097,7 @@ onUnmounted(stopAccountScope)
             <time v-if="vn.released">{{ vn.released }}</time>
             <router-link v-for="d in vn.developers?.filter(row => row.id)" :key="d.id" :to="'/producer/' + d.id">{{ d.name }}</router-link>
           </div>
+          <NovelSummary :vn="vn" :releases="releases" :more="allReleasePages.more" />
           <LinkedWorks v-if="vn?.id" :vn-id="vn.id" />
         </div>
         <SiteSearch class="novel-search min-w-0 self-start"
@@ -1208,8 +1132,7 @@ onUnmounted(stopAccountScope)
       </div>
 
       <NovelDescription
-        :vn="vn" :translateDescription="translateDescription" :translationLoading="translationLoading"
-        :translatedDescription="translatedDescription" :translationError="translationError"
+        :vn="vn" :translation="translation"
         v-model:descriptionSectionOpen="descriptionSectionOpen"
         v-model:isDescriptionExpanded="isDescriptionExpanded" />
       <RelatedNovels
@@ -1246,7 +1169,7 @@ onUnmounted(stopAccountScope)
       <!-- 选项卡对应的内容区 -->
       <div class="space-y-4 pt-1">
         <!-- 1. 版本发行 Tab -->
-        <EditionGroups v-if="activeTab === 'releases'"
+        <EditionGroups :vn="vn" v-if="activeTab === 'releases'"
           :chineseOnly="chineseOnly" :toggleChinese="toggleChinese" :detailText="detailText"
           :visibleReleases="visibleReleases" :toggleCompare="toggleCompare" :releasePage="releasePage"
           :toggleAllReleaseGroups="toggleAllReleaseGroups" :allReleaseGroupsExpanded="allReleaseGroupsExpanded"
@@ -1302,81 +1225,17 @@ onUnmounted(stopAccountScope)
       </section>
     </div>
 
-    <!-- Teleport: 剧透防雷提示框 -->
-    <Teleport to="body">
-      <div 
-        v-if="showSpoilerConfirm"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in"
-        @click="showSpoilerConfirm = false"
-      >
-        <div 
-          class="w-full max-w-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-xl space-y-4"
-          @click.stop
-        >
-          <div class="flex items-center gap-2 text-red-600 dark:text-red-400">
-            <Icon icon="lucide:info" class="h-4 w-4" />
-            <h3 class="text-xs font-bold uppercase tracking-wider">{{ t('vn.spoiler_alert.title') }}</h3>
-          </div>
-          <p class="text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">
-            {{ t('vn.spoiler_alert.desc') }}
-          </p>
-          <div class="flex gap-2 justify-end text-xs">
-            <button
-              @click="showSpoilerConfirm = false"
-              class="h-7 px-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-600"
-            >
-              {{ t('vn.spoiler_alert.cancel') }}
-            </button>
-            <button
-              @click="confirmSpoilerLevel"
-              class="h-7 px-2.5 rounded-lg border border-transparent bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 active:bg-neutral-700 dark:active:bg-neutral-300"
-            >
-              {{ t('vn.spoiler_alert.confirm') }}
-            </button>
-          </div>
-        </div>
+    <AppSheet :open="showSpoilerConfirm || showTraitSpoilerConfirm" :title="t('vn.spoiler_alert.title')" size="small" @close="showSpoilerConfirm = showTraitSpoilerConfirm = false">
+      <p class="ui-sheet-scroll">{{ t('vn.spoiler_alert.desc') }}</p>
+      <div class="ui-sheet-footer">
+        <button class="ui-button" @click="showSpoilerConfirm = showTraitSpoilerConfirm = false">{{ t('vn.spoiler_alert.cancel') }}</button>
+        <button class="ui-button ui-button-primary" @click="showTraitSpoilerConfirm ? confirmTraitSpoilerLevel() : confirmSpoilerLevel()">{{ t('vn.spoiler_alert.confirm') }}</button>
       </div>
-    </Teleport>
-
-    <!-- Teleport: 角色特征剧透确认框 -->
-    <Teleport to="body">
-      <div
-        v-if="showTraitSpoilerConfirm"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-fade-in"
-        @click="showTraitSpoilerConfirm = false"
-      >
-        <div
-          class="w-full max-w-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-xl space-y-4"
-          @click.stop
-        >
-          <div class="flex items-center gap-2 text-red-600 dark:text-red-400">
-            <Icon icon="lucide:info" class="h-4 w-4" />
-            <h3 class="text-xs font-bold uppercase tracking-wider">{{ t('vn.spoiler_alert.title') }}</h3>
-          </div>
-          <p class="text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">
-            {{ t('vn.spoiler_alert.desc') }}
-          </p>
-          <div class="flex gap-2 justify-end text-xs">
-            <button
-              @click="showTraitSpoilerConfirm = false"
-              class="h-7 px-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-600"
-            >
-              {{ t('vn.spoiler_alert.cancel') }}
-            </button>
-            <button
-              @click="confirmTraitSpoilerLevel"
-              class="h-7 px-2.5 rounded-lg border border-transparent bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 active:bg-neutral-700 dark:active:bg-neutral-300"
-            >
-              {{ t('vn.spoiler_alert.confirm') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    </AppSheet>
 
     <!-- Teleport: 大图查看器 -->
     <ImageViewer
-      :showImageLightbox="showImageLightbox" :closeLightbox="closeLightbox" :handleTouchStart="handleTouchStart"
+      :selectImage="selectImage" :showImageLightbox="showImageLightbox" :closeLightbox="closeLightbox" :handleTouchStart="handleTouchStart"
       :handleTouchMove="handleTouchMove" :handleTouchEnd="handleTouchEnd" :saveImageToPhone="saveImageToPhone"
       :savingImage="savingImage" :canSaveCurrentLightboxImage="canSaveCurrentLightboxImage"
       :lightboxImagesList="lightboxImagesList" :prevImage="prevImage" :nextImage="nextImage"

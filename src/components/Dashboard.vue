@@ -1,4 +1,5 @@
 <script setup>
+import InboxFeed from './InboxFeed.vue'
 import { computed, ref, onBeforeUnmount } from 'vue'
 import { Icon } from '@iconify/vue'
 import { options } from '@/utils/storage/options'
@@ -60,6 +61,12 @@ const lists = computed(()=>{
 const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character' && row.extra?.birthday?.join?.('-')===day.value.slice(5).split('-').map(Number).join('-')))
 </script>
 <template>
+  <InboxFeed v-if="options.dashboard === 'tracking'" compact />
+  <div v-if="options.dashboard === 'discover'" class="panel tools flex flex-wrap justify-between gap-2">
+    <router-link to="/discover">{{ w('为你推荐','For you','おすすめ') }} ›</router-link>
+    <router-link to="/translations">{{ w('最新汉化','Chinese releases','中国語版') }} ›</router-link>
+    <router-link to="/calendar">{{ w('发售日历','Calendar','発売予定') }} ›</router-link>
+  </div>
   <section v-if="options.dashboard !== 'minimal'" class="dashboard">
     <div class="overview" :class="{ quiet: !totals.hours && !totals.last }">
       <router-link to="/records" class="month">
@@ -100,6 +107,7 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
       <router-link to="/translations">{{ w('汉化更新','Chinese releases','中国語版') }}</router-link>
     </div>
   </section>
+  <InboxFeed v-if="!['minimal','tracking'].includes(options.dashboard)" compact />
 </template>
 
 <style scoped>

@@ -1,3 +1,4 @@
+import { options as settings } from './storage/options'
 import { Network } from '@capacitor/network'
 import { ref } from 'vue'
 
@@ -12,7 +13,7 @@ function pump() {
   clearTimeout(timer)
   const connection = (navigator as Navigator & { connection?: { effectiveType?: string, saveData?: boolean } }).connection
   const slow = connection?.saveData || /2g|3g/.test(connection?.effectiveType || '')
-  const limit = slow ? 2 : 5
+  const limit = slow || settings.saver ? 2 : Math.floor(settings.concurrency)
   while (queue.length && running < limit) {
     const now = Date.now()
     const eligible = (job: Task) => !job.priority || running < limit - 1

@@ -4,17 +4,60 @@ import LanguageFlag from '@/components/LanguageFlag.vue'
 import AgeRating from '@/components/AgeRating.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
+import { computed, ref } from 'vue'
+import { useWords } from '@/composables/useWords'
+import { usePlayLog } from '@/composables/usePlayLog'
+import { useToast } from '@/composables/useToast'
 import { useRouter } from 'vue-router'
 import { parseBBCode } from '@/utils/description'
 const { t } = useI18n()
 const router = useRouter()
-defineProps([
+const props = defineProps([
+  'vn',
   'chineseOnly', 'toggleChinese', 'detailText', 'visibleReleases', 'toggleCompare',
   'releasePage', 'toggleAllReleaseGroups', 'allReleaseGroupsExpanded', 'releaseGroups',
   'toggleReleaseGroup', 'isReleaseGroupExpanded', 'getPlatformIcon', 'comparedIds',
   'openReleaseExtLink'
 ])
 const compared = defineModel('compared')
+const w = useWords()
+const { showToast } = useToast()
+const { books, updateBook } = usePlayLog()
+const platform = ref(''), kind = ref(''), origin = ref('')
+const savedPlatform = ref('')
+try { savedPlatform.value = localStorage.getItem('vndbest_release_platform') || '' } catch { /* session only */ }
+const platforms = computed(() => {
+  const codes = new Set(props.visibleReleases.flatMap(release => release.platforms || []))
+  if (platform.value) codes.add(platform.value)
+  return [...codes].sort((a, b) => Number(b === savedPlatform.value) - Number(a === savedPlatform.value) || a.localeCompare(b))
+})
+const kinds = computed(() => ({ trial: w('试玩版','Trial','体験版'), partial: w('部分版','Partial','部分版'), complete: w('完整版','Complete','完全版') }))
+const releaseType = release => release.vns?.find(vn => vn.id === props.vn.id)?.rtype
+const filtered = computed(() => props.releaseGroups.map(group => ({
+  ...group,
+  items: group.items.filter(release => {
+    if (platform.value && !release.platforms?.includes(platform.value)) return false
+    if (kind.value && releaseType(release) !== kind.value) return false
+    if (origin.value === 'patch') return !!release.patch
+    return !origin.value || release.official === (origin.value === 'official')
+  })
+})).filter(group => group.items.length))
+function savePlatform() {
+  savedPlatform.value = platform.value
+  try { localStorage.setItem('vndbest_release_platform', platform.value) } catch { /* session only */ }
+}
+const version = computed(() => books.value[props.vn.id]?.info?.version || '')
+const isBound = release => version.value.startsWith(release.id + ' · ')
+function bind(release) {
+  try {
+    const value = isBound(release) ? '' : release.id + ' · ' + (release.alttitle || release.title)
+    updateBook(props.vn, book => {
+      book.info ??= {}
+      book.info.version = value
+    })
+    showToast(w('已更新游玩记录','Play log updated','プレイ記録を更新しました'))
+  } catch { showToast(w('保存失败','Save failed','保存失敗'), 'error') }
+}
 </script>
 
 <template>
@@ -24,6 +67,24 @@ const compared = defineModel('compared')
         :class="chineseOnly ? 'bg-teal-700 text-white border-teal-700' : 'border-neutral-200 dark:border-neutral-700'">{{ detailText('chinese') }}</button>
       <span aria-live="polite">{{ detailText('loaded', { count: visibleReleases.length }) }}</span>
     </div>
+    <div v-if="visibleReleases.length" class="filter-row">
+      <select class="ui-button" v-model="platform" @change="savePlatform" :aria-label="t('vn.releases.platform')">
+        <option value="">{{ w('全部平台','All platforms','全機種') }}</option>
+        <option v-for="code in platforms" :key="code" :value="code">{{ code === savedPlatform ? '★ ' : '' }}{{ t('metadata.platform.' + code, code) }}</option>
+      </select>
+      <select class="ui-button" v-model="kind" :aria-label="w('版本类型','Edition','種類')">
+        <option value="">{{ w('全部版本','All editions','全バージョン') }}</option>
+        <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
+      </select>
+      <select class="ui-button" v-model="origin" :aria-label="w('来源','Source','提供元')">
+        <option value="">{{ w('全部来源','All sources','全提供元') }}</option>
+        <option value="official">{{ t('vn.releases.official') }}</option>
+        <option value="fan">{{ t('vn.releases.unofficial') }}</option>
+        <option value="patch">{{ t('release.patch') }}</option>
+      </select>
+      <button v-if="origin || platform || kind" class="ui-button" @click="origin = platform = kind = ''">{{ t('common.clear') }}</button>
+    </div>
+    <p v-if="version" class="ui-note">{{ w('游玩版本','Playing edition','プレイ中の版') }} · {{ version }}</p>
     <ReleaseCompare v-if="visibleReleases.length || compared.length" :selected="compared" @remove="toggleCompare" @clear="compared = []" />
     <div v-if="releasePage.loading && !visibleReleases.length" class="flex flex-col items-center justify-center py-10 gap-2">
       <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
@@ -32,6 +93,7 @@ const compared = defineModel('compared')
     <div v-else-if="!visibleReleases.length" class="text-center text-xs text-neutral-400 dark:text-neutral-500">
       <span v-if="!releasePage.error">{{ t('vn.releases.empty') }}</span>
     </div>
+    <p v-else-if="!filtered.length" class="ui-note">{{ w('已加载版本中没有匹配项','No matches in loaded editions','取得済みの版に該当なし') }}</p>
     <div v-else class="space-y-3">
       <!-- 分组工具行：说明 + 全部展开/收起 -->
       <div class="flex items-center justify-between px-0.5">
@@ -47,7 +109,7 @@ const compared = defineModel('compared')
 
       <!-- 同语言归为一组，可折叠 -->
       <div
-        v-for="group in releaseGroups"
+        v-for="group in filtered"
         :key="group.lang || '__none'"
         class="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden"
       >
@@ -104,9 +166,13 @@ const compared = defineModel('compared')
             </template>
             <span v-else class="text-neutral-700 dark:text-neutral-300">{{ t('metadata.gender.unknown') }}</span>
           </div>
-          <div v-if="rel.minage !== null" class="flex items-center gap-1">{{ t('vn.releases.age') }}: <AgeRating :minage="rel.minage" :uncensored="rel.uncensored" class="font-semibold" /></div>
+          <div v-if="rel.minage != null" class="flex items-center gap-1">{{ t('vn.releases.age') }}: <AgeRating :minage="rel.minage" :uncensored="rel.uncensored" class="font-semibold" /></div>
         </div>
 
+        <div class="flex items-center flex-wrap gap-2 ui-note">
+          <span v-if="releaseType(rel)">{{ kinds[releaseType(rel)] }}</span><span v-if="rel.patch">{{ t('release.patch') }}</span>
+          <button type="button" :aria-pressed="isBound(rel)" class="ui-button" @click.stop="bind(rel)">{{ isBound(rel) ? w('取消绑定','Unlink edition','解除') : w('设为游玩版本','Set as playing edition','プレイ版に設定') }}</button>
+        </div>
         <label class="inline-flex items-center gap-1.5 py-1.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer" @click.stop>
           <input type="checkbox" :checked="comparedIds.has(rel.id)" :disabled="compared.length >= 3 && !comparedIds.has(rel.id)" @change="toggleCompare(rel)" />
           {{ detailText('compare') }} · {{ rel.id }}
@@ -133,3 +199,8 @@ const compared = defineModel('compared')
     </div>
   </div>
 </template>
+
+<style scoped>
+.filter-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.filter-row select { min-width: 0; max-width: 100%; flex: 1 1 8rem; }
+</style>

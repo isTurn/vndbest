@@ -1,4 +1,5 @@
 <script setup>
+import { visibleDescription } from '@/utils/description'
 import AppSheet from '@/components/AppSheet.vue'
 import { ref, watch, onUnmounted } from 'vue'
 import { Icon } from '@iconify/vue'
@@ -90,10 +91,6 @@ function getCategoryClass(category) {
   return classes[category] || 'text-neutral-600 bg-neutral-50 border-neutral-200 dark:text-neutral-400 dark:bg-neutral-800 dark:border-neutral-700'
 }
 
-function cleanDescription(desc) {
-  if (!desc) return ''
-  return desc.replace(/\[\/?\w+.*?\]/g, '').trim()
-}
 
 function resetModal() {
   invalidate()
@@ -184,7 +181,7 @@ async function fetchPopularTags() {
                     </div>
                     <div v-if="tag.description" class="mt-0.5">
                       <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
-                        {{ cleanDescription(tag.description) }}
+                        {{ visibleDescription(tag.description) }}
                       </p>
                     </div>
                   </div>
@@ -229,7 +226,7 @@ async function fetchPopularTags() {
                     </div>
                     <div v-if="tag.description" class="mt-0.5">
                       <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
-                        {{ cleanDescription(tag.description) }}
+                        {{ visibleDescription(tag.description) }}
                       </p>
                     </div>
                   </div>

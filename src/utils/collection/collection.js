@@ -43,6 +43,9 @@ export function applyAction(item, action, labels) {
   const next = { ...item }
   let ids = (item.labels || []).map(l => Number(l.id)).filter(id => !isVotedLabel(id))
   switch (action.type) {
+    case 'vote':
+      next.vote = action.vote
+      break
     case 'edit':
       Object.assign(next, action.fields)
       ids = action.ids
