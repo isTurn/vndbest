@@ -389,6 +389,7 @@ test('private storage and length safety regressions', async t => {
     let source = descriptor.scriptSetup.content
       .replace("import { Icon } from '@iconify/vue'", '')
       .replace("import LanguageFlag from '@/components/LanguageFlag.vue'", '')
+      .replace("import AppSheet from '@/components/AppSheet.vue'", '')
       .replace('watch, onUnmounted', 'watch')
     source = `const onUnmounted = () => {};\n${source}`
     // Keep real state/watch code, replacing only transport/UI dependencies and compiler macros.

@@ -239,7 +239,7 @@ const {
   statusOptions, loadCollectionStatus, handleMultipleLabelsChange, showEditModal, editSaving,
   editForm, hoverVote, setVote, clearVote, normalizeVoteInput, toggleEditModalLabel, formattedVote,
   openEditModal, closeEditModal, saveEditForm
-} = useVnCollection({ requests, vn, router, t, setStatusLabels, showToast, showImageLightbox, overlay })
+} = useVnCollection({ requests, vn, router, t, setStatusLabels, showToast })
 
 const toggleCharExpansion = (id) => {
   if (expandedCharIds.value.has(id)) {
@@ -402,11 +402,6 @@ const confirmSpoilerLevel = () => {
 const handlePopState = () => {
   if (overlay.ignoreNextPop) {
     overlay.ignoreNextPop = false
-    return
-  }
-
-  if (showEditModal.value) {
-    closeEditModal(true)
     return
   }
 

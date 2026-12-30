@@ -1,0 +1,190 @@
+"""Check shared sheets and reading controls against synthetic public data."""
+from pathlib import Path
+import re
+from playwright.sync_api import expect, sync_playwright
+
+BASE = 'http://127.0.0.1:4178'
+VN = {'id': 'v17', 'title': 'Fixture novel', 'titles': [], 'image': None, 'released': '2024-01-01',
+      'rating': 80, 'tags': [], 'languages': ['en'], 'description': 'A novel description.'}
+TRAITS = [{'id': 'i1', 'name': 'Long Hair', 'group_name': 'Hair', 'spoiler': 0, 'sexual': False},
+          {'id': 'i2', 'name': 'Secret', 'group_name': 'Personality', 'spoiler': 2, 'sexual': False}]
+CHARACTER = {'id': 'c1', 'name': 'Fixture character', 'original': 'Test character', 'sex': ['f', 'f'],
+             'vns': [], 'traits': TRAITS, 'description': '[b]Profile[/b]\n\n' + 'A long paragraph.\n\n' * 50 + '[spoiler]Hidden text[/spoiler]'}
+
+
+def fixture(route):
+    url = route.request.url
+    if url.startswith((BASE + '/api/vndb/', 'https://api.vndb.org/kana/')):
+        resource = url.split('?')[0].split('/')[-1]
+        if resource == 'ulist':
+            route.fulfill(json={'results': [{'id': 'v17', 'vn': VN, 'labels': [{'id': 2, 'label': 'Finished'}], 'vote': 80, 'notes': ''}], 'more': False})
+            return
+        if resource in ('ulist_labels', 'authinfo'):
+            route.fulfill(json={'labels': [], 'id': 'u999999', 'permissions': ['listread', 'listwrite']})
+            return
+        data = {'character': [CHARACTER], 'vn': [VN],
+                'trait': [{**TRAITS[0], 'char_count': 42, 'description': '[b]Trait explanation[/b]'}],
+                'tag': [{'id': 'g1', 'name': 'Romance', 'vn_count': 20, 'category': 'cont', 'description': 'Tag description.'}]}
+        route.fulfill(json={'results': data.get(resource, []), 'more': False})
+    elif url.endswith('/v1/translate'):
+        route.fulfill(json={'choices': [{'message': {'content': 'Translated profile.\n\nSecond paragraph.'}}]})
+    elif url.startswith(BASE + '/'):
+        route.continue_()
+    else:
+        route.abort()
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page(viewport={'width': 390, 'height': 844})
+    page.set_default_timeout(12000)
+    page.add_init_script("localStorage.setItem('vndb_lang','en');localStorage.setItem('vndb_theme','light')")
+    page.route('**/*', fixture)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(BASE + '/#/character/c1', wait_until='domcontentloaded')
+    opener = page.get_by_role('button', name='Description', exact=True)
+    opener.click()
+    sheet = page.locator('.ui-sheet').first
+    expect(sheet).to_be_visible()
+    page.wait_for_function("document.getElementById('app').inert")
+    expect(sheet.locator('.description-prose strong')).to_have_text('Profile')
+    # Each section owns its scroll container, switching cannot move the other one.
+    scroll = sheet.locator('[data-description-scroll]')
+    scroll.evaluate('(el) => el.scrollTop = 200')
+    sheet.get_by_role('button', name=re.compile(r'^Traits')).click()
+    page.wait_for_function("document.querySelector('.character-traits').getBoundingClientRect().height > 0")
+    expect(sheet.locator('.trait-option')).to_have_count(1)
+    expect(sheet.locator('.trait-summary')).to_contain_text('hidden 1')
+    sheet.get_by_role('button', name='Description', exact=True).click()
+    assert scroll.evaluate('(el) => el.scrollTop') >= 190
+    sheet.get_by_role('button', name='Translate', exact=True).click()
+    expect(sheet.locator('.description-translated')).to_have_text('Translated profile.\n\nSecond paragraph.')
+    sheet.get_by_role('button', name='Compare', exact=True).click()
+    expect(sheet.locator('.description-prose').first).to_be_visible()
+    expect(sheet.locator('.description-translated')).to_be_visible()
+    sheet.get_by_role('button', name=re.compile(r'^Traits')).click()
+    sheet.locator('.trait-option').click()
+    expect(page.locator('.ui-sheet')).to_have_count(2)
+    nested = page.locator('.ui-sheet').last
+    expect(nested).to_contain_text('Trait explanation')
+    page.wait_for_function("document.querySelector('.ui-sheet').inert")
+    nested.locator('button').last.focus()
+    page.keyboard.press('Tab')
+    expect(nested.locator('button').first).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(page.locator('.ui-sheet')).to_have_count(1)
+    page.wait_for_function("!document.querySelector('.ui-sheet').inert")
+    # Spoiler confirmation closes independently, without changing visible content.
+    sheet.get_by_role('button', name='Major', exact=True).click()
+    expect(page.locator('.ui-sheet')).to_have_count(2)
+    page.go_back()
+    expect(page.locator('.ui-sheet')).to_have_count(1)
+    expect(sheet.locator('.trait-option')).to_have_count(1)
+    for width, height in [(320, 640), (844, 390), (1180, 820)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        page.wait_for_timeout(250)
+        bounds = sheet.bounding_box()
+        assert bounds['x'] >= 0 and bounds['y'] >= 0, bounds
+        assert bounds['x'] + bounds['width'] <= width + 1, bounds
+        assert bounds['y'] + bounds['height'] <= height + 1, bounds
+        assert sheet.evaluate('(el) => el.scrollWidth <= el.clientWidth'), (width, height)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.evaluate("document.documentElement.classList.add('dark')")
+    page.wait_for_timeout(250)
+    background = sheet.evaluate('(el) => getComputedStyle(el).backgroundColor')
+    assert background != 'rgb(255, 255, 255)', background
+    Path('.shots/ui-review').mkdir(parents=True, exist_ok=True)
+    page.screenshot(path='.shots/ui-review/character-traits-dark.png')
+    page.evaluate("document.documentElement.classList.remove('dark')")
+    page.wait_for_timeout(200)
+    page.screenshot(path='.shots/ui-review/character-traits-light.png')
+    # Dragging the grip closes the top sheet and restores the background.
+    grip = sheet.locator('.ui-sheet-grip').bounding_box()
+    page.mouse.move(grip['x'] + 40, grip['y'] + 8)
+    page.mouse.down()
+    page.mouse.move(grip['x'] + 40, grip['y'] + 115, steps=6)
+    page.mouse.up()
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!document.getElementById('app').inert && !history.state?.vndbestOverlay")
+    assert page.url.endswith('/#/character/c1')
+    # Browser Back dismisses a sheet before leaving the page.
+    opener.click()
+    expect(page.locator('.ui-sheet')).to_have_count(1)
+    page.wait_for_function("!!history.state?.vndbestOverlay")
+    page.go_back()
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    assert page.url.endswith('/#/character/c1')
+    page.wait_for_function("!document.getElementById('app').inert")
+    opener.click()
+    expect(page.locator('.ui-sheet')).to_have_count(1)
+    page.wait_for_function("!!history.state?.vndbestOverlay")
+    page.evaluate("(() => {const handlers = []; document.dispatchEvent(new CustomEvent('ionBackButton', {detail: {register(priority, callback) {handlers.push([priority, callback])}}})); handlers.sort((a,b) => b[0]-a[0])[0][1]()})()")
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    # A nested sheet can navigate to related characters without racing history.back.
+    opener.click()
+    sheet.get_by_role('button', name=re.compile(r'^Traits')).click()
+    sheet.locator('.trait-option').click()
+    page.locator('.ui-sheet').last.locator('.ui-sheet-footer button').click()
+    page.wait_for_url('**/#/browse/characters?trait=i1')
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!document.getElementById('app').inert")
+    # Selection is draft-only until Confirm, with a stable footer on a short viewport.
+    page.goto(BASE + '/#/browse/characters', wait_until='domcontentloaded')
+    page.locator('.filter-actions button').first.click()
+    # Select menus support keyboard navigation and preserve focus on selection.
+    select = page.locator('.choice-grid [aria-haspopup="listbox"]').first
+    select.focus()
+    page.keyboard.press('ArrowDown')
+    expect(page.get_by_role('listbox')).to_be_visible()
+    page.keyboard.press('End')
+    page.keyboard.press('Enter')
+    expect(page.get_by_role('listbox')).to_have_count(0)
+    expect(select).to_be_focused()
+    page.locator('.choice-grid button').filter(has_text='Trait').click()
+    expect(page.locator('.ui-filter-list')).to_be_visible()
+    page.locator('.ui-filter-list button').filter(has_text='Long Hair').click()
+    expect(page.locator('.ui-filter-selection')).to_contain_text('Long Hair')
+    page.get_by_role('dialog').get_by_role('button', name='Close', exact=True).click()
+    expect(page.locator('.selected-chip')).to_have_count(0)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    page.locator('.choice-grid button').filter(has_text='Trait').click()
+    page.locator('.ui-filter-list button').filter(has_text='Long Hair').click()
+    page.get_by_role('dialog').locator('.ui-sheet-footer button').last.click()
+    expect(page.locator('.selected-chip')).to_have_count(1)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    page.locator('.selected-chip-name').click()
+    expect(page.locator('.ui-sheet')).to_contain_text('Trait explanation')
+    page.keyboard.press('Escape')
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    page.locator('.selected-chip-remove').click()
+    expect(page.locator('.selected-chip')).to_have_count(0)
+    # Saving a search starts at the input rather than the close button.
+    page.locator('.filter-actions button').filter(has_text='Save').click()
+    expect(page.locator('[data-autofocus]')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    # Collection editing owns one history entry, including after an async import.
+    page.evaluate("localStorage.setItem('vndb_api_token','synthetic-ui-test-token');localStorage.setItem('vndb_user_id','u999999')")
+    page.goto(BASE + '/?ui-account=1#/vn/v17', wait_until='domcontentloaded')
+    edit = page.locator('.status-edit')
+    edit.click()
+    expect(page.locator('.ui-sheet')).to_be_visible()
+    page.wait_for_function("!!history.state?.vndbestOverlay")
+    page.keyboard.press('Escape')
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    page.wait_for_function("!history.state?.vndbestOverlay")
+    assert not page.evaluate("!!history.state?.vnEditModal")
+    assert page.url.endswith('#/vn/v17')
+    edit.click()
+    page.wait_for_function("!!history.state?.vndbestOverlay")
+    page.go_back()
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    assert page.url.endswith('#/vn/v17')
+    page.wait_for_function("!document.getElementById('app').inert")
+    assert not errors, errors
+    print('UI sheets, nested dialogs, translation, history, drag, responsive layout and filter drafts passed')
+    browser.close()

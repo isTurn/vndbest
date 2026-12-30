@@ -173,6 +173,15 @@ const fields = computed(() => [
   const values = loaded.value.map(vn => format === 'rating' ? [vn.rating, vn.votecount].join(':') : format(vn) || '')
   return new Set(values).size > 1
 }))
+function fieldDiffers(format) {
+  if (!ready.value) return false
+  return new Set(works.value.map(vn => {
+    if (!vn) return null
+    if (format === 'rating') return JSON.stringify([vn.rating, vn.votecount])
+    if (format === 'tags') return JSON.stringify(tags(vn).map(tag => tag.id).sort())
+    return format(vn) || ''
+  })).size > 1
+}
 function highest(field) {
   const values = loaded.value.map(vn => vn[field]).filter(Number.isFinite)
   return new Set(values).size > 1 ? Math.max(...values) : null
@@ -256,7 +265,7 @@ const unique = computed(() => loaded.value.map((vn, index) => {
                 </div>
                 <template v-if="details.has(id)">
                   <PrivacyImage :image="details.get(id).image" class="cover" />
-                  <router-link :to="'/vn/' + id" class="block px-2 pt-3 font-semibold wrap-anywhere">{{ title(details.get(id)) }}</router-link>
+                  <router-link :to="'/vn/' + id" class="block px-2 pt-3 font-semibold wrap-anywhere" :title="title(details.get(id))">{{ title(details.get(id)) }}</router-link>
                 </template>
                 <div v-else-if="loading" class="cover mx-auto animate-pulse bg-[var(--line)]"></div>
                 <button v-else class="my-4 px-2 py-3 text-xs text-[var(--accent-ink)]" @click="reload++">
@@ -266,7 +275,7 @@ const unique = computed(() => loaded.value.map((vn, index) => {
               <template v-if="ids.length >= 2 && loaded.length">
                 <template v-for="[name, icon, format] in fields" :key="name">
                   <h3><span><Icon :icon="'lucide:' + icon" />{{ name }}</span></h3>
-                  <div v-for="(vn, i) in works" :key="ids[i]" class="cell">
+                  <div v-for="(vn, i) in works" :key="ids[i]" class="cell" :aria-label="name + ' · ' + (vn ? title(vn) : ids[i])" :class="{ 'cell-different': fieldDiffers(format) }">
                     <span v-if="!vn" class="text-[var(--muted)]">—</span>
                     <template v-else-if="format === 'rating'">
                       <strong class="text-base" :class="{ best: ready && vn.rating && vn.rating === best.rating }">{{ vn.rating ? (vn.rating / 10).toFixed(2) : '—' }}</strong>
@@ -335,4 +344,8 @@ const unique = computed(() => loaded.value.map((vn, index) => {
 @media (max-height: 32rem) { .cover { display: none; } .compare .matrix { max-height: 65dvh; } }
 .chip { padding: .25rem .5rem; border-radius: .5rem; font-size: .75rem; background: var(--accent-soft); color: var(--accent-ink); overflow-wrap: anywhere; }
 .cell .chip { background: var(--canvas); color: var(--muted); }
+.columns .cell-different { box-shadow: inset 0 3px 0 var(--accent-soft); }
+.columns .cover-cell { border-bottom: 2px solid var(--accent); }
+.columns .cover-cell:focus-within { background: var(--accent-soft); }
+.matrix:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 </style>

@@ -201,20 +201,20 @@ onBeforeUnmount(stopScope)
           <p class="settings-note my-2">{{ w('备份分为三层：当前账号和环境的私有资料、设备共享数据、完整设备数据。均不导出 Token、登录凭据或网络缓存；设备共享和完整设备备份请只保存在可信位置。','Backups have three levels: private data for the current account and environment, device-shared data, and full device data. Tokens, credentials and network caches are never exported. Keep shared and full backups in trusted locations.','バックアップは現在のアカウントと環境の専用データ、端末共有データ、端末全体の3段階です。トークン、認証情報、キャッシュは含まれません。共有・全体バックアップは信頼できる場所に保存してください。') }}</p>
           <p class="settings-note my-2">{{ w('当前范围：','Current scope: ','現在の範囲：') }}{{ scopeLabel(scope, w) }}</p>
           <label class="flex gap-2 items-center justify-between py-3 text-sm"><span>{{ w('每日自动备份（保留最近 5 份）','Daily backup (keep 5)','毎日自動バックアップ（5件）') }}</span><input type="checkbox" class="size-4 shrink-0" :disabled="busy" :checked="auto" @change="changeAuto"/></label>
-          <button class="settings-action settings-primary" :disabled="busy" @click="exportData('scope')"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}</button>
-          <button class="settings-action mt-2" :disabled="busy" @click="exportData('shared')"><Icon icon="lucide:share-2"/>{{ w('导出设备共享数据','Export device-shared data','端末共有データをエクスポート') }}</button>
-          <button class="settings-action mt-2" :disabled="busy" @click="exportData('device')"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}</button>
+          <button class="settings-action settings-primary" :disabled="busy" @click="exportData('scope')"><Icon :icon="busy ? 'lucide:loader':'lucide:download'" :class="{'animate-spin':busy}"/>{{ w('导出当前范围备份','Export current-scope backup','現在の範囲をエクスポート') }}<small>{{ w('当前账号的收藏、文件夹和个人记录','Collections, folders and records for this account','現在のアカウントのお気に入り・フォルダー・個人記録') }}</small></button>
+          <button class="settings-action mt-2" :disabled="busy" @click="exportData('shared')"><Icon icon="lucide:share-2"/>{{ w('导出设备共享数据','Export device-shared data','端末共有データをエクスポート') }}<small>{{ w('默认共享日志、搜索历史和通用设置','Shared journals, search history and common settings','共有プレイ記録・検索履歴・共通設定') }}</small></button>
+          <button class="settings-action mt-2" :disabled="busy" @click="exportData('device')"><Icon icon="lucide:hard-drive-download"/>{{ w('导出完整设备备份','Export full device backup','端末全体をエクスポート') }}<small>{{ w('包含其他账号的本地资料，适合完整迁移','Includes local data from other accounts for a full migration','他のアカウントを含む端末全体の移行用') }}</small></button>
         </section>
         <div class="settings-stack">
         <section class="settings-card">
           <h2 class="settings-title"><Icon icon="lucide:folder-open" />{{ w('导入并恢复','Import and restore','インポートして復元') }}</h2>
           <label class="settings-action mt-3 cursor-pointer">{{ w('选择备份文件','Choose backup file','バックアップを選択') }}<input type="file" accept="application/json,.json" class="sr-only" :disabled="busy" @change="onFile"/></label>
           <div v-if="categories.length" class="mt-4">
-            <p class="text-xs text-neutral-500 mb-2">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ previewFormat === 'scoped' ? w('当前账号私有','Current account private','現在のアカウント専用') : previewFormat === 'shared' ? w('设备共享','Device shared','端末共有') : w('完整设备','Full device','端末全体') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
+            <p class="restore-summary">{{ w('恢复预览','Restore preview','復元プレビュー') }} · {{ previewFormat === 'scoped' ? w('当前账号私有','Current account private','現在のアカウント専用') : previewFormat === 'shared' ? w('设备共享','Device shared','端末共有') : w('完整设备','Full device','端末全体') }} · {{ preview.rows.length }} {{ w('类','categories','種類') }} · {{ (preview.bytes/1024).toFixed(1) }} KB</p>
             <div class="max-h-48 overflow-auto rounded-xl bg-neutral-50 dark:bg-neutral-800/60">
               <div v-for="row in categories" :key="row.key" class="flex justify-between border-b border-neutral-200/60 dark:border-neutral-700/60 p-2 text-xs"><span>{{ row.name }}</span><span>{{ row.count }}</span></div>
             </div>
-            <p class="text-xs text-amber-600 my-3">{{ w('合并会保留本机已有项目；覆盖会先在本机保存回滚快照。','Merge keeps current items; replace creates a local rollback snapshot first.','統合は端末の既存項目を保持します。置換前に復旧用スナップショットを作成します。') }}</p>
+            <p class="text-xs text-amber-600 my-3">{{ w('合并保留本机已有项目。覆盖会替换所选范围，备份中缺失的数据也可能清除，并先保存本机回滚快照。','Merge keeps existing items. Replace overwrites the selected scope and may clear missing data. A local rollback snapshot is saved first.','統合は既存項目を保持します。置換は選択範囲を上書きし、含まれないデータも削除される場合があります。実行前に復旧用スナップショットを保存します。') }}</p>
             <div class="grid grid-cols-2 gap-2"><button class="rounded-xl border border-neutral-300 p-3 dark:border-neutral-600" :disabled="busy" @click="apply('merge')">{{ w('合并到本机','Merge','統合') }}</button><button class="rounded-xl bg-rose-600 p-3 text-white" :disabled="busy" @click="apply('replace')">{{ w('覆盖应用数据','Replace','置換') }}</button></div>
           </div>
         </section>
@@ -240,7 +240,9 @@ onBeforeUnmount(stopScope)
   </ion-page>
 </template>
 <style scoped>
-.export-card button { width: 100%; }
+.export-card button { width: 100%; flex-wrap: wrap; padding-block: .8rem; }
+.export-card button small { flex-basis: 100%; font-size: .76rem; line-height: 1.6; font-weight: 400; opacity: .85; }
+.restore-summary { color: var(--accent-ink); background: var(--accent-soft); padding: .85rem; border-radius: .85rem; font-size: .8125rem; line-height: 1.7; margin-bottom: .75rem; }
 .backup .settings-stack > * { margin-top: 0; }
 .backup .settings-stack > section { min-width: 0; background: var(--panel); border-color: var(--line); box-shadow: var(--card-shadow); }
 .backup input[type=checkbox] { accent-color: var(--accent-ink); }

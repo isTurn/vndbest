@@ -13,6 +13,7 @@
 | 设置 | `src/pages/Settings.vue`、`src/components/settings/` | 每个路由传入固定的 `activeSection`，浏览器选择器只在链接设置页初始化 |
 | 设置操作 | `useTitlePriority.js`、`useFavoriteSettings.js`、`useBackgroundPicker.js` | 重新进场读取语言偏好，敏感封面按当前策略处理，更换背景失败时保留旧图 |
 | 搜索和列表 | `useSearchPages.js`、`useCollectionPages.js`、`useListWindow.js` | 请求使用已提交的筛选条件，翻页成功后才推进游标，失败时保留已有结果 |
+| 弹层和简介 | AppSheet.vue、DescriptionView.vue、useOverlay.js | 弹层统一管理焦点、背景滚动和返回操作。简介支持原文与译文切换，剧透内容默认折叠 |
 
 表中 `use*.js` 位于 `src/composables/`。调用 `src/api/vndb.js` 时，传入调用方的 `signal` 会禁用共享缓存。独占请求可以主动中止。共享请求需要在写入页面状态前校验访问序号、路由和账号。
 
@@ -43,7 +44,7 @@
 
 `npm run check:bundle` 检查构建产物的未压缩字节数。单个 JS 文件默认不超过 480000 字节，HTML 中入口与预加载脚本去重后不超过 830000 字节。可用 `VNDBEST_MAX_CHUNK_BYTES` 和 `VNDBEST_MAX_STARTUP_BYTES` 调整。此指标不含按需加载的语言、字典、页面和图片。英文随入口提供，中文和日文按选择加载。
 
-`npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records` 使用新构建的生产文件。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。
+`npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records`、`ui` 使用新构建的生产文件。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。UI 场景还验证资料弹层、嵌套焦点、原文与译文切换、拖动关闭、浏览器返回、深色模式，以及筛选草稿确认。
 
 ## Android 和发布
 

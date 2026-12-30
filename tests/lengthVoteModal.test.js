@@ -59,6 +59,7 @@ async function fixture(t, options = {}) {
     'vue-i18n': { useI18n: () => ({ t: (name, params) => params && typeof params === 'object' ? `${name}:${JSON.stringify(params)}` : name }) },
     '@iconify/vue': { Icon: { render: () => null } },
     '@/components/LanguageFlag.vue': { default: { render: () => null } },
+    '@/components/AppSheet.vue': { default: { render: () => null } },
     '@/composables/useToast': { useToast: () => ({ showToast: (...args) => toasts.push(args) }) },
     '@/utils/browser/linkOpener': {
       openExternalUrl: (...args) => { calls.push(['open', ...args]); return options.open?.(...args) ?? Promise.resolve() }

@@ -6,6 +6,10 @@ import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import AppSheet from '@/components/AppSheet.vue'
+import DescriptionView from '@/components/DescriptionView.vue'
+import { useWords } from '@/composables/useWords'
+import { getTraitList } from '@/api/vndb'
 import { SEX_ICONS } from '@/icons/icon-names'
 import { getCharacterDetail, getCharacterQuotes, getCharacterVoiceActors } from '@/api/vndb'
 import VnList from '@/components/VnList.vue'
@@ -31,6 +35,7 @@ onIonViewWillLeave(() => {
 onUnmounted(requests.invalidate)
 const router = useRouter()
 const { t, locale } = useI18n()
+const w = useWords()
 const { translateTraitName } = useTranslation()
 const { copyText } = useClipboard()
 const { showToast } = useToast()
@@ -117,7 +122,6 @@ const translateCharRole = (role) => {
 }
 
 // BBCode 渲染函数
-import { parseBBCode } from '@/utils/description'
 
 const getPlainTextFromBBCode = (text) => {
   if (!text) return ''
@@ -293,7 +297,29 @@ const openInfoSheet = (tab) => {
   if (tab === 'traits' && !(character.value?.traits?.length > 0)) tab = 'description'
   infoSheet.value = tab || null
 }
-const closeInfoSheet = () => { infoSheet.value = null }
+const selectedTrait = ref(null)
+const traitDetail = ref(null)
+const traitLoading = ref(false)
+const traitError = ref('')
+let traitTicket = 0
+async function openTrait(trait) {
+  selectedTrait.value = trait
+  traitDetail.value = null
+  traitError.value = ''
+  traitLoading.value = true
+  const ticket = ++traitTicket
+  try {
+    const response = await getTraitList(['id', '=', trait.id], { results: 1 })
+    if (ticket === traitTicket && selectedTrait.value?.id === trait.id) traitDetail.value = response?.results?.[0] || null
+  } catch (error) {
+    if (ticket === traitTicket) traitError.value = translateError(error, t, 'common.error')
+  } finally { if (ticket === traitTicket) traitLoading.value = false }
+}
+function closeTrait() { traitTicket++; selectedTrait.value = null; traitDetail.value = null }
+const closeInfoSheet = () => { closeTrait(); infoSheet.value = null }
+const groupedTraits = computed(() => groupTraits(character.value?.traits))
+const traitSummary = computed(() => w('已显示 ', 'Showing ', '表示 ') + filteredTraitCount.value + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + ((character.value?.traits?.length || 0) - filteredTraitCount.value))
+
 
 // 处理特征剧透等级选择
 const handleSelectTraitSpoiler = (level) => {
@@ -324,7 +350,7 @@ async function fetchCharacterInfo() {
   resetQuoteTranslations()
   traitSpoilerLevel.value = 0
   showTraitSexual.value = false
-  infoSheet.value = null
+  closeInfoSheet()
   character.value = null
   currentLoadedId.value = null
   loading.value = true
@@ -620,24 +646,24 @@ watch(locale, () => {
             </div>
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.blood_type') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold uppercase">{{ character.blood_type || '?' }}</span>
+              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold uppercase">{{ character.blood_type || '—' }}</span>
             </div>
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.age') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.age || '?' }}</span>
+              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.age || '—' }}</span>
             </div>
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.height') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.height ? `${character.height}cm` : '?' }}</span>
+              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.height ? `${character.height}cm` : '—' }}</span>
             </div>
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.weight') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.weight ? `${character.weight}kg` : '?' }}</span>
+              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.weight ? `${character.weight}kg` : '—' }}</span>
             </div>
             <div class="min-w-0">
               <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.birthday') }}</span>
               <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">
-                {{ character.birthday ? t('vn.characters.birthday_val', { month: character.birthday[0], day: character.birthday[1] }) : '?' }}
+                {{ character.birthday ? t('vn.characters.birthday_val', { month: character.birthday[0], day: character.birthday[1] }) : '—' }}
               </span>
             </div>
           </div>
@@ -645,7 +671,7 @@ watch(locale, () => {
           <div v-if="character.bust || character.waist || character.hips" class="bg-white/50 dark:bg-neutral-800/50 rounded-lg px-3 py-2 border border-neutral-200/50 dark:border-neutral-700/50 flex items-center justify-between">
             <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium">{{ t('vn.characters.measurements') }}</span>
             <div class="flex items-center gap-2">
-              <span class="text-sm font-black text-neutral-800 dark:text-neutral-200 tracking-tighter">{{ character.bust || '?' }} / {{ character.waist || '?' }} / {{ character.hips || '?' }}</span>
+              <span class="text-sm font-black text-neutral-800 dark:text-neutral-200 tracking-tighter">{{ character.bust || '—' }} / {{ character.waist || '—' }} / {{ character.hips || '—' }}</span>
               <span v-if="character.cup" class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 text-[10px] font-black uppercase">{{ t('vn.characters.cup', { cup: character.cup }) }}</span>
             </div>
           </div>
@@ -653,7 +679,7 @@ watch(locale, () => {
       </div>
 
       <!-- 简介 / 特征：同级切换 · 向上弹出的小卡 -->
-      <div v-if="character.description || (character.traits && character.traits.length > 0)" class="flex items-stretch gap-2">
+      <div v-if="character.description || (character.traits && character.traits.length > 0)" class="character-info-actions flex items-stretch gap-2">
         <button
           v-if="character.description"
           @click="openInfoSheet('description')"
@@ -675,170 +701,46 @@ watch(locale, () => {
         </button>
       </div>
 
-      <!-- 向上弹出的小卡：简介 / 特征 -->
-      <Teleport to="body">
-        <Transition name="sheet-fade">
-          <div v-if="infoSheet" class="fixed inset-0 z-[55] bg-black/40" @click="closeInfoSheet"></div>
-        </Transition>
-        <Transition name="sheet-up">
-          <div
-            v-if="infoSheet"
-            class="fixed inset-x-2 bottom-2 mx-auto max-w-2xl z-[55] flex max-h-[74vh] flex-col overflow-hidden rounded-2xl border border-neutral-200/80 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-2xl"
-          >
-            <div class="flex shrink-0 justify-center pt-2" aria-hidden="true">
-              <div class="h-1 w-9 rounded-full bg-neutral-300 dark:bg-neutral-600"></div>
+      <AppSheet :open="!!infoSheet" :title="character.original || character.name" :description="w('角色资料','Character profile','キャラクター情報')" stable size="wide" @close="closeInfoSheet">
+        <div class="character-sheet-tabs ui-segments" :aria-label="w('资料类型','Profile section','表示項目')">
+          <button v-if="character.description" type="button" :aria-pressed="infoSheet === 'description'" @click="infoSheet = 'description'">{{ t('vn.description') }}</button>
+          <button v-if="character.traits?.length" type="button" :aria-pressed="infoSheet === 'traits'" @click="infoSheet = 'traits'">{{ t('library.traits') }} · {{ filteredTraitCount }}</button>
+        </div>
+        <div v-show="infoSheet === 'description'" class="ui-sheet-scroll" data-description-scroll>
+          <DescriptionView :text="character.description || ''" :translated="translatedDescription" :loading="translationLoading" :error="translationError" translatable @translate="translateDescription" />
+        </div>
+        <div v-show="infoSheet === 'traits'" class="ui-sheet-scroll character-traits">
+          <div class="trait-controls">
+            <div><span class="ui-eyebrow">{{ t('vn.characters.trait_spoiler_filter') }}</span>
+              <div class="ui-segments"><button v-for="level in [0, 1, 2]" :key="level" type="button" :aria-pressed="traitSpoilerLevel === level" @click="handleSelectTraitSpoiler(level)">{{ t('vn.characters.trait_spoiler_' + level) }}</button></div>
             </div>
-
-            <!-- 同级切换 -->
-            <div class="flex shrink-0 items-center gap-1.5 px-3 pb-2 pt-1.5">
-              <div class="flex flex-1 items-center gap-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 p-0.5">
-                <button
-                  v-if="character.description"
-                  @click="infoSheet = 'description'"
-                  class="flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] leading-none transition-all cursor-pointer"
-                  :class="[ infoSheet === 'description' ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium' ]"
-                >
-                  {{ t('vn.description') }}
-                </button>
-                <button
-                  v-if="character.traits && character.traits.length > 0"
-                  @click="infoSheet = 'traits'"
-                  class="flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] leading-none transition-all cursor-pointer"
-                  :class="[ infoSheet === 'traits' ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium' ]"
-                >
-                  {{ t('library.traits') }}<span class="ml-1 text-[10px] font-bold text-neutral-400 dark:text-neutral-500">{{ filteredTraitCount }}</span>
-                </button>
-              </div>
-              <button
-                @click="closeInfoSheet"
-                class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-400 dark:text-neutral-500 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                :aria-label="t('common.cancel')"
-              >
-                <Icon icon="lucide:x" class="h-4 w-4" />
-              </button>
-            </div>
-
-            <!-- 简介面板 -->
-            <div v-if="infoSheet === 'description'" class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-[max(0.75rem,var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
-              <div class="flex items-center justify-end">
-                <button
-                  @click="translateDescription"
-                  :disabled="translationLoading"
-                  class="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 py-1 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
-                >
-                  <Icon :icon="translationLoading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': translationLoading }" />
-                  {{ translationLoading ? t('vn.translation.loading') : (translatedDescription ? t('vn.translation.retranslate') : t('vn.translation.action')) }}
-                </button>
-              </div>
-              <div
-                class="rounded-xl border border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800 px-4 py-3 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400 whitespace-pre-wrap bbcode-container selectable-text shadow-xs"
-                v-html="parseBBCode(character.description)"
-              ></div>
-              <div v-if="translatedDescription || translationError || translationLoading" class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 space-y-2 shadow-xs">
-                <div class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-violet-500 dark:text-violet-400">
-                  <Icon icon="lucide:languages" class="h-3.5 w-3.5" />
-                  <span>{{ t('vn.translation.title') }}</span>
-                </div>
-                <div v-if="translationLoading" class="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
-                  <Icon icon="lucide:loader-circle" class="h-4 w-4 animate-spin" />
-                  <span>{{ t('vn.translation.loading') }}</span>
-                </div>
-                <div v-else-if="translationError" class="text-sm leading-relaxed text-rose-500 dark:text-rose-400">
-                  {{ translationError }}
-                </div>
-                <p v-else class="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap selectable-text">
-                  {{ translatedDescription }}
-                </p>
-              </div>
-            </div>
-
-            <!-- 特征面板 -->
-            <div
-              v-if="infoSheet === 'traits' && character.traits && character.traits.length > 0"
-              class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-[max(0.75rem,var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]"
-            >
-              <!-- 特征筛选控件 -->
-              <div class="rounded-xl border border-neutral-200/80 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40 p-2 space-y-1.5">
-                <!-- 剧透等级筛选 -->
-                <div class="flex items-center justify-between gap-2">
-                  <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                    <Icon icon="lucide:shield-alert" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                    {{ t('vn.characters.trait_spoiler_filter') }}
-                  </span>
-                  <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                    <button
-                      v-for="level in [
-                        { val: 0, label: t('vn.characters.trait_spoiler_0') },
-                        { val: 1, label: t('vn.characters.trait_spoiler_1') },
-                        { val: 2, label: t('vn.characters.trait_spoiler_2') }
-                      ]"
-                      :key="level.val"
-                      @click="handleSelectTraitSpoiler(level.val)"
-                      class="whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                      :class="[ traitSpoilerLevel === level.val ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                    >
-                      {{ level.label }}
-                    </button>
-                  </div>
-                </div>
-
-                <!-- 性内容过滤 -->
-                <div class="flex items-center justify-between gap-2">
-                  <span class="shrink-0 inline-flex items-center gap-1 text-[12px] font-medium text-neutral-500 dark:text-neutral-400">
-                    <Icon icon="lucide:layers" class="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
-                    {{ t('vn.characters.trait_sexual_filter') }}
-                  </span>
-                  <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
-                    <button
-                      @click="showTraitSexual = false"
-                      class="whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                      :class="[ !showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                    >
-                      {{ t('vn.characters.trait_sexual_hide') }}
-                    </button>
-                    <button
-                      @click="showTraitSexual = true"
-                      class="whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium leading-none transition-all cursor-pointer"
-                      :class="[ showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
-                    >
-                      {{ t('vn.characters.trait_sexual_show') }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 筛选后无结果提示 -->
-              <div v-if="filteredTraitCount === 0" class="text-center py-4 text-xs text-neutral-400 dark:text-neutral-500">
-                {{ t('vn.characters.trait_empty') }}
-              </div>
-
-              <!-- 特征分组展示：分类在左，标签在右侧同行排列，压缩上下间距 -->
-              <div v-else class="space-y-1">
-                <div
-                  v-for="(traits, group) in groupTraits(character.traits)"
-                  :key="group"
-                  class="flex items-start gap-2 bg-neutral-50/30 dark:bg-neutral-800/30 px-2 py-1.5 rounded-lg border border-neutral-100 dark:border-neutral-800"
-                >
-                  <h5 class="w-16 shrink-0 pt-1 text-[11px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider leading-tight break-words">
-                    {{ translateTraitGroup(group) }}
-                  </h5>
-                  <div class="min-w-0 flex-1 flex flex-wrap gap-1">
-                    <span
-                      v-for="trait in traits"
-                      :key="trait.id || trait.name"
-                      @click="router.push(`/browse/characters?trait=${trait.id}`)"
-                      class="px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-xs transition-colors cursor-pointer active:scale-[0.98]"
-                      :class="[ trait.spoiler === 2 ? 'bg-red-50 text-red-700 border border-red-100 hover:border-red-300 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800/50 dark:hover:border-red-600' : trait.spoiler === 1 ? 'bg-amber-50 text-amber-700 border border-amber-100 hover:border-amber-300 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800/50 dark:hover:border-amber-600' : 'bg-white text-neutral-700 border border-neutral-200 hover:border-neutral-400 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-700 dark:hover:border-neutral-500' ]"
-                    >
-                      {{ translateTraitName(trait.name) }}
-                    </span>
-                  </div>
-                </div>
-              </div>
+            <div><span class="ui-eyebrow">{{ t('vn.characters.trait_sexual_filter') }}</span>
+              <div class="ui-segments"><button type="button" :aria-pressed="!showTraitSexual" @click="showTraitSexual = false">{{ t('vn.characters.trait_sexual_hide') }}</button><button type="button" :aria-pressed="showTraitSexual" @click="showTraitSexual = true">{{ t('vn.characters.trait_sexual_show') }}</button></div>
             </div>
           </div>
-        </Transition>
-      </Teleport>
+          <p class="ui-note trait-summary" role="status">{{ traitSummary }}</p>
+          <p v-if="!filteredTraitCount" class="empty-view">{{ t('vn.characters.trait_empty') }}</p>
+          <section v-for="(traits, group) in groupedTraits" :key="group" class="trait-group">
+            <h3>{{ translateTraitGroup(group) }}<span>{{ traits.length }}</span></h3>
+            <div class="trait-options">
+              <button v-for="trait in traits" :key="trait.id" type="button" class="trait-option" :class="{ 'trait-spoiler': trait.spoiler > 0 }" @click="openTrait(trait)">
+                <Icon v-if="trait.spoiler" icon="lucide:eye-off" />{{ translateTraitName(trait.name) }}<Icon icon="lucide:info" />
+              </button>
+            </div>
+          </section>
+        </div>
+      </AppSheet>
+      <AppSheet :open="!!selectedTrait" :title="selectedTrait ? translateTraitName(selectedTrait.name) : ''" size="small" @close="closeTrait">
+        <div class="ui-sheet-scroll space-y-3">
+          <p class="ui-note">{{ translateTraitGroup(selectedTrait?.group_name) }}</p>
+          <p v-if="selectedTrait?.spoiler" class="trait-spoiler-note"><Icon icon="lucide:eye-off" />{{ t('vn.characters.trait_spoiler_' + selectedTrait.spoiler) }}</p>
+          <p v-if="traitLoading" role="status" class="ui-note">{{ t('common.loading') }}</p>
+          <div v-else-if="traitError" role="alert" class="description-error">{{ traitError }}<button class="ui-button" @click="openTrait(selectedTrait)">{{ t('common.retry') }}</button></div>
+          <DescriptionView v-else-if="traitDetail?.description" :text="traitDetail.description" />
+          <p v-else class="ui-note">{{ t('common.no_description') }}</p>
+        </div>
+        <div class="ui-sheet-footer"><button class="ui-button ui-button-primary w-full" @click="router.push('/browse/characters?trait=' + selectedTrait.id)">{{ t('trait.view_related_chars') }}</button></div>
+      </AppSheet>
 
       <!-- The instance filter remains accessible even when every appearance is
            hidden (or this character has no trait sheet). -->
@@ -982,77 +884,30 @@ watch(locale, () => {
     </div>
   </div>
 
-  <!-- Teleport: 角色特征剧透确认框 -->
-  <Teleport to="body">
-    <div 
-      v-if="showTraitSpoilerConfirm"
-      class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/40 animate-fade-in"
-      @click="showTraitSpoilerConfirm = false"
-    >
-      <div 
-        class="w-full max-w-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 shadow-xl space-y-4"
-        @click.stop
-      >
-        <div class="flex items-center gap-2 text-red-600">
-          <Icon icon="lucide:info" class="h-4 w-4" />
-          <h3 class="text-xs font-bold uppercase tracking-wider">{{ t('vn.spoiler_alert.title') }}</h3>
-        </div>
-        <p class="text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">
-          {{ t('vn.spoiler_alert.desc') }}
-        </p>
-        <div class="flex gap-2 justify-end text-xs">
-          <button
-            @click="showTraitSpoilerConfirm = false"
-            class="h-7 px-2.5 rounded-lg border border-neutral-200 dark:border-neutral-600 bg-white dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-600 active:bg-neutral-100 dark:active:bg-neutral-500"
-          >
-            {{ t('vn.spoiler_alert.cancel') }}
-          </button>
-          <button
-            @click="confirmTraitSpoilerLevel"
-            class="h-7 px-2.5 rounded-lg border border-transparent bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 active:bg-neutral-700 dark:active:bg-neutral-300"
-          >
-            {{ t('vn.spoiler_alert.confirm') }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </Teleport>
+  <AppSheet :open="showTraitSpoilerConfirm" :title="t('vn.spoiler_alert.title')" size="small" @close="showTraitSpoilerConfirm = false">
+    <p class="ui-sheet-scroll">{{ t('vn.spoiler_alert.desc') }}</p>
+    <div class="ui-sheet-footer"><button class="ui-button" @click="showTraitSpoilerConfirm = false">{{ t('vn.spoiler_alert.cancel') }}</button><button class="ui-button ui-button-primary" @click="confirmTraitSpoilerLevel">{{ t('vn.spoiler_alert.confirm') }}</button></div>
+  </AppSheet>
   </ion-content>
   </ion-page>
 </template>
 
 <style scoped>
-.bbcode-container :deep(a) {
-  color: #171717;
-  text-decoration: underline;
-  font-weight: 600;
-}
-.bbcode-container :deep(a:hover) {
-  color: #525252;
-}
-:global(.dark) .bbcode-container :deep(a) {
-  color: #e5e5e5;
-}
-:global(.dark) .bbcode-container :deep(a:hover) {
-  color: #a3a3a3;
-}
-
-/* 向上的小卡过渡动画 */
-.sheet-fade-enter-active,
-.sheet-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-.sheet-fade-enter-from,
-.sheet-fade-leave-to {
-  opacity: 0;
-}
-.sheet-up-enter-active,
-.sheet-up-leave-active {
-  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.28s ease;
-}
-.sheet-up-enter-from,
-.sheet-up-leave-to {
-  transform: translateY(100%);
-  opacity: 0;
-}
+.character-info-actions button { min-height: 2.9rem; font-size: .875rem; color: var(--ink); }
+.character-sheet-tabs { margin: .75rem 1rem 0; flex-shrink: 0; }
+.trait-controls { display: grid; gap: .85rem; padding-bottom: .85rem; border-bottom: 1px solid var(--line); }
+.trait-controls .ui-eyebrow { display: block; }
+.trait-summary { padding-block: .85rem .25rem; }
+.trait-group { padding-block: .85rem; border-bottom: 1px solid var(--line); }
+.trait-group:last-child { border-bottom: 0; }
+.trait-group h3 { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--muted); font-weight: 600; margin-bottom: .65rem; }
+.trait-group h3 span { font-size: .75rem; padding: .1rem .45rem; background: var(--canvas); border-radius: 1rem; }
+.trait-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.trait-option { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .75rem; border-radius: .8rem; background: var(--canvas); border: 1px solid transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.trait-option:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+.trait-option svg { height: .85rem; width: .85rem; flex-shrink: 0; color: var(--muted); }
+.trait-spoiler { border-color: #d89b49; }
+.trait-spoiler-note { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
+.trait-spoiler-note svg { width: 1rem; }
+@media (min-width: 540px) { .trait-controls { grid-template-columns: 3fr 2fr; } }
 </style>

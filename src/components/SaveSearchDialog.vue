@@ -1,4 +1,5 @@
 <script setup>
+import AppSheet from '@/components/AppSheet.vue'
 import { ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -49,30 +50,16 @@ function handleCancel() {
   emit('cancel')
 }
 
-function handleBackdropClick(e) {
-  if (e.target === e.currentTarget) {
-    handleCancel()
-  }
-}
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="dialog">
-      <div
-        v-if="show"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-6"
-        @click="handleBackdropClick"
-      >
-        <div role="dialog" aria-modal="true" :aria-label="t('save_search.title')"
-          class="w-full max-w-sm max-h-[90%] overflow-y-auto bg-[var(--surface)] rounded-2xl shadow-xl p-5">
-          <!-- 标题 -->
-          <h3 class="text-lg font-bold text-neutral-900 dark:text-neutral-100 mb-1">{{ t('save_search.title') }}</h3>
-          <p class="text-sm text-neutral-500 dark:text-neutral-400 mb-4">{{ t('save_search.hint', { max: maxLength }) }}</p>
-
+  <AppSheet :open="show" :title="t('save_search.title')" :description="t('save_search.hint', { max: maxLength })" size="small" @close="handleCancel">
+    <div class="ui-sheet-scroll">
           <!-- 输入框 -->
           <input
             ref="inputRef"
+            data-autofocus
+            :aria-label="t('save_search.placeholder')"
             v-model="nameInput"
             :maxlength="maxLength"
             type="text"
@@ -89,7 +76,7 @@ function handleBackdropClick(e) {
           <p class="mt-1 text-xs text-neutral-400 dark:text-neutral-500 text-right">{{ nameInput.length }}/{{ maxLength }}</p>
 
           <!-- 按钮 -->
-          <div class="flex gap-3 mt-5">
+          <div class="ui-sheet-footer -mx-4 -mb-4 mt-4">
             <button
               class="flex-1 py-2.5 rounded-xl border border-neutral-200 bg-white text-neutral-700 font-medium text-sm active:scale-95 transition-transform cursor-pointer dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
               @click="handleCancel"
@@ -103,20 +90,6 @@ function handleBackdropClick(e) {
               {{ t('common.save') }}
             </button>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+    </div>
+  </AppSheet>
 </template>
-
-<style scoped>
-.dialog-enter-active,
-.dialog-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-.dialog-enter-from,
-.dialog-leave-to {
-  opacity: 0;
-  transform: scale(0.95);
-}
-</style>

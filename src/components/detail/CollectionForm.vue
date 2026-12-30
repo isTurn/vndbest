@@ -1,4 +1,5 @@
 <script setup>
+import AppSheet from '@/components/AppSheet.vue'
 import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
@@ -33,32 +34,9 @@ function selected(id) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="showEditModal"
-        class="fixed inset-0 z-[200] flex items-end sm:items-center justify-center"
-      >
-        <!-- 背景遮罩 -->
-        <div class="absolute inset-0 bg-black/40" @click="closeEditModal()"></div>
-
-        <!-- 弹窗内容 -->
-        <div role="dialog" aria-modal="true" :aria-label="t('vn.status.edit_collection')"
-          class="relative z-10 min-w-0 w-full sm:w-[420px] max-h-[90dvh] bg-white dark:bg-neutral-900 sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200">
-          <!-- 顶部栏 -->
-          <div class="flex shrink-0 items-center justify-between px-4 pt-4 pb-2">
-            <h3 class="text-base font-bold text-neutral-900 dark:text-neutral-100">{{ t('vn.status.edit_collection') }}</h3>
-            <button
-              @click="closeEditModal()"
-              :aria-label="t('vn.status.cancel')"
-              class="p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-            >
-              <Icon icon="lucide:x" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-            </button>
-          </div>
-
-          <!-- 表单内容 -->
-          <div class="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 space-y-4" :inert="editSaving">
+  <AppSheet :open="showEditModal" :title="t('vn.status.edit_collection')" :dismissible="!editSaving" @close="closeEditModal()">
+<!-- 表单内容 -->
+          <div class="ui-sheet-scroll space-y-4" :inert="editSaving">
             <!-- 状态选择（多选标签） -->
             <div class="space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-1">
@@ -181,7 +159,7 @@ function selected(id) {
           </div>
 
           <!-- 底部按钮 -->
-          <div class="sheet-safe-bottom flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
+          <div class="ui-sheet-footer flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
             <button
               @click="closeEditModal()"
               class="px-4 py-2 text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition cursor-pointer"
@@ -197,8 +175,5 @@ function selected(id) {
               {{ t('vn.status.save') }}
             </button>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+  </AppSheet>
 </template>

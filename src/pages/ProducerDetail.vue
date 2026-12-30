@@ -1,4 +1,5 @@
 <script setup>
+import DescriptionView from '@/components/DescriptionView.vue'
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
@@ -482,11 +483,7 @@ function cleanDescription(text) {
       </div>
 
       <!-- Description -->
-      <div v-if="producer.description" class="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700">
-        <p class="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed whitespace-pre-wrap">
-          {{ cleanDescription(producer.description) }}
-        </p>
-      </div>
+      <section v-if="producer.description" class="panel"><DescriptionView :text="producer.description" /></section>
     </div>
 
     <p v-else class="py-16 text-center text-sm text-neutral-500">{{ t('producer.no_results') }}</p>

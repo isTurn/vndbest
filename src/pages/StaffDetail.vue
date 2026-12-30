@@ -1,4 +1,5 @@
 <script setup>
+import DescriptionView from '@/components/DescriptionView.vue'
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
@@ -104,7 +105,7 @@ async function fetchList(reset = true) {
     items.value = []
     hasMore.value = false
   }
-  
+
   isLoading.value = true
   listError.value = ''
   try {
@@ -114,7 +115,7 @@ async function fetchList(reset = true) {
       sort: sortBy.value,
       reverse: reverse.value
     })
-    
+
     if (!owns()) return
     const merged = mergeDetailPage(items.value, res)
     items.value = merged.rows
@@ -221,11 +222,7 @@ const sortOptions = [
         </div>
 
         <!-- Description -->
-        <div v-if="staff.description" class="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700">
-          <p class="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed whitespace-pre-wrap">
-            {{ staff.description.replace(/\[\/?\w+.*?\]/g, '') }}
-          </p>
-        </div>
+        <section v-if="staff.description" class="panel"><DescriptionView :text="staff.description" /></section>
 
         <!-- Aliases -->
         <div v-if="staff.aliases?.length > 1" class="space-y-2">
@@ -267,7 +264,7 @@ const sortOptions = [
             {{ items.length }}{{ hasMore ? '+' : '' }}
           </span>
         </div>
-        
+
         <VnList
           :items="items"
           :is-loading="isLoading"
@@ -284,7 +281,7 @@ const sortOptions = [
         />
       </div>
     </div>
-    
+
     <div v-else class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500">
       <Icon icon="lucide:user-x" class="h-10 w-10 mb-4 opacity-20" />
       <p>{{ t('staff.not_found') }}</p>

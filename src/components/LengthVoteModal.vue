@@ -1,25 +1,6 @@
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="show"
-        class="fixed inset-0 z-[210] flex items-end sm:items-center justify-center"
-      >
-        <div class="absolute inset-0 bg-black/40" @click="close"></div>
-
-        <div class="relative z-10 w-full sm:w-[440px] max-h-[88vh] bg-white dark:bg-neutral-900 sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200">
-          <!-- 顶部栏 -->
-          <div class="flex items-center justify-between px-4 pt-4 pb-2">
-            <h3 class="text-base font-bold text-neutral-900 dark:text-neutral-100">{{ t('vn.length_vote.title') }}</h3>
-            <button
-              @click="close"
-              class="p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-            >
-              <Icon icon="lucide:x" class="h-4 w-4 text-neutral-400 dark:text-neutral-500" />
-            </button>
-          </div>
-
-          <!-- 两个 Tab：我的填写 / 大家的投票 -->
+  <AppSheet :open="show" :title="t('vn.length_vote.title')" @close="close">
+<!-- 两个 Tab：我的填写 / 大家的投票 -->
           <div class="px-4 pb-2">
             <div class="flex items-center gap-1 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
               <button
@@ -36,7 +17,7 @@
           </div>
 
           <!-- ========== Tab 1：我的填写 ========== -->
-          <div v-if="activeTab === 'edit'" class="px-4 pb-4 space-y-4 overflow-y-auto flex-1">
+          <div v-if="activeTab === 'edit'" class="ui-sheet-scroll space-y-4">
             <!-- 从 VNDB 拉取自己账号上已有记录的状态 -->
             <div
               v-if="mineLoading || mineError || mineLoaded"
@@ -325,7 +306,7 @@
           </div>
 
           <!-- 底部按钮 -->
-          <div class="sheet-safe-bottom flex items-center gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
+          <div class="ui-sheet-footer flex items-center gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
             <button
               @click="close"
               class="px-3 py-2 text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition cursor-pointer"
@@ -348,13 +329,11 @@
             </button>
             </template>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+  </AppSheet>
 </template>
 
 <script setup>
+import AppSheet from '@/components/AppSheet.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from '@/utils/storage/accountScope'
 import { useI18n } from 'vue-i18n'

@@ -1,4 +1,5 @@
 <script setup>
+import AppSheet from '@/components/AppSheet.vue'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { Icon } from '@iconify/vue'
 import { searchTraits, getTraitList } from '@/api/vndb'
@@ -156,30 +157,9 @@ async function fetchPopularTraits() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="show"
-        class="fixed inset-0 z-[200] flex items-end sm:items-center justify-center"
-      >
-        <!-- 背景遮罩 -->
-        <div class="absolute inset-0 bg-black/40" @click="handleClose"></div>
-
-        <!-- 弹窗内容 -->
-        <div class="relative z-10 w-full sm:w-[420px] max-h-[80vh] bg-white dark:bg-neutral-900 sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200">
-          <!-- 顶部栏 -->
-          <div class="flex items-center justify-between px-4 pt-4 pb-2">
-            <h3 class="text-base font-bold text-neutral-900 dark:text-neutral-100">{{ t('filter.trait_title') }}</h3>
-            <button
-              @click="handleClose"
-              class="p-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-            >
-              <Icon icon="lucide:x" class="h-4 w-4 text-neutral-400" />
-            </button>
-          </div>
-
-          <!-- 搜索框 -->
-          <div class="px-4 pb-3">
+  <AppSheet :open="show" :title="t('filter.trait_title')" @close="handleClose">
+<!-- 搜索框 -->
+          <div class="shrink-0 px-4 py-3">
             <div class="relative">
               <Icon icon="lucide:search" class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
               <input
@@ -199,25 +179,14 @@ async function fetchPopularTraits() {
             </div>
           </div>
 
-          <!-- 已选特征 -->
-          <div v-if="localSelected.length > 0" class="px-4 pb-2">
-            <div class="flex flex-wrap gap-1.5">
-              <span
-                v-for="trait in localSelected"
-                :key="trait.id"
-                class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer transition-all hover:shadow-sm bg-violet-50 text-violet-600 border-violet-200 dark:bg-violet-900/30 dark:text-violet-400 dark:border-violet-800/50"
-                @click="toggleTrait(trait)"
-              >
-                {{ translateTraitName(trait.name) }}
-                <span class="p-0.5 rounded-full hover:bg-black/10">
-                  <Icon icon="lucide:x" class="h-3 w-3" />
-                </span>
-              </span>
-            </div>
+          <div v-if="localSelected.length" class="ui-filter-selection" aria-live="polite">
+            <button v-for="trait in localSelected" :key="trait.id" type="button" @click="toggleTrait(trait)" :aria-label="t('common.clear') + ' ' + translateTraitName(trait.name)">
+              {{ translateTraitName(trait.name) }}<Icon icon="lucide:x" />
+            </button>
           </div>
 
           <!-- 特征列表 -->
-          <div class="flex-1 overflow-y-auto px-4 pb-4 min-h-[200px] max-h-[50vh]">
+          <div class="ui-sheet-scroll ui-filter-list">
             <!-- 热门特征 (无搜索时显示) -->
             <div v-if="!searchQuery && popularTraits.length > 0 && results.length === 0 && !isLoading">
               <p class="text-[11px] text-neutral-400 font-bold uppercase tracking-wider mb-2">{{ t('filter.popular_traits') }}</p>
@@ -226,6 +195,7 @@ async function fetchPopularTraits() {
                   v-for="trait in popularTraits"
                   :key="trait.id"
                   @click="toggleTrait(trait)"
+                  :aria-pressed="isSelected(trait)"
                   class="w-full flex items-center gap-3 p-2.5 rounded-xl border transition-all cursor-pointer text-left"
                   :class="isSelected(trait)
                     ? 'border-violet-400 bg-violet-50 ring-1 ring-violet-400/20 dark:border-violet-400 dark:bg-violet-900/30 dark:ring-violet-400/20'
@@ -233,13 +203,13 @@ async function fetchPopularTraits() {
                 >
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2">
-                      <span class="font-medium text-sm text-neutral-900 dark:text-neutral-100 truncate">{{ translateTraitName(trait.name) }}</span>
+                      <span class="font-medium text-sm text-neutral-900 dark:text-neutral-100 wrap-anywhere">{{ translateTraitName(trait.name) }}</span>
                       <span class="shrink-0 inline-flex items-center rounded-md px-1 py-0.5 text-[9px] font-bold border uppercase bg-violet-50 text-violet-600 border-violet-200 dark:bg-violet-900/30 dark:text-violet-400 dark:border-violet-800/50">
                         {{ trait.group_name || 'trait' }}
                       </span>
                     </div>
                     <div v-if="trait.description" class="mt-0.5">
-                      <p class="text-[11px] text-neutral-400 dark:text-neutral-500 line-clamp-1">
+                      <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
                         {{ cleanDescription(trait.description) }}
                       </p>
                     </div>
@@ -266,6 +236,7 @@ async function fetchPopularTraits() {
                   v-for="trait in results"
                   :key="trait.id"
                   @click="toggleTrait(trait)"
+                  :aria-pressed="isSelected(trait)"
                   class="w-full flex items-center gap-3 p-2.5 rounded-xl border transition-all cursor-pointer text-left"
                   :class="isSelected(trait)
                     ? 'border-violet-400 bg-violet-50 ring-1 ring-violet-400/20 dark:border-violet-400 dark:bg-violet-900/30 dark:ring-violet-400/20'
@@ -273,13 +244,13 @@ async function fetchPopularTraits() {
                 >
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2">
-                      <span class="font-medium text-sm text-neutral-900 dark:text-neutral-100 truncate">{{ translateTraitName(trait.name) }}</span>
+                      <span class="font-medium text-sm text-neutral-900 dark:text-neutral-100 wrap-anywhere">{{ translateTraitName(trait.name) }}</span>
                       <span class="shrink-0 inline-flex items-center rounded-md px-1 py-0.5 text-[9px] font-bold border uppercase bg-violet-50 text-violet-600 border-violet-200 dark:bg-violet-900/30 dark:text-violet-400 dark:border-violet-800/50">
                         {{ trait.group_name || 'trait' }}
                       </span>
                     </div>
                     <div v-if="trait.description" class="mt-0.5">
-                      <p class="text-[11px] text-neutral-400 dark:text-neutral-500 line-clamp-1">
+                      <p class="text-[11px] text-neutral-500 dark:text-neutral-400 line-clamp-2">
                         {{ cleanDescription(trait.description) }}
                       </p>
                     </div>
@@ -364,30 +335,16 @@ async function fetchPopularTraits() {
           </div>
 
           <!-- 底部确认栏 -->
-          <div class="sheet-safe-bottom flex items-center justify-between px-4 py-3 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-800/80">
+          <div class="ui-sheet-footer flex items-center justify-between px-4 py-3 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-800/80">
             <span class="text-xs text-neutral-500 dark:text-neutral-400">
               {{ t('filter.selected') }} <span class="font-bold text-neutral-900 dark:text-neutral-100">{{ localSelected.length }}</span> {{ t('filter.traits_unit') }}
             </span>
             <button
               @click="handleConfirm"
-              class="px-4 py-2 rounded-lg bg-neutral-900 text-white text-sm font-medium hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-white active:scale-95 transition-all cursor-pointer"
+              class="ui-button ui-button-primary"
             >
-              {{ t('common.confirm') }}
+              {{ t('common.confirm') }} · {{ localSelected.length }}
             </button>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+  </AppSheet>
 </template>
-
-<style scoped>
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.2s ease;
-}
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-</style>

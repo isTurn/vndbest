@@ -4,7 +4,7 @@ import { getVnListItem, patchVnListItem, getUserListLabels } from '@/api/vndb'
 import { manualLabelIds, labelSelectionPatch } from '@/utils/collection/collection'
 import { getLabelName, getLabelIcon, getLabelColor, isVotedLabel, SYSTEM_LABEL_MAX_ID } from '@/utils/collection/ulistLabels'
 
-export function useVnCollection({ requests, vn, router, t, setStatusLabels, showToast, showImageLightbox, overlay }) {
+export function useVnCollection({ requests, vn, router, t, setStatusLabels, showToast }) {
   // 用户收藏列表条目（null 表示不在列表中）
   const collectionEntry = ref(null)
   const collectionLoading = ref(true)
@@ -315,25 +315,12 @@ export function useVnCollection({ requests, vn, router, t, setStatusLabels, show
       finished: collectionEntry.value?.finished || ''
     }
     hoverVote.value = null
-    window.history.pushState({ vnEditModal: true }, '')
     showEditModal.value = true
-    document.body.style.overflow = 'hidden'
   }
 
   // 关闭编辑弹窗
-  const closeEditModal = (fromPopState = false) => {
-    if (!showEditModal.value) return
-
-    if (!fromPopState) {
-      overlay.ignoreNextPop = true
-    }
-
+  const closeEditModal = () => {
     showEditModal.value = false
-    document.body.style.overflow = showImageLightbox.value ? 'hidden' : ''
-
-    if (!fromPopState) {
-      window.history.back()
-    }
   }
 
   // 保存编辑弹窗表单

@@ -2,6 +2,7 @@
 @source "./";
 @source "../index.html";
 @import "@ionic/vue/css/core.css";
+@import "./styles/overlays.css";
 
 /* 启用 class-based 深色模式 */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -558,6 +559,14 @@ ion-spinner, .page-container .animate-spin { color: var(--accent-ink); }
 .page-container :is(.bg-blue-50, .bg-teal-50) { background-color: var(--accent-soft); }
 .page-container :is(.bg-blue-600, .bg-teal-600, .bg-indigo-500) { background-color: var(--accent-ink); color: var(--surface); }
 .page-container :is(.text-\[10px\], .text-\[11px\]) { font-size: .75rem; line-height: 1.35; }
+.profile-card .profile-info > :first-child { overflow-wrap: anywhere; }
+.profile-card .profile-info > :first-child h1 { line-height: 1.45; }
+.profile-card .profile-info :is(.text-xs, .text-\[11px\]) { line-height: 1.6; }
+.profile-card .profile-info > .grid { row-gap: .9rem; }
+.profile-card .release-facts { font-size: .875rem; row-gap: .75rem; }
+.profile-card .release-facts > :nth-child(odd) { color: var(--muted); }
+.profile-card .release-facts > :nth-child(even) { min-width: 0; overflow-wrap: anywhere; }
+.page-container :is(.profile-card ~ div, .profile-card ~ section) > h3 { min-height: 2rem; color: var(--ink); font-size: .875rem; letter-spacing: normal; }
 .page-container button { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   html:not(.reduced) .page-container button:active:not(:disabled) { scale: .97; }

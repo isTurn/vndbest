@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, useId } from 'vue'
 import { Icon } from '@iconify/vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 
@@ -30,6 +30,8 @@ const emit = defineEmits(['update:modelValue'])
 const isOpen = ref(false)
 const containerRef = ref(null)
 const menuRef = ref(null)
+const triggerRef = ref(null)
+const menuId = useId()
 const menuStyle = ref({})
 const menuDirection = ref('down')
 const scrollThreshold = 24
@@ -51,9 +53,10 @@ function flagOf(option) {
   return value === 'all' ? '' : value
 }
 
-function closeMenu() {
+function closeMenu(restoreFocus = false) {
   isOpen.value = false
   detachScrollListener()
+  if (restoreFocus === true) triggerRef.value?.focus({ preventScroll: true })
 }
 
 async function openMenu() {
@@ -95,7 +98,24 @@ function calculatePosition() {
 
 function handleSelect(value) {
   emit('update:modelValue', value)
-  closeMenu()
+  closeMenu(true)
+}
+
+async function openKeyboard() {
+  await openMenu()
+  const options = menuRef.value?.querySelectorAll('[role=option]')
+  const index = Math.max(0, props.options.findIndex(option => option.value === props.modelValue))
+  options?.[index]?.focus()
+}
+function handleKey(event) {
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true); return }
+  if (event.key === 'Tab') { closeMenu(); return }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const items = [...(menuRef.value?.querySelectorAll('[role=option]') || [])]
+  const current = items.indexOf(document.activeElement)
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+  items[index]?.focus()
 }
 
 function getScrollTargets() {
@@ -173,11 +193,11 @@ function handleClickOutside(event) {
 }
 
 onMounted(() => {
-  document.addEventListener('mousedown', handleClickOutside)
+  document.addEventListener('pointerdown', handleClickOutside)
 })
 
 onUnmounted(() => {
-  document.removeEventListener('mousedown', handleClickOutside)
+  document.removeEventListener('pointerdown', handleClickOutside)
   detachScrollListener()
 })
 </script>
@@ -185,8 +205,15 @@ onUnmounted(() => {
 <template>
   <div class="relative block w-full" ref="containerRef">
     <button
+      ref="triggerRef"
       type="button"
       :aria-expanded="isOpen"
+      aria-haspopup="listbox"
+      :aria-controls="isOpen ? menuId : undefined"
+      :aria-label="caption ? caption + ' · ' + currentLabel : currentLabel"
+      @keydown.down.prevent="openKeyboard"
+      @keydown.up.prevent="openKeyboard"
+      @keydown.esc.stop="closeMenu(true)"
       :class="{ choice: caption, chosen: caption && modelValue !== 'all' }"
       @click="toggleMenu"
       class="flex w-full items-center justify-between gap-1.5 px-2 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 cursor-pointer"
@@ -195,10 +222,10 @@ onUnmounted(() => {
       <slot name="prefix"></slot>
       <LanguageFlag v-if="flagOf(currentOption)" :lang="flagOf(currentOption)" class="h-3 w-3" />
       <span class="min-w-0 truncate text-left" :class="{ 'flex-1': caption }">{{ currentLabel }}</span>
-      <Icon 
-        icon="lucide:chevron-down" 
+      <Icon
+        icon="lucide:chevron-down"
         class="h-3 w-3 text-neutral-400 dark:text-neutral-500 transition-transform duration-200"
-        :class="{ 'rotate-180': isOpen }" 
+        :class="{ 'rotate-180': isOpen }"
       />
     </button>
 
@@ -206,6 +233,10 @@ onUnmounted(() => {
       <div
         v-if="isOpen"
         ref="menuRef"
+        :id="menuId"
+        role="listbox"
+        :aria-label="caption || currentLabel"
+        @keydown="handleKey"
         class="absolute min-w-[140px] w-max max-w-[220px] z-50 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white/95 dark:bg-neutral-800/95 backdrop-blur-sm p-1 shadow-lg ring-1 ring-black/5 dark:ring-white/5 max-h-[40vh] overflow-y-auto"
         :style="menuStyle"
         :class="menuDirection === 'up' ? 'origin-bottom' : 'origin-top'"
@@ -214,13 +245,15 @@ onUnmounted(() => {
           v-for="opt in options"
           :key="opt.value"
           type="button"
+          role="option"
+          :aria-selected="modelValue === opt.value"
           @click="handleSelect(opt.value)"
           class="option flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium rounded-md transition cursor-pointer"
           :class="modelValue === opt.value ? 'bg-neutral-100 dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-100'"
         >
           <span class="flex items-center gap-1.5 min-w-0">
             <LanguageFlag v-if="flagOf(opt)" :lang="flagOf(opt)" class="h-3 w-3" />
-            <span class="truncate">{{ labelRenderer(opt.label) }}</span>
+            <span class="option-label">{{ labelRenderer(opt.label) }}</span>
           </span>
           <Icon v-if="modelValue === opt.value" icon="lucide:check" class="h-3.5 w-3.5 text-neutral-700 dark:text-neutral-300" />
         </button>
@@ -242,7 +275,12 @@ button.choice {
 }
 .caption { width: 100%; text-align: left; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 button.choice:is(.chosen, [aria-expanded=true]) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
-.choice ~ div .option { min-height: 2.5rem; font-size: .825rem; }
+.choice ~ div .option { min-height: 2.75rem; font-size: .825rem; }
+.option { gap: .65rem; min-height: 2.75rem; padding-block: .65rem; }
+.option[aria-selected=true] { color: var(--accent-ink); background: var(--accent-soft); }
+.option[aria-selected=true] :deep(svg) { color: var(--accent-ink); }
+.option:focus-visible { outline-offset: -2px; background: var(--accent-soft); }
+.option-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .select-menu-enter-active,
 .select-menu-leave-active {
   transition: opacity 0.16s ease, transform 0.16s ease;

@@ -18,6 +18,12 @@ const active = ref(false), rows = ref([]), busy = ref(false), error = ref(false)
 const range = ref('all'), upcoming = ref(false), script = ref(''), platform = ref(''), state = ref(''), source = ref('')
 const filtersOpen = ref(false)
 const filterCount = computed(() => [source.value, script.value, platform.value, state.value].filter(Boolean).length)
+const selectedFilters = computed(() => [
+  source.value && { key: 'source', label: ({ official: w('官方','Official','公式'), fan: w('民间','Fan','非公式'), patch: w('补丁','Patch','パッチ') })[source.value], clear: () => { source.value = '' } },
+  script.value && { key: 'script', label: t('metadata.lang.' + script.value), clear: () => { script.value = '' } },
+  platform.value && { key: 'platform', label: platformName(platform.value), clear: () => { platform.value = '' } },
+  state.value && { key: 'state', label: state.value === 'unread' ? w('未读','Unread','未読') : w('已忽略','Ignored','非表示'), clear: () => { state.value = '' } }
+].filter(Boolean))
 const platforms = computed(() => {
   const codes = new Set(rows.value.flatMap(row => row.platforms || []))
   // A refresh can temporarily remove the page that introduced this option.
@@ -173,6 +179,9 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
           </select>
           <button v-if="filterCount" class="col-span-full py-1.5 text-[var(--accent-ink)]" @click="resetFilters">{{ w('重置筛选','Reset filters','絞り込みを解除') }}</button>
         </section>
+        <div v-if="selectedFilters.length" class="feed-selected-filters" :aria-label="w('已选筛选','Active filters','選択中の条件')">
+          <button v-for="filter in selectedFilters" :key="filter.key" type="button" :aria-label="t('common.clear') + ' ' + filter.label" @click="filter.clear()">{{ filter.label }}<Icon icon="lucide:x" class="size-3.5" /></button>
+        </div>
         <section v-for="{ date, editions, unread } in byDate" :key="date" class="release-group">
           <h2 class="date">
             <Icon icon="lucide:calendar-days" class="size-4 text-[var(--accent-ink)]" />{{ date || '—' }}
@@ -184,7 +193,7 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
             <div class="flex gap-3">
               <PrivacyImage v-if="r === group[0]" class="cover" type="release" :image="r.vns?.[0]?.image" />
               <div class="min-w-0 flex-1">
-                <div class="date-label"><i v-if="!tracking.read.includes(r.id)" />{{ r.released }}</div>
+                <div class="date-label"><span v-if="!tracking.read.includes(r.id)" class="unread-label">{{ w('未读','Unread','未読') }}</span>{{ r.released }}</div>
                 <router-link class="block font-semibold wrap-anywhere" :to="'/release/' + r.id" @click="!tracking.read.includes(r.id) && toggle('read', r.id)">
                   {{ r.alttitle || r.title || r.id }}
                 </router-link>
@@ -280,11 +289,16 @@ onIonViewWillLeave(() => { active.value = false; request?.abort() })
 .badge.zh-Hans { color: var(--accent-ink); background: var(--accent-soft); }
 .badge.zh-Hant { color: #9a5314; background: #fff0db; }
 .cover { width: 4.25rem; aspect-ratio: 3 / 4; align-self: flex-start; flex-shrink: 0; border-radius: .65rem; }
-.badge { font-size: .7rem; line-height: 1.15rem; border-radius: .4rem; padding: .05rem .4rem; color: var(--muted); background: var(--canvas); }
+.badge { font-size: .75rem; line-height: 1.15rem; border-radius: .4rem; padding: .05rem .4rem; color: var(--muted); background: var(--canvas); }
 .official, .track, .unread { color: var(--accent-ink); font-weight: 600; }
 .official, .track[aria-pressed=true] { background: var(--accent-soft); }
 .track { padding-inline: .55rem; border-radius: .75rem; }
 .fan { color: #7251b3; background: #f1ebff; }
 .dark .fan { color: #d3baff; background: #3d305b; }
 .unread :deep(svg) { fill: currentColor; width: .6rem; }
+.feed-selected-filters { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .75rem; }
+.feed-selected-filters button { min-height: 2.75rem; padding: .4rem .7rem; background: var(--accent-soft); color: var(--accent-ink); border-radius: .75rem; font-size: .8rem; }
+.unread-label { color: var(--accent-ink); font-size: .7rem; font-weight: 650; }
+.dark .badge.zh-Hant { color: #f8c788; background: #453322; }
+.release .edition .badge.fan { color: var(--muted); background: var(--canvas); }
 </style>
