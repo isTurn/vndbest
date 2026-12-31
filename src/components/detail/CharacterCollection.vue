@@ -1,7 +1,9 @@
 <script setup>
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { onIonViewWillEnter } from '@ionic/vue'
+import { useRouter } from 'vue-router'
 import { useFavorites } from '@/composables/useFavorites'
+import { usePrivateCards } from '@/composables/usePrivateCards'
 import { useToast } from '@/composables/useToast'
 import { useWords } from '@/composables/useWords'
 import { useI18n } from 'vue-i18n'
@@ -14,18 +16,29 @@ const props = defineProps({ character: Object, actors: Array, instances: Array }
 const { favorites, addFavorite } = useFavorites()
 const { t } = useI18n()
 const { showToast } = useToast()
+const router = useRouter()
 const w = useWords()
 const characters = computed(() => favorites.value.filter(row => row.type === 'character'))
 const mine = computed(() => characters.value.find(row => row.id === props.character.id))
 const groups = computed(() => [...new Set(characters.value.map(row => row.extra?.group).filter(Boolean))])
 const panel = ref(''), group = ref(''), query = ref(''), month = ref(''), score = ref(0)
 const draft = ref({})
-const filtered = computed(() => characters.value.filter(row => {
+const cards = computed(() => characters.value.map(row => ({
+  ...row, image: !row.image ? null : typeof row.image === 'object' ? row.image
+    : { url: row.image, sexual: row.extra?.imageSexual ?? row.extra?.sexual }
+})))
+const { visibleResults, masked, revealed } = usePrivateCards(() => cards.value, () => props.character.id + ':' + panel.value)
+const filtered = computed(() => visibleResults.value.filter(row => {
   if (group.value && row.extra?.group !== group.value) return false
   if (month.value && row.extra?.birthday?.[0] !== month.value) return false
   if (score.value && !(row.extra?.stars >= score.value)) return false
   return [row.title, row.subtitle, row.extra?.actors, row.extra?.works].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
 }).sort((a, b) => (b.extra?.stars || 0) - (a.extra?.stars || 0)))
+function openCharacter(row) {
+  if (masked(row)) return
+  if (row.id === props.character.id) panel.value = ''
+  else router.push('/character/' + row.id)
+}
 const event = computed(() => favoriteEvents([{ id: props.character.id, type: 'character', title: props.character.name }], new Map([[props.character.id, props.character]]))[0])
 const date = ref(localDay())
 const countdown = computed(() => event.value ? (Date.parse(nextOccurrence(event.value, date.value)) - Date.parse(date.value)) / 86400000 : null)
@@ -108,10 +121,12 @@ function save() {
           <select v-model="score" class="ui-button" :aria-label="w('喜欢程度','Rating','評価')"><option :value="0">★</option><option v-for="n in 5" :key="n" :value="n">≥ {{ n }} ★</option></select>
         </div>
         <div class="character-wall">
-          <router-link v-for="row in filtered" :key="row.id" class="min-w-0" :to="'/character/' + row.id" @click="row.id === character.id && (panel = '')">
-            <PrivacyImage :image="{ thumbnail: row.image, sexual: row.extra?.imageSexual }" class="aspect-[3/4] rounded-xl w-full" />
-            <strong class="block truncate">{{ row.title }}</strong><span>{{ row.extra?.group }} {{ row.extra?.stars ? '★ ' + row.extra.stars : '' }}</span>
-          </router-link>
+          <div v-for="row in filtered" :key="row.id" class="min-w-0"
+            :role="masked(row) ? undefined : 'link'" :tabindex="masked(row) ? undefined : 0"
+            @click="openCharacter(row)" @keydown.enter.self.prevent="openCharacter(row)">
+            <PrivacyImage :image="row.image" @reveal="revealed.add(row)" :alt="masked(row) ? '' : row.title || ''" class="aspect-[3/4] rounded-xl w-full" />
+            <template v-if="!masked(row)"><strong class="block truncate">{{ row.title }}</strong><span>{{ row.extra?.group }} {{ row.extra?.stars ? '★ ' + row.extra.stars : '' }}</span></template>
+          </div>
         </div>
         <p v-if="!filtered.length" class="ui-note">{{ t('character.no_results') }}</p>
       </div>

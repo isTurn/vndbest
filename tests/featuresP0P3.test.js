@@ -447,6 +447,46 @@ test('play metadata cache compacts fields, isolates accounts and tolerates corru
 })
 
 
+test('metadata cache shrinks to an empty entry set when even one title exceeds the remaining quota', t => {
+  const current = scope.captureAccountScope()
+  const key = scope.accountStorageKey(stats.METADATA_CACHE_KEY, current)
+  const other = scope.accountStorageKey(stats.METADATA_CACHE_KEY, { ...current, account: 'u2' })
+  const metadata = { v1: { developers: [] }, v2: { developers: [] }, v3: { developers: [] } }
+  storage.setItem(other, 'other account')
+  const attempts = []
+  const setItem = storage.setItem
+  t.after(() => { storage.setItem = setItem })
+  storage.setItem = (name, value) => {
+    if (name === key) {
+      const count = Object.keys(JSON.parse(value).items).length
+      attempts.push(count)
+      if (count) throw new Error('quota')
+    }
+    setItem(name, value)
+  }
+  assert.equal(stats.writeMetadataCache(current, metadata), true)
+  assert.deepEqual(attempts, [3, 2, 1, 0])
+  assert.deepEqual(stats.readMetadataCache(current), {})
+  assert.equal(storage.getItem(other), 'other account')
+})
+
+test('metadata cache keeps the newest title that fits and preserves old data if all writes fail', t => {
+  const current = scope.captureAccountScope()
+  const key = scope.accountStorageKey(stats.METADATA_CACHE_KEY, current)
+  const setItem = storage.setItem
+  t.after(() => { storage.setItem = setItem })
+  storage.setItem = (name, value) => {
+    if (name === key && Object.keys(JSON.parse(value).items).length > 1) throw new Error('quota')
+    setItem(name, value)
+  }
+  assert.equal(stats.writeMetadataCache(current, { v1: { developers: [] }, v2: { developers: [] } }), true)
+  assert.deepEqual(stats.readMetadataCache(current), { v2: { developers: [] } })
+  const saved = storage.getItem(key)
+  quotaKey = key
+  assert.equal(stats.writeMetadataCache(current, { v3: { developers: [] } }), false)
+  assert.equal(storage.getItem(key), saved)
+})
+
 test('yearly goals stay scoped during backup, merge and replacement', async () => {
   const current = scope.captureAccountScope()
   const mine = scope.accountStorageKey('vndbest_play_goals',current)

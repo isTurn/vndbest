@@ -63,26 +63,32 @@ export function installExternalButtonWatcher(openWithSystemBrowser) {
   installed = true
 
   import('@capgo/inappbrowser')
-    .then(({ InAppBrowser }) => {
-      // 记录每个 WebView 的当前地址（含站内无刷新跳转）
-      InAppBrowser.addListener('urlChangeEvent', (event) => {
-        const id = event?.id
-        const url = event?.url
-        if (id && url) currentUrl.set(id, url)
-      })
+    .then(async ({ InAppBrowser }) => {
+      const handles = []
+      try {
+        // 记录每个 WebView 的当前地址（含站内无刷新跳转）
+        handles.push(await InAppBrowser.addListener('urlChangeEvent', (event) => {
+          const id = event?.id
+          const url = event?.url
+          if (id && url) currentUrl.set(id, url)
+        }))
 
-      // 点了工具栏上的「用外部浏览器打开」
-      InAppBrowser.addListener('buttonNearDoneClick', (event) => {
-        const id = event?.id
-        const url = (id && currentUrl.get(id)) || ''
-        openExternally(url, openWithSystemBrowser)
-      })
+        // 点了工具栏上的「用外部浏览器打开」
+        handles.push(await InAppBrowser.addListener('buttonNearDoneClick', (event) => {
+          const id = event?.id
+          const url = (id && currentUrl.get(id)) || ''
+          openExternally(url, openWithSystemBrowser)
+        }))
 
-      // WebView 关闭：清掉记录，避免 id 复用后拿到旧地址
-      InAppBrowser.addListener('closeEvent', (event) => {
-        const id = event?.id
-        if (id) currentUrl.delete(id)
-      })
+        // WebView 关闭：清掉记录，避免 id 复用后拿到旧地址
+        handles.push(await InAppBrowser.addListener('closeEvent', (event) => {
+          const id = event?.id
+          if (id) currentUrl.delete(id)
+        }))
+      } catch (error) {
+        await Promise.allSettled(handles.map(handle => handle.remove()))
+        throw error
+      }
     })
     .catch((e) => {
       console.warn('[inAppBrowserTools] listener setup failed:', e?.message || e)
@@ -98,7 +104,7 @@ export function installExternalButtonWatcher(openWithSystemBrowser) {
  */
 export function noteBrowserUrl(webviewId, url) {
   if (!webviewId || !url) return
-  currentUrl.set(webviewId, url)
+  if (!currentUrl.has(webviewId)) currentUrl.set(webviewId, url)
 }
 
 /** 读某个 WebView 最近一次已知地址（没有就返回空串） */

@@ -63,8 +63,13 @@ function loadScriptSource() {
   return scriptPromise
 }
 
-/** webviewId -> 最近一次已知 URL */
-const lastUrl = new Map()
+// Keep the loaded event even when openWebView has not returned the initial URL.
+// Replacing a page on navigation also invalidates any pending script read.
+const pages = new Map()
+function pageFor(id) {
+  if (!pages.has(id)) pages.set(id, { url: '', loaded: false })
+  return pages.get(id)
+}
 
 /**
  * 记录某个 WebView 当前地址。
@@ -75,7 +80,11 @@ const lastUrl = new Map()
  */
 export function noteInAppBrowserUrl(webviewId, url) {
   if (!webviewId || !url) return
-  lastUrl.set(webviewId, url)
+  const page = pageFor(webviewId)
+  // A native redirect can arrive before openWebView resolves.
+  if (page.url) return
+  page.url = url
+  if (page.loaded) void injectTranslator(webviewId, url)
 }
 
 /**
@@ -92,11 +101,17 @@ export async function injectTranslator(webviewId, url) {
   if (!getTranslatorEnabled()) return false
   if (!isVndbUrl(url)) return false
 
+  const page = pageFor(webviewId)
+  if (!page.url) page.url = url
+  const current = () => pages.get(webviewId) === page && page.url === url && getTranslatorEnabled()
+  if (!current()) return false
+
   const source = await loadScriptSource()
-  if (!source) return false
+  if (!source || !current()) return false
 
   try {
     const { InAppBrowser } = await import('@capgo/inappbrowser')
+    if (!current()) return false
     await InAppBrowser.executeScript({ code: source, id: webviewId })
     return true
   } catch (e) {
@@ -118,32 +133,43 @@ export function installTranslatorForInAppBrowser(onOpened) {
   if (!Capacitor.isNativePlatform()) return
   installed = true
 
-  import('@capgo/inappbrowser').then(({ InAppBrowser }) => {
-    // 页面加载完成：注入。导航到新页面时这个事件会再次触发。
-    InAppBrowser.addListener('browserPageLoaded', async (event) => {
-      const id = event?.id
-      if (!id) return
-      // 事件本身不带 url，用 urlChangeEvent 记录的最新值
-      const url = lastUrl.get(id) || ''
-      if (url) await injectTranslator(id, url)
-    })
+  import('@capgo/inappbrowser').then(async ({ InAppBrowser }) => {
+    const handles = []
+    try {
+      // 页面加载完成：注入。导航到新页面时这个事件会再次触发。
+      handles.push(await InAppBrowser.addListener('browserPageLoaded', async (event) => {
+        const id = event?.id
+        if (!id) return
+        // 事件本身不带 url，用 urlChangeEvent 记录的最新值
+        const page = { url: pages.get(id)?.url || '', loaded: true }
+        pages.set(id, page)
+        const url = page.url
+        if (url) await injectTranslator(id, url)
+      }))
 
-    // URL 变化：记录最新地址（SPA 站内跳转也会触发）
-    InAppBrowser.addListener('urlChangeEvent', async (event) => {
-      const id = event?.id
-      const url = event?.url
-      if (!id || !url) return
-      lastUrl.set(id, url)
-      if (typeof onOpened === 'function') {
-        try { onOpened({ id, url }) } catch (e) { /* 忽略 */ }
-      }
-    })
+      // URL 变化：记录最新地址（SPA 站内跳转也会触发）
+      handles.push(await InAppBrowser.addListener('urlChangeEvent', async (event) => {
+        const id = event?.id
+        const url = event?.url
+        if (!id || !url) return
+        const previous = pages.get(id)
+        const page = previous?.url === url ? previous : { url, loaded: !!previous?.loaded && !previous.url }
+        if (page !== previous) pages.set(id, page)
+        if (typeof onOpened === 'function') {
+          try { onOpened({ id, url }) } catch (e) { /* 忽略 */ }
+        }
+        if (page !== previous && page.loaded) await injectTranslator(id, url)
+      }))
 
-    // WebView 关闭：清掉记录，避免 id 复用后拿到旧 URL
-    InAppBrowser.addListener('closeEvent', (event) => {
-      const id = event?.id
-      if (id) lastUrl.delete(id)
-    })
+      // WebView 关闭：清掉记录，避免 id 复用后拿到旧 URL
+      handles.push(await InAppBrowser.addListener('closeEvent', (event) => {
+        const id = event?.id
+        if (id) pages.delete(id)
+      }))
+    } catch (error) {
+      await Promise.allSettled(handles.map(handle => handle.remove()))
+      throw error
+    }
   }).catch((e) => {
     console.warn('[vndbTranslator] listener setup failed:', e?.message || e)
     installed = false

@@ -201,7 +201,7 @@ export function writeMetadataCache(scope, metadata) {
   }
   let count = Math.min(entries.length, MAX_METADATA_ENTRIES)
   while (true) {
-    const items = Object.fromEntries(entries.slice(-count))
+    const items = Object.fromEntries(count ? entries.slice(-count) : [])
     try {
       writeAccountStorage(METADATA_CACHE_KEY, JSON.stringify({
         format: 'vndbest-play-metadata', version: 1, updatedAt: Date.now(), items
