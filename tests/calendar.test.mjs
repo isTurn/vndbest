@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { compileScript, compileStyle, parse } from '@vue/compiler-sfc'
 import messages from '../src/i18n/calendar.js'
 import {
-  calendarIcs, favoriteEvents, idFilter, isDay, localDay, monthCells, nextOccurrence,
+  calendarIcs, favoriteEvents, idFilter, inboxDates, inReminderWindow, isDay, localDay, monthCells, nextOccurrence,
   occurrence, parseReminders, releaseEvent, releaseFilters, shiftMonth
 } from '../src/utils/calendar.js'
 
@@ -41,6 +41,35 @@ test('recurring favorites use first release and actual leap dates', () => {
   assert.equal(occurrence(char, 2025), '')
   assert.equal(nextOccurrence(char, '2024-03-01'), '2028-02-29')
   assert.equal(nextOccurrence(vn, '2026-03-01'), '2026-03-01')
+})
+
+test('reminders include today and six more dates across New Year', () => {
+  const today = '2026-12-29'
+  assert.equal(inReminderWindow(today, today), true)
+  assert.equal(inReminderWindow('2027-01-04', today), true)
+  for (const day of ['2026-12-28', '2027-01-05', '2027', '2027-01', 'TBA', '']) {
+    assert.equal(inReminderWindow(day, today), false)
+  }
+  const birthday = { id: 'c1', kind: 'birthday', date: '2000-01-04' }
+  const anniversary = { id: 'v1', kind: 'anniversary', date: '2012-01-01' }
+  const outside = { id: 'r1', kind: 'release', date: '2027-01-05' }
+  assert.deepEqual(inboxDates([], [birthday, anniversary, outside], today), [
+    { ...birthday, day: '2027-01-04' }, { ...anniversary, day: '2027-01-01' }
+  ])
+})
+
+test('inbox distinguishes premieres from anniversaries and deduplicates watched leap birthdays', () => {
+  const favorites = [
+    { id: 'v1', type: 'vn', extra: { released: '2028-02-29' } },
+    { id: 'v2', type: 'vn', extra: { released: '2024-02-29' } },
+    { id: 'c1', type: 'character', extra: { birthday: [2, 29] } }
+  ]
+  const watched = { id: 'c1', title: 'Watched', kind: 'birthday', date: '2000-02-29' }
+  assert.deepEqual(inboxDates(favorites, [watched], '2027-02-28'), [])
+  assert.deepEqual(inboxDates(favorites, [], '2028-02-28').map(item => item.kind), ['premiere'])
+  assert.deepEqual(inboxDates(favorites, [watched], '2028-02-29').map(item => [item.id, item.kind, item.title]), [
+    ['v1', 'premiere', 'v1'], ['v2', 'anniversary', 'v2'], ['c1', 'birthday', 'Watched']
+  ])
 })
 
 test('reminder storage handles duplicates, invalid IDs, trial flags and rescheduling', () => {

@@ -26,6 +26,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { navigateBack } from '@/router/back'
 import { Icon } from '@iconify/vue'
 
 const props = defineProps({
@@ -66,7 +67,7 @@ const props = defineProps({
     type: Boolean,
     default: undefined
   },
-  /** 自定义返回行为；不传则 router.back() */
+  /** 自定义返回行为，默认返回上一页或当前页面的上级入口。 */
   onBack: {
     type: Function,
     default: null
@@ -101,7 +102,7 @@ function handleBack() {
     props.onBack()
     return
   }
-  router.back()
+  navigateBack(router)
 }
 function scrollToTop(event) {
   if (!event.target.closest('button,a,input')) event.currentTarget.closest('.ion-page')?.querySelector('ion-content')?.scrollToTop?.(180)
@@ -110,7 +111,7 @@ function scrollToTop(event) {
 
 <template>
   <div :class="rootClass" @dblclick="scrollToTop">
-    <div class="flex items-center gap-3" :class="{ 'justify-between': mode === 'center' }">
+    <div class="header-row flex items-center gap-3" :class="{ 'justify-between': mode === 'center' }">
       <!-- ===== center 模式 ===== -->
       <template v-if="mode === 'center'">
         <button
@@ -125,7 +126,7 @@ function scrollToTop(event) {
         <div v-else class="w-8" />
 
         <slot>
-          <span class="text-xs font-semibold text-neutral-500 dark:text-neutral-400">{{ title }}</span>
+          <h1 class="min-w-0 truncate text-sm font-semibold">{{ title }}</h1>
         </slot>
 
         <div class="min-w-8 flex items-center justify-end">
@@ -179,7 +180,7 @@ function scrollToTop(event) {
         </div>
 
         <!-- 右侧操作 -->
-        <div v-if="$slots.actions" class="shrink-0 flex items-center">
+        <div v-if="$slots.actions" class="header-actions shrink-0 flex items-center gap-1">
           <slot name="actions" />
         </div>
       </template>

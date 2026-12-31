@@ -103,7 +103,7 @@ const monthNames = computed(() => {
   const formatter = new Intl.DateTimeFormat(locale.value || 'zh', { month: 'short' })
   return Array.from({ length: 12 }, (_, i) => formatter.format(new Date(2020, i, 1)))
 })
-const heatStyle = count => ({ opacity: String(Math.min(1, .18 + count * .2)), backgroundColor: count ? '#0f766e' : 'currentColor' })
+const heatStyle = count => ({ '--activity': Math.min(4, count) })
 const heatColumns = computed(() => {
   const result = []
   for (let i = 0; i < report.value.offset; i++) result.push(null)
@@ -234,7 +234,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++metadataGeneration; inva
         </section>
         <section class="report-card"><h3>{{ t('months') }}</h3><div class="bars" role="img" :aria-label="t('months')"><div v-for="(n, i) in report.months" :key="i" class="bar-col"><span>{{ n || '' }}</span><i :style="{ height: `${chartHeight(n, report.months)}px` }" /><small>{{ monthNames[i] }}</small></div></div></section>
         <section class="report-card"><h3>{{ t('scores') }} <span class="muted">· {{ t('mean') }} {{ report.mean }}</span></h3><div class="score-grid"><div v-for="(n, i) in report.scores" :key="i"><span>{{ i + 1 }}</span><i :style="{ height: `${chartHeight(n, report.scores)}px` }" /><small>{{ n }}</small></div></div></section>
-        <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
+        <section class="report-card"><div class="row justify-between"><h3>{{ t('heat') }}</h3><span class="muted">{{ t('days', { n: report.active }) }}</span></div><p class="basis">{{ t('timeBasis') }}</p><div class="heat-wrap"><div class="heat"><div v-for="(col, ci) in heatColumns" :key="ci" class="heat-col"><i v-for="cell in col" :key="cell?.date || `${ci}-empty`" :title="cell ? `${cell.date} · ${cell.count}` : ''" :style="cell ? heatStyle(cell.count) : {}" :class="{ blank: !cell, strong: cell?.count >= 3 }">{{ cell && cell.count > 0 ? cell.count : '' }}</i></div></div><div class="heat-legend"><span>{{ t('less') }}</span><i /><i /><i /><i /><span>{{ t('more') }}</span></div></div></section>
         <PlayStatisticsPanel :summary="summary" :preferences="preferences" :metadata-loading="metadataLoading" :metadata-progress="metadataProgress" :metadata-cached="metadataCached" :metadata-error="metadataError" @fetch-metadata="loadPreferences" @clear-metadata="clearCachedMetadata" />
         <section class="report-card"><div class="row justify-between"><h3>{{ t('top') }}</h3><button class="primary" :disabled="exporting || !report.top.length" :aria-busy="exporting" @click="exportPoster"><Icon :icon="exporting ? 'eos-icons:loading' : 'lucide:download'" /> {{ t(exporting ? 'exporting' : 'export') }}</button></div>
           <details v-if="report.top.length" class="basis">
@@ -276,7 +276,7 @@ h2,h3 { font-size:1rem; font-weight:700; margin:0; }
 .stats-grid small { color:var(--muted); font-size:.7rem; }
 .bars,.score-grid { display:flex; align-items:end; justify-content:space-between; gap:.35rem; height:8rem; padding-top:1rem; }
 .bar-col,.score-grid>div { display:flex; height:100%; flex:1; min-width:0; flex-direction:column; align-items:center; justify-content:end; gap:.2rem; font-size:.65rem; }
-.bar-col i,.score-grid i { display:block; width:100%; min-height:4px; border-radius:.25rem .25rem 0 0; background:var(--accent); }
+.bar-col i,.score-grid i { display:block; width:100%; min-height:0; border-radius:.25rem .25rem 0 0; background:var(--accent); }
 .bar-col small,.score-grid small { color:var(--muted); }
 .score-grid>div i { background:#d97706; }
 .score-grid>div span { color:var(--muted); }
@@ -285,16 +285,19 @@ h2,h3 { font-size:1rem; font-weight:700; margin:0; }
    instead of squeezing to ~5px cells or widening the page. Wide screens fit it. */
 .heat { display:flex; width:max-content; gap:.15rem; margin-top:.75rem; }
 /* Fixed cells keep the grid legible; the strip scrolls on phones and fits on wide screens. */
-.heat-col { display:grid; grid-template-rows:repeat(7,.8rem); gap:.15rem; flex:0 0 auto; width:.55rem; }
+.heat-col { display:grid; grid-template-rows:repeat(7,.8rem); gap:.15rem; flex:0 0 auto; width:.85rem; }
 .heat-col i { display:grid; place-items:center; border-radius:.2rem; font-size:.55rem; color:white; font-style:normal; }
+.heat-col i, .heat-legend i { background: var(--line); background: color-mix(in srgb, var(--accent-ink) calc(var(--activity, 0) * 25%), var(--line)); }
+.heat-col i { color: var(--ink); }
+.heat-col i.strong { color: var(--surface); }
 .heat-col i.blank { visibility:hidden; }
 .heat-legend { display:flex; gap:.2rem; align-items:center; justify-content:end; font-size:.65rem; color:var(--muted); margin-top:.4rem; }
-.heat-legend i { width:.75rem; height:.75rem; border-radius:.15rem; background:#d1d5db; }.heat-legend i:nth-of-type(2){background:#99f6e4}.heat-legend i:nth-of-type(3){background:#2dd4bf}.heat-legend i:nth-of-type(4){background:#0f766e}
-.top-list { list-style:none; padding:0; margin:.8rem 0 0; display:grid; gap:.4rem; min-width:0; }.top-list li { display:flex; align-items:center; gap:.7rem; border-radius:.65rem; padding:.55rem; min-width:0; background:rgb(15 118 110 / .07); }.top-list li > span { min-width:0; }.top-list li > strong { flex:none; white-space:nowrap; }.top-list small { display:block; font-size:.65rem; color:var(--muted); }.rank { width:2rem; color:var(--accent-ink); font-weight:700; }.top-list strong { color:var(--accent-ink); }.top-list .cover { flex:none; display:grid; place-items:center; width:1.8rem; height:2.4rem; border-radius:.35rem; overflow:hidden; background:rgb(15 118 110 / .08); }.top-list .cover img { display:block; width:100%; height:100%; object-fit:cover; }.primary { display:inline-flex; align-items:center; gap:.3rem; border-radius:.6rem; background:var(--accent-ink); color:var(--surface); padding:.45rem .65rem; font-size:.8rem; }.report-card select,.report-card button:not(.primary) { border:1px solid rgb(128 128 128 / .3); border-radius:.5rem; padding:.4rem .55rem; background:transparent; }
+.heat-legend i { width:.75rem; height:.75rem; border-radius:.15rem;  }.heat-legend i:nth-of-type(2){--activity:1}.heat-legend i:nth-of-type(3){--activity:2}.heat-legend i:nth-of-type(4){--activity:4}
+.top-list { list-style:none; padding:0; margin:.8rem 0 0; display:grid; gap:.4rem; min-width:0; }.top-list li { display:flex; align-items:center; gap:.7rem; border-radius:.65rem; padding:.55rem; min-width:0; background:var(--canvas); }.top-list li > span { min-width:0; }.top-list li > strong { flex:none; white-space:nowrap; }.top-list small { display:block; font-size:.65rem; color:var(--muted); }.rank { width:2rem; color:var(--accent-ink); font-weight:700; }.top-list strong { color:var(--accent-ink); }.top-list .cover { flex:none; display:grid; place-items:center; width:1.8rem; height:2.4rem; border-radius:.35rem; overflow:hidden; background:rgb(15 118 110 / .08); }.top-list .cover img { display:block; width:100%; height:100%; object-fit:cover; }.primary { display:inline-flex; align-items:center; gap:.3rem; border-radius:.6rem; background:var(--accent-ink); color:var(--surface); padding:.45rem .65rem; font-size:.8rem; }.report-card select,.report-card button:not(.primary) { border:1px solid rgb(128 128 128 / .3); border-radius:.5rem; padding:.4rem .55rem; background:transparent; }
 @container (max-width: 28rem) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .bars, .score-grid { overflow-x: auto; }
   .bar-col, .score-grid > div { min-width: 1.15rem; }
 }
-@media (max-width:420px){.heat-col{grid-template-rows:repeat(7,.7rem);width:.62rem}.heat{gap:.12rem}}
+@media (max-width:420px){.heat-col{grid-template-rows:repeat(7,.7rem);width:.8rem}.heat{gap:.12rem}}
 </style>

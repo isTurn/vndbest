@@ -1,5 +1,7 @@
 {
   "common": {
+    "reveal_image": "Reveal image",
+    "reveal_card": "Reveal card",
     "save": "Save",
     "remove": "Remove",
     "settings": "Settings",
@@ -97,7 +99,7 @@
       "notice": "Data is stored locally on this device and will be lost upon uninstall or device change",
       "all": "All",
       "empty": "No favorites yet",
-      "empty_hint": "Tap the favorite button on any VN, release, staff, character, or producer page to add it here",
+      "empty_hint": "Tap the heart on a novel, release, staff, character, producer, tag or trait page to save it here.",
       "clear_all": "Clear Favorites",
       "clear_confirm_title": "Clear Local Favorites",
       "clear_confirm_message": "Clear local favorites in every category?",
@@ -357,6 +359,7 @@
     "ng": "Amateur Group"
   },
   "search": {
+    "adjust": "Try a different keyword or change the filters.",
     "title": "Search",
     "description": "Find Visual Novels information",
     "placeholder": "Search {title}...",
@@ -1010,7 +1013,7 @@
     "notice": "Data is stored locally on this device and will be lost upon uninstall or device change",
     "all": "All",
     "empty": "No favorites yet",
-    "empty_hint": "Tap the favorite button on any VN, release, staff, character, or producer page to add it here",
+    "empty_hint": "Tap the heart on a novel, release, staff, character, producer, tag or trait page to save it here.",
     "clear_all": "Clear Favorites",
     "clear_confirm_title": "Clear Local Favorites",
     "clear_confirm_message": "Clear local favorites in every category?",

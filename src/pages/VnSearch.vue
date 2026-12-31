@@ -557,7 +557,7 @@ onMounted(syncRouteQuery)
       </details>
     </template>
 
-    <VnList
+    <VnList :empty-title="t('library.no_results')" :empty-desc="t('search.adjust')"
       :items="ranked"
       :is-loading="isLoading"
       :has-more="hasMore"

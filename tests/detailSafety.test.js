@@ -1,3 +1,4 @@
+import { usePrivateCards } from '../src/composables/usePrivateCards.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -28,6 +29,7 @@ function mount(name, expose, overrides = {}) {
   const noop = () => {}
   const empty = async () => ({ results: [], more: false })
   const mocks = {
+    usePrivateCards,
     ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
     createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, useQuoteTranslations, visibleTraits,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),
@@ -260,6 +262,31 @@ test('character children, spoiler-filtered instances and birthday favorite metad
   await flush()
   assert.deepEqual(component.state.quotes.value.map(q => q.id), ['q2'])
   component.dispose()
+})
+
+test('character quotes and actors follow spoiler changes while favorites use only public credits', async t => {
+  const publicWork = { id: 'v1', title: 'Public', spoiler: 0 }
+  const hiddenWork = { id: 'v2', title: 'Hidden', spoiler: 2 }
+  const shared = { character: { id: 'c1' }, staff: { id: 's1', name: 'Shared' } }
+  const hidden = { character: { id: 'c1' }, staff: { id: 's2', name: 'Private' } }
+  const component = mount('Character', ['quotes', 'visibleActors', 'traitSpoilerLevel', 'handleToggleCharFavorite'], {
+    getCharacterDetail: async id => ({ results: [{ id, vns: [publicWork, hiddenWork] }] }),
+    getCharacterQuotes: async () => ({ results: [{ id: 'q1', vn: publicWork }, { id: 'q2', vn: hiddenWork }] }),
+    getCharacterVoiceActors: async () => ({ results: [{ ...hiddenWork, va: [shared, hidden] }, { ...publicWork, va: [shared] }] })
+  })
+  t.after(component.dispose)
+  await flush()
+  const { quotes, visibleActors, traitSpoilerLevel, handleToggleCharFavorite } = component.state
+  assert.deepEqual(quotes.value.map(q => q.id), ['q1'])
+  assert.deepEqual(visibleActors.value.map(actor => actor.name), ['Shared'])
+  traitSpoilerLevel.value = 2
+  assert.deepEqual(quotes.value.map(q => q.id), ['q1', 'q2'])
+  assert.deepEqual(visibleActors.value.map(actor => actor.name), ['Shared', 'Private'])
+  handleToggleCharFavorite()
+  assert.equal(component.records.at(-1).extra.actors, 'Shared')
+  assert.equal(component.records.at(-1).extra.works, 'Public')
+  traitSpoilerLevel.value = 0
+  assert.deepEqual(quotes.value.map(q => q.id), ['q1'])
 })
 
 test('collection edit requires a successful read and keeps assigned labels missing from the label endpoint', async () => {

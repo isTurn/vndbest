@@ -13,6 +13,7 @@ import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
 import { useSearchRoute } from '@/composables/useSearchRoute'
+import { visibleDescription } from '@/utils/description'
 import ErrorState from '@/components/ErrorState.vue'
 
 const { t } = useI18n()
@@ -224,6 +225,8 @@ onMounted(() => {
         <div 
           v-for="item in results" 
           :key="item.id"
+          role="link" tabindex="0"
+          @keydown.enter.self.prevent="goToDetail(item.id)"
           @click="goToDetail(item.id)"
           class="group relative flex flex-col p-3 rounded-xl border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-xs active:scale-[0.99] transition-all cursor-pointer hover:border-neutral-200 dark:hover:border-neutral-700 hover:shadow-sm"
         >
@@ -252,7 +255,7 @@ onMounted(() => {
 
           <div v-if="item.description" class="mt-2 line-clamp-1">
             <p class="text-[11px] text-neutral-500 dark:text-neutral-400 italic">
-              {{ item.description.replace(/\[\/?\w+.*?\]/g, '') }}
+              {{ visibleDescription(item.description) }}
             </p>
           </div>
         </div>
@@ -261,13 +264,13 @@ onMounted(() => {
       <!-- 触底加载哨兵：无论何时都保留在 DOM 中 -->
       <div 
         ref="sentinel" 
-        class="py-12 flex flex-col items-center justify-center min-h-[100px]"
+        class="search-footer"
       >
         <div v-if="isLoading && results.length > 0" class="flex flex-col items-center gap-2">
           <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
           <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('common.loading') }}</span>
         </div>
-        <div v-else-if="!hasMore && results.length > 0" class="text-[10px] text-neutral-300 dark:text-neutral-600 font-bold uppercase tracking-widest">
+        <div v-else-if="!errorMsg && !hasMore && results.length > 0" class="text-xs font-medium">
           —— {{ t('list.all_loaded', 'All Loaded') }} ——
         </div>
         <!-- 保持一个可感知的区域 -->
@@ -281,7 +284,7 @@ onMounted(() => {
         @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
-      <div v-if="results.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">
+      <div v-if="results.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view" role="status">
         <Icon icon="lucide:search-x" class="h-10 w-10 text-neutral-200 dark:text-neutral-700" />
         <p class="text-sm">{{ t('producer.no_results') }}</p>
       </div>

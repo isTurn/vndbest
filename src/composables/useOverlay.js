@@ -77,6 +77,15 @@ function lockBackground() {
   }
 }
 
+// A sheet pushes a same-URL history entry. Wait until it is removed before routing.
+export async function waitForOverlayClose() {
+  await nextTick()
+  if (pendingBack) await new Promise(resolve => {
+    const previous = pendingBack
+    pendingBack = () => { previous(); resolve() }
+  })
+}
+
 export function useOverlay(open, panel, close) {
   let entry = null
   let ticket = 0
@@ -104,11 +113,7 @@ export function useOverlay(open, panel, close) {
   watch(open, async active => {
     const current = ++ticket
     if (!active) { release(); return }
-    if (pendingBack) await new Promise(resolve => {
-      const previous = pendingBack
-      pendingBack = () => { previous(); resolve() }
-    })
-    await nextTick()
+    await waitForOverlayClose()
     if (current !== ticket || !open()) return
     const opener = document.activeElement
     if (!overlays.length) unlock = lockBackground()

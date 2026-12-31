@@ -1,5 +1,7 @@
 <script setup>
 import { IonModal, IonContent, onIonViewWillLeave } from '@ionic/vue'
+import { useRouter } from 'vue-router'
+import { waitForOverlayClose } from '@/composables/useOverlay'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -23,7 +25,18 @@ const liked = computed(() => picks.value.like.includes(props.vn.id))
 const skipped = computed(() => picks.value.skip.includes(props.vn.id))
 const tracked = computed(() => tracking.value.watch.includes(props.vn.id))
 const w = useWords()
+const router = useRouter()
 const busy = ref(false)
+async function followQuickLink(event, path) {
+  if (!props.quick || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  if (busy.value) return
+  busy.value = true
+  const from = router.currentRoute.value.fullPath
+  emit('close')
+  await waitForOverlayClose()
+  if (router.currentRoute.value.fullPath === from) router.push(path)
+}
 const expanded = ref(false)
 onIonViewWillLeave(() => { expanded.value = false })
 function toggleHidden() {
@@ -87,7 +100,7 @@ async function copyTitle() {
         {{ compared ? w('已加入对比','Selected','比較中') : w('加入对比','Compare','比較に追加') }}
         <span class="tabular-nums whitespace-nowrap">{{ picks.compare.length }}/{{ picks.compareLimit }}</span>
       </button>
-      <router-link to="/compare" @click="emit('close')">
+      <router-link to="/compare" @click.capture="followQuickLink($event, '/compare')">
         {{ w('查看对比','View comparison','比較を見る') }}<Icon icon="lucide:chevron-right" />
       </router-link>
       <button v-if="!quick" :aria-label="t('common.cancel')" @click="expanded = false"><Icon icon="lucide:x" /></button>
@@ -96,7 +109,7 @@ async function copyTitle() {
       <button v-if="quick" :disabled="busy || isFavorite(vn.id)" @click="run(save, t('common.favorite_added'))">
         <Icon icon="lucide:bookmark" />{{ isFavorite(vn.id) ? w('已收藏','Saved','登録済み') : w('本地收藏','Save','お気に入り') }}
       </button>
-      <router-link v-if="quick" :to="'/vn/'+vn.id+'?cross=1'" @click="emit('close')">
+      <router-link v-if="quick" :to="'/vn/'+vn.id+'?cross=1'" @click.capture="followQuickLink($event, '/vn/'+vn.id+'?cross=1')">
         <Icon icon="lucide:search" />{{ w('跨站搜索','Site search','横断検索') }}
       </router-link>
       <button :aria-pressed="tracked" :disabled="busy" @click="run(() => mark('watch',vn.id))">
@@ -123,7 +136,7 @@ async function copyTitle() {
 .comparison-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; justify-content: space-between; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .compare-toggle { background: var(--canvas); }
 .comparison-row a { color: var(--accent-ink); }
-.action-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding-top: .6rem; gap: .25rem; }
+.action-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding-top: .6rem; gap: .25rem; }
 .comparison-row > :is(button,a), .action-grid > :is(button,a) {
   display: flex;
   justify-content: center;
@@ -137,7 +150,7 @@ async function copyTitle() {
   overflow-wrap: anywhere;
 }
 .comparison-row :deep(svg), .action-grid :deep(svg) { flex: none; width: 1.1rem; height: 1.1rem; }
-.action-grid :is(button,a) { flex-direction: column; font-size: .68rem; padding-inline: .1rem; }
+.action-grid :is(button,a) { flex-direction: column; font-size: .765rem; padding-inline: .1rem; }
 .action-grid :deep(svg) { color: var(--muted); }
 .sheet-body button:disabled { opacity: .55; }
 .compact { padding: 0; container-type: normal; }
@@ -151,10 +164,10 @@ ion-modal .sheet-body { color: var(--ink); container-type: inline-size; padding:
 .compact .comparison-row :deep(svg) { width: .95rem; height: .95rem; }
 .compact .compare-toggle { background: transparent; }
 .compact .action-grid { margin: .25rem; padding-top: .25rem; border-top: 1px solid var(--line); }
-.sheet-body :is(button,a):active, .sheet-body [aria-pressed=true], .compact [aria-expanded=true] {
+.sheet-body :is(button,a):hover, .sheet-body :is(button,a):active, .sheet-body [aria-pressed=true], .compact [aria-expanded=true] {
   color: var(--accent-ink);
   background: var(--accent-soft);
 }
 .sheet-body [aria-pressed=true] :deep(svg) { color: inherit; }
-@container (max-width: 17rem) { .action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@container (max-width: 21rem) { .action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 </style>

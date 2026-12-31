@@ -2,7 +2,7 @@ import { commitStored } from '../utils/storage/largeRecords.js'
 import { decodeList, encodeList } from '../utils/storage/storedLists.js'
 /**
  * 本地收藏管理 Composable
- * 按账号保存本地收藏（作品/版本/人物/角色/会社）
+ * 按账号保存本地收藏（作品/版本/人物/角色/会社/标签/特征）
  */
 
 import { ref, computed } from 'vue'
@@ -121,7 +121,7 @@ export function useFavorites() {
 
   /**
    * 添加到本地收藏
-   * @param {{ id: string, type: 'vn'|'release'|'character'|'staff'|'producer', title: string, subtitle?: string, image?: string, extra?: Object }} item
+   * @param {{ id: string, type: 'vn'|'release'|'character'|'staff'|'producer'|'tag'|'trait', title: string, subtitle?: string, image?: string, extra?: Object }} item
    * @returns {boolean} 是否添加成功
    */
   function addFavorite(item) {
@@ -186,7 +186,7 @@ export function useFavorites() {
 
   /**
    * 按类型筛选收藏
-   * @param {string} type - 'vn' | 'release' | 'character' | 'staff' | 'producer'
+   * @param {string} type - 'vn' | 'release' | 'character' | 'staff' | 'producer' | 'tag' | 'trait'
    */
   function getByType(type) {
     if (!type || type === 'all') return favorites.value
@@ -203,7 +203,9 @@ export function useFavorites() {
       release: 0,
       character: 0,
       staff: 0,
-      producer: 0
+      producer: 0,
+      tag: 0,
+      trait: 0
     }
     for (const item of favorites.value) {
       if (res[item.type] !== undefined) {

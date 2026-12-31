@@ -1,9 +1,13 @@
+import { usePrivateCards } from '../src/composables/usePrivateCards.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { ref, computed, watch, nextTick, effectScope, reactive } from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
+import { useGlobalSearch } from '../src/composables/useGlobalSearch.js'
+import { privacySettings, setPrivacySettings } from '../src/composables/usePrivacy.js'
+import { visibleDescription } from '../src/utils/description.js'
 import { useSearchPages } from '../src/composables/useSearchPages.js'
 import { useSearchRoute } from '../src/composables/useSearchRoute.js'
 import { buildReleaseFilters, validDateRange } from '../src/utils/search/releaseFilters.js'
@@ -44,6 +48,7 @@ function component(file, routeQuery = {}, savedSearches = {}, runtime = false) {
     searchTagsByZh: text => [{ en: text }], searchTraitsByZh: text => [{ en: text }]
   }
   const bindings = {
+    usePrivateCards, visibleDescription,
     ref, computed, watch, nextTick, useSearchPages, useSearchRoute, buildReleaseFilters, validDateRange, buildVnFilters, normalizeRating,
     defineOptions() {}, defineProps: () => props, defineEmits: () => () => {},
     onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
@@ -706,4 +711,50 @@ test('all owned search components compile with their templates', () => {
     assert.deepEqual(errors, [], file)
     compileScript(descriptor, { id: 'search-safety', inlineTemplate: true })
   }
+})
+
+
+test('character search hides protected cards and clears reveal on navigation and policy change', async () => {
+  const c = component('pages/CharacterSearch.vue', {}, {}, true)
+  const old = { ...privacySettings.cardList }
+  const storage = globalThis.localStorage
+  globalThis.localStorage = { setItem() {} }
+  try {
+    setPrivacySettings('cardList', { nsfw_cover_vn: 2 })
+    c.calls[0].resolve({ results: [{ id: 'c1', image: { url: 'unrated' } }, { id: 'c2' }] })
+    await flush()
+    const { visibleResults, masked, revealed } = c.state
+    const item = visibleResults.value[0]
+    assert.equal(masked(item), true)
+    revealed.value.add(item)
+    assert.equal(masked(item), false)
+    c.route.path = '/character/c1'
+    assert.equal(masked(item), true)
+    setPrivacySettings('cardList', { nsfw_cover_vn: 3 })
+    assert.deepEqual(visibleResults.value.map(row => row.id), ['c2'])
+  } finally { c.stop(); setPrivacySettings('cardList', old); globalThis.localStorage = storage }
+})
+
+test('global search protects unrated covers and withdraws related results when privacy tightens', async () => {
+  const old = { ...privacySettings.cardList }
+  const storage = globalThis.localStorage
+  globalThis.localStorage = { setItem() {} }
+  const empty = () => ({ results: [] })
+  const api = {
+    vn: () => ({ results: [{ id: 'v1', image: { url: 'unrated' }, staff: [{ id: 's1' }] }] }),
+    releases: empty, characters: empty, staff: empty
+  }
+  const search = useGlobalSearch(api, ref([{ id: 'vn' }, { id: 'staff' }]), (_, row) => ({ ...row }))
+  try {
+    setPrivacySettings('cardList', { nsfw_cover_vn: 1 })
+    search.search('example')
+    await flush()
+    assert.equal(search.groups.value[0].items[0].image, '')
+    assert.equal(search.groups.value[1].items[0].id, 's1')
+    setPrivacySettings('cardList', { nsfw_cover_vn: 2 })
+    assert.equal(search.groups.value[0].items[0].maskCard, true)
+    assert.equal(search.groups.value.length, 1)
+    setPrivacySettings('cardList', { nsfw_cover_vn: 3 })
+    assert.deepEqual(search.groups.value, [])
+  } finally { search.reset(); setPrivacySettings('cardList', old); globalThis.localStorage = storage }
 })

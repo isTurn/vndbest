@@ -2,7 +2,9 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import SearchInput from '@/components/SearchInput.vue'
 import AppHeader from '@/components/AppHeader.vue'
+import { navigateBack } from '@/router/back'
 import BaseSelect from './BaseSelect.vue'
 import { useSearchLabels } from '@/i18n/searchExtras'
 import SaveSearchDialog from './SaveSearchDialog.vue'
@@ -89,7 +91,7 @@ function updateSavedFilters() {
   if (!editing.value || props.filterError) return
   if (!update(editing.value.id, { filters: props.filters })) return showToast(label('storage'), 'error')
   showToast(label('updated'))
-  router.back()
+  navigateBack(router)
 }
 
 const localQuery = ref(props.modelValue)
@@ -102,19 +104,16 @@ watch(() => props.modelValue, (newVal) => {
   localQuery.value = newVal
 })
 
-const handleInput = (e) => {
-  localQuery.value = e.target.value
-  emit('update:modelValue', e.target.value)
+function updateQuery(value) {
+  localQuery.value = value
+  emit('update:modelValue', value)
 }
 
-const handleSearch = (event) => {
-  if (event?.isComposing) return
+const handleSearch = () => {
   emit('search', localQuery.value)
 }
 
 const handleClear = () => {
-  localQuery.value = ''
-  emit('update:modelValue', '')
   emit('clear')
 }
 
@@ -151,45 +150,8 @@ const handleSaveCancel = () => {
       <button type="button" class="action" :disabled="!!filterError" @click="updateSavedFilters">{{ label('updateFilters') }}</button>
     </div>
     <!-- Search Input -->
-    <div class="search-input relative">
-      <Icon
-        v-if="!loading"
-        icon="lucide:search"
-        class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-      />
-      <Icon
-        v-else
-        icon="eos-icons:loading"
-        class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-      />
-      <input
-        :value="localQuery"
-        @input="handleInput"
-        @keydown.enter="handleSearch"
-        type="text"
-        enterkeyhint="search"
-        :placeholder="t('search.placeholder', { title })"
-        class="search-field w-full pl-10 pr-16 text-sm transition placeholder-neutral-400"
-        :aria-label="t('search.placeholder', { title })"
-      />
-      <!-- 清除按钮 -->
-      <button
-        v-if="localQuery"
-        @click="handleClear"
-        :aria-label="t('common.clear')"
-        class="absolute right-10 top-1/2 -translate-y-1/2 p-1 text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
-      >
-        <Icon icon="lucide:x" class="h-3.5 w-3.5" />
-      </button>
-      <!-- 搜索按钮（搜索框内部） -->
-      <button
-        @click="handleSearch"
-        class="absolute right-1.5 top-1/2 -translate-y-1/2 grid size-8 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-ink)] active:scale-95 transition-transform"
-        :title="t('common.search')"
-      >
-        <Icon icon="lucide:search" class="h-3.5 w-3.5" />
-      </button>
-    </div>
+    <SearchInput :model-value="localQuery" :loading="loading" :placeholder="t('search.placeholder', { title })"
+      @update:model-value="updateQuery" @submit="handleSearch" @clear="handleClear" />
 
     <div v-if="choices || localQuery.trim()" class="filter-actions">
       <button v-if="choices" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -258,7 +220,7 @@ const handleSaveCancel = () => {
   align-items: center;
   justify-content: center;
   gap: .35rem;
-  min-height: 2.55rem;
+  min-height: max(40px, var(--control));
   padding: .45rem .7rem;
   border-radius: .8rem;
   background: var(--surface);
@@ -273,6 +235,7 @@ const handleSaveCancel = () => {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+.filter-actions button:hover, .chips button:hover { border-color: var(--accent); color: var(--accent-ink); }
 .filter-actions strong { background: var(--accent-ink); color: var(--surface); padding: 0 .35rem; border-radius: .5rem; }
 button:disabled { opacity: .5; }
 .chips button { max-width: 100%; min-height: 2.1rem; font-size: .75rem; color: var(--accent-ink); background: var(--accent-soft); }

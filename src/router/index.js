@@ -266,7 +266,9 @@ router.beforeEach((to, from) => {
   if (!activePage) return
   const innerScroll = getInnerScroll(activePage)
   if (innerScroll) {
+    scrollPositions.delete(from.fullPath)
     scrollPositions.set(from.fullPath, innerScroll.scrollTop)
+    if (scrollPositions.size > 120) scrollPositions.delete(scrollPositions.keys().next().value)
   }
 })
 
@@ -280,11 +282,18 @@ router.afterEach((to, from, failure) => {
   // Opening a side pane keeps the master list and its virtual scroll anchor alive.
   if (to.path === from.path && to.query?.preview !== from.query?.preview) return
   const hasSavedPos = scrollPositions.has(to.fullPath)
+  let lastScroll, lastTop
   const applyScroll = () => {
     // A path check alone cannot distinguish A -> B -> A from the first A.
     if (navigation !== scrollNavigation || router.currentRoute.value.fullPath !== to.fullPath) return
+    const page = getActivePage()
+    const scroll = page && getInnerScroll(page)
+    // Ionic can replace the active page during transition. Stop retrying once the user scrolls it.
+    if (!scroll || (scroll === lastScroll && scroll.scrollTop !== lastTop)) return
     if (hasSavedPos) restoreScrollPosition(to.fullPath)
     else resetScrollToTop()
+    lastScroll = scroll
+    lastTop = scroll.scrollTop
   }
 
   requestAnimationFrame(() => {

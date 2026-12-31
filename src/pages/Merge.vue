@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { Icon } from '@iconify/vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import DataConfirm from '@/components/DataConfirm.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import { preview, applyRow, log } from '@/utils/collection/listMerge'
 import { captureAccountScope, accountStorageKey, onAccountScopeChange, isCurrentAccountScope } from '@/utils/storage/accountScope'
-import { useWords } from '@/composables/useWords'
+import { scopeLabel, useWords } from '@/composables/useWords'
 const w = useWords()
 const labels = computed(() => ({ status:w('状态','Status','状態'), folders:w('标签','Labels','ラベル'), vote:w('评分','Vote','評価'), notes:w('笔记','Notes','メモ'), started:w('开始','Started','開始'), finished:w('结束','Finished','終了') }))
 const rows = ref([]), history = ref([]), busy = ref(false), message = ref(''), auto = ref(false)
@@ -16,6 +17,7 @@ const visible = computed(() => conflictsOnly.value ? conflicts.value : rows.valu
 const count = computed(() => visible.value.filter(ready).length)
 const fieldNames = keys => keys.map(key => labels.value[key] || key).join(' · ')
 const account = ref(captureAccountScope())
+const verified = computed(() => /^u\d+$/.test(account.value.account))
 let session, generation = 0
 function choose(side) {
   for (const row of visible.value) if (side === 'local' ? row.a : row.b) {
@@ -23,9 +25,10 @@ function choose(side) {
   }
 }
 function toggleAuto(event) {
+  if (busy.value || !verified.value || !isCurrentAccountScope(account.value)) return
   const checked = event.target.checked
   try {
-    localStorage.setItem(accountStorageKey('vndbest_auto_merge'), checked ? '1' : '0')
+    localStorage.setItem(accountStorageKey('vndbest_auto_merge', account.value), checked ? '1' : '0')
     auto.value = checked
     message.value = ''
   } catch {
@@ -34,7 +37,7 @@ function toggleAuto(event) {
   }
 }
 async function run(apply = false) {
-  if (busy.value || !isCurrentAccountScope(account.value)) return
+  if (busy.value || !verified.value || !isCurrentAccountScope(account.value)) return
   const targets = visible.value.filter(ready)
   if (apply) {
     const owner = account.value
@@ -68,6 +71,10 @@ async function run(apply = false) {
     if (!rows.value.length) message.value = w('已一致','Up to date','同期済み')
   } catch (e) {
     if (!active()) return
+    if (e.message === 'Login' || e.status === 401) {
+      message.value = w('请重新验证 VNDB 账号，并确认已授予 listread 权限。','Verify your VNDB account and check the listread permission.','VNDB アカウントを再認証し、listread 権限を確認してください。')
+      return
+    }
     if (e.message === 'Conflict') {
       message.value = w('数据已经变化，请重新检查差异。','Data changed. Compare again.','データが変更されました。差分を再確認してください。')
       return
@@ -90,6 +97,7 @@ function reset() {
   progress.value = null
   rows.value = []
   history.value = []
+  auto.value = false
   session = null
   busy.value = false
   message.value = ''
@@ -97,6 +105,7 @@ function reset() {
 function refresh(owner = captureAccountScope()) {
   reset()
   account.value = owner
+  if (!verified.value) return
   history.value = log(owner)
   try { auto.value = localStorage.getItem(accountStorageKey('vndbest_auto_merge',owner)) === '1' }
   catch { auto.value = false }
@@ -107,11 +116,26 @@ onIonViewWillEnter(() => refresh())
 onIonViewWillLeave(reset)
 </script>
 <template>
-  <ion-page><AppHeader mode="back" :title="w('双向收藏同步','List sync','リスト同期')" />
-    <ion-content><main class="tools page-container pb-24">
-      <router-link to="/login">{{ w('验证账号','Account','アカウント') }}</router-link>
-      <label><input type="checkbox" :disabled="busy || !account.account.startsWith('u') || account.account==='unverified'" :checked="auto" @change="toggleAuto" /> {{ w('联网时自动同步已对齐作品的单侧变化','Auto-sync one-sided changes to matched entries online','接続時に一致済みの片側変更を自動同期') }}</label>
-      <details><summary>{{ w('同步历史','History','履歴') }} · {{ history[0] && new Date(history[0].time).toLocaleString() }}</summary>
+  <ion-page><AppHeader mode="back" :title="w('双向收藏同步','List sync','リスト同期')" :subtitle="scopeLabel(account, w)" />
+    <ion-content>
+    <main v-if="!verified" class="page-container pb-24">
+      <section class="panel empty-view">
+        <Icon icon="lucide:user-circle" />
+        <strong>{{ w('同步收藏需要验证 VNDB 账号','Verify your VNDB account to sync lists','リストを同期するには VNDB の認証が必要です') }}</strong>
+        <p>{{ w('验证后可比较本地与云端收藏，再选择要同步的作品和字段。','Compare your local list with VNDB, then choose which titles and fields to sync.','認証後、端末と VNDB のリストを比較し、同期する作品と項目を選べます。') }}</p>
+        <router-link class="action" to="/login">{{ account.account === 'device' ? w('登录 VNDB','Sign in to VNDB','VNDB にログイン') : w('验证账号','Verify account','アカウントを認証') }}</router-link>
+      </section>
+    </main>
+    <main v-else class="tools page-container pb-24">
+      <section class="panel grid gap-3">
+        <router-link class="justify-self-start" to="/login">{{ w('验证账号','Verify account','アカウントを認証') }}</router-link>
+        <label><input type="checkbox" :disabled="busy" :checked="auto" @change="toggleAuto" /> {{ w('联网时自动同步已对齐作品的单侧变化','Auto-sync one-sided changes to matched entries online','接続時に一致済みの片側変更を自動同期') }}</label>
+        <button class="action" :disabled="busy" @click="run()">{{ busy ? '…' : w('检查差异','Compare','差分を確認') }}</button>
+        <p v-if="message" role="status">{{ message }}</p>
+        <div v-if="progress" class="line"><progress :value="progress.done" :max="progress.total" />{{ progress.done }}/{{ progress.total }}</div>
+      </section>
+      <p v-if="!history.length" class="ui-note">{{ w('暂无同步历史','No sync history yet.','同期履歴はまだありません。') }}</p>
+      <details v-else><summary>{{ w('同步历史','History','履歴') }} · {{ new Date(history[0].time).toLocaleString() }}</summary>
         <article v-for="entry in history" :key="entry.time + entry.id" class="log-entry">
           <strong>{{ entry.title || entry.id }}</strong> · {{ new Date(entry.time).toLocaleString() }}
           <p v-if="entry.uploaded?.length">↑ {{ fieldNames(entry.uploaded) }}</p>
@@ -119,10 +143,7 @@ onIonViewWillLeave(reset)
           <span v-if="!entry.uploaded">{{ entry.upload ? '↑' : '↓' }}</span>
         </article>
       </details>
-      <button class="action" :disabled="busy" @click="run()">{{ busy ? '…' : w('检查差异','Compare','差分を確認') }}</button>
-      <p role="status">{{ message }}</p>
-      <div v-if="progress" class="line"><progress :value="progress.done" :max="progress.total" />{{ progress.done }}/{{ progress.total }}</div>
-      <fieldset v-if="rows.length" :disabled="busy" class="grid gap-3">
+      <fieldset v-if="rows.length" :disabled="busy" class="grid grid-cols-1 gap-3">
         <div class="ui-segments">
           <button :aria-pressed="!conflictsOnly" @click="conflictsOnly=false">{{ w('全部差异','All differences','すべて') }} · {{ rows.length }}</button>
           <button :aria-pressed="conflictsOnly" @click="conflictsOnly=true">{{ w('双方有差异','Conflicts','競合') }} · {{ conflicts.length }}</button>
@@ -145,6 +166,8 @@ onIonViewWillLeave(reset)
   </ion-page>
 </template>
 <style scoped>
+main { overflow-wrap: anywhere; --page-width: 50rem; }
+.empty-view { max-width: 32rem; margin: 2rem auto; }
 .log-entry { font-size:.825rem; padding:.7rem 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .log-entry p { color:var(--muted); }
 progress { accent-color:var(--accent-ink); min-width:0; flex:1; }

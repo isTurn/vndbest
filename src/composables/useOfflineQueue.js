@@ -28,6 +28,9 @@ function restore(scope) {
 export function createOfflineQueue({ download = downloadBook, change = changeBooks } = {}) {
   const jobs = shallowRef([]), scope = shallowRef(captureAccountScope())
   const revision = ref(0), storageError = ref(false), deleting = ref(false)
+  // Progress snapshots share the original queued row. Retries and re-enqueues get a new row.
+  const queuedRows = new WeakMap()
+  const identity = row => queuedRows.get(row) ?? row
   let worker, removal
 
   function reset(next) {
@@ -67,7 +70,9 @@ export function createOfflineQueue({ download = downloadBook, change = changeBoo
     const current = () => isCurrentAccountScope(owner) && attempt === worker && !attempt.signal.aborted
     const check = () => { if (!current()) throw new Error('Obsolete offline job') }
     const replace = fields => {
-      jobs.value = jobs.value.map(j => j.id === job.id ? { id: job.id, ...fields } : j)
+      const next = { id: job.id, ...fields }
+      queuedRows.set(next, job)
+      jobs.value = jobs.value.map(j => j.id === job.id ? next : j)
     }
     const progress = (stage, page) => {
       check()
@@ -174,7 +179,8 @@ export function createOfflineQueue({ download = downloadBook, change = changeBoo
     pause: id => transition(j => (!id || j.id === id) && ['running', 'queued'].includes(j.status), 'paused'),
     resume: id => transition(j => (!id || j.id === id) && j.status === 'paused', 'queued'),
     retry: id => transition(j => j.id === id && j.status === 'failed', 'queued'),
-    cancel: id => transition(j => j.id === id, null),
+    cancel: (id, expected = null) => transition(j => j.id === id &&
+      (!expected || (j.status !== 'done' && identity(j) === identity(expected))), null),
     clearDone: () => transition(j => j.status === 'done', null),
     dispose() { unsubscribe(); worker?.abort(); removal?.abort() }
   }

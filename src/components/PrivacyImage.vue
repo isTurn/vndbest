@@ -28,7 +28,7 @@ watch([url, () => JSON.stringify(props.image?.sexual), () => props.type, () => p
         <Icon icon="lucide:refresh-cw" class="size-5" />
       </button>
     </template>
-    <button v-else-if="url && (action === 'blur' || action === 'blur_card')" type="button" class="flex h-full w-full items-center justify-center text-neutral-400" aria-label="Reveal image" @click.stop="reveal">
+    <button v-else-if="url && (action === 'blur' || action === 'blur_card')" type="button" class="flex h-full w-full items-center justify-center text-neutral-400" :aria-label="$t(action === 'blur_card' ? 'common.reveal_card' : 'common.reveal_image')" @click.stop="reveal">
       <Icon icon="lucide:eye-off" class="h-5 w-5" />
     </button>
     <Icon v-else :icon="url ? 'lucide:eye-off' : 'lucide:image'" class="h-5 w-5 text-neutral-400" />

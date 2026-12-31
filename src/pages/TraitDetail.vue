@@ -7,12 +7,14 @@ import { Icon } from '@iconify/vue'
 import DescriptionView from '@/components/DescriptionView.vue'
 import { useDescriptionTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
+import TermFavorite from '@/components/TermFavorite.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import { getTraitList, getCharacterList } from '@/api/vndb'
 import { translateError } from '@/utils/errorMessage'
 import { useTranslation } from '@/composables/useTranslation'
+import { usePrivateCards } from '@/composables/usePrivateCards'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { SEX_ICONS } from '@/icons/icon-names'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
@@ -35,6 +37,7 @@ const traitLoading = ref(true)
 const traitError = ref('')
 
 const chars = ref([])
+const { visibleResults, masked, revealed } = usePrivateCards(() => chars.value, () => route.path)
 const charsLoading = ref(true)
 const charsError = ref('')
 const charsHasMore = ref(false)
@@ -137,11 +140,6 @@ watch(
   { immediate: true, flush: 'sync' }
 )
 
-function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.replace('/browse/traits')
-}
-
 function goToCharacter(id) {
   router.push(`/character/${id}`)
 }
@@ -154,8 +152,11 @@ function goToCharacter(id) {
       mode="detail"
       :title="trait ? translateTraitName(trait.name) : t('trait.detail')"
       :subtitle="traitId"
-      :on-back="goBack"
-    />
+    >
+      <template #actions>
+        <TermFavorite v-if="trait" :item="trait" type="trait" />
+      </template>
+    </AppHeader>
     <ion-content>
       <div class="page-container space-y-4">
 
@@ -169,7 +170,7 @@ function goToCharacter(id) {
           <!-- 特征抬头 -->
           <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 space-y-3">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-xl font-black tracking-tight text-neutral-900 dark:text-neutral-100">
+              <h2 class="wrap-anywhere text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
                 {{ translateTraitName(trait.name) }}
               </h2>
               <span
@@ -206,7 +207,7 @@ function goToCharacter(id) {
 
           <!-- 角色列表 -->
           <div class="space-y-3">
-            <h3 class="text-xs font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500 px-1">
+            <h3 class="text-sm font-semibold text-[var(--ink)] px-1">
               {{ t('trait.related_chars') }}
             </h3>
 
@@ -217,7 +218,7 @@ function goToCharacter(id) {
             />
             <SkeletonCard v-else-if="charsLoading && chars.length === 0" layout="list" :count="5" />
             <div
-              v-else-if="chars.length === 0"
+              v-else-if="!visibleResults.length && !charsHasMore"
               class="py-10 text-center text-xs text-neutral-400 dark:text-neutral-500"
             >
               {{ t('character.no_results') }}
@@ -226,19 +227,21 @@ function goToCharacter(id) {
             <template v-else>
               <div class="result-grid">
                 <div
-                  v-for="item in chars"
-                  :key="item.id"
-                  @click="goToCharacter(item.id)"
+                  v-for="item in visibleResults"
+                  :key="route.path + item.id"
+                  :role="masked(item) ? undefined : 'link'" :tabindex="masked(item) ? undefined : 0"
+                  @keydown.enter.self.prevent="!masked(item) && goToCharacter(item.id)"
+                  @click="!masked(item) && goToCharacter(item.id)"
                   class="group flex items-start gap-3 rounded-xl border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3 shadow-xs transition-all cursor-pointer hover:border-neutral-200 dark:hover:border-neutral-700 hover:shadow-sm active:scale-[0.99]"
                 >
-                  <div class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900">
-                    <PrivacyImage v-if="item.image" :image="item.image" context="card" :alt="item.name || ''" class="h-full w-full" />
-                    <div v-if="!item.image?.url" class="flex h-full w-full items-center justify-center">
+                  <div :class="masked(item) ? 'w-full' : 'w-12'" class="relative h-16 shrink-0 overflow-hidden rounded-lg border border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900">
+                    <PrivacyImage v-if="item.image?.url || item.image?.thumbnail" :image="item.image" context="card" @reveal="revealed.add(item)" :alt="masked(item) ? '' : item.name || ''" class="h-full w-full" />
+                    <div v-else class="flex h-full w-full items-center justify-center">
                       <Icon icon="lucide:user" class="h-5 w-5 text-neutral-200 dark:text-neutral-600" />
                     </div>
                   </div>
 
-                  <div class="min-w-0 flex-1 py-0.5">
+                  <div v-if="!masked(item)" class="min-w-0 flex-1 py-0.5">
                     <div class="flex items-center gap-2">
                       <h3 class="truncate text-sm font-bold text-neutral-900 dark:text-neutral-100">
                         {{ item.original || item.name }}
@@ -258,7 +261,7 @@ function goToCharacter(id) {
                   </div>
 
                   <Icon
-                    icon="lucide:chevron-right"
+                    v-if="!masked(item)" icon="lucide:chevron-right"
                     class="mt-2 h-4 w-4 shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-500 dark:text-neutral-600 dark:group-hover:text-neutral-400"
                   />
                 </div>
@@ -280,7 +283,7 @@ function goToCharacter(id) {
                   />
                   {{ t('common.more') }}
                 </button>
-                <span v-else class="text-[10px] font-bold uppercase tracking-widest text-neutral-300 dark:text-neutral-600">
+                <span v-else class="text-xs font-medium text-[var(--muted)]">
                   —— {{ t('list.all_loaded') }} ——
                 </span>
               </div>

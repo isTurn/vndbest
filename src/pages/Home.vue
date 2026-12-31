@@ -84,10 +84,12 @@ const routes = { vn: 'vn', releases: 'release', characters: 'character', produce
 const loaders = { vn: getVnList, releases: getReleaseList, characters: getCharacterList, producers: getProducerList, staff: getStaffList, tags: getTagList, traits: getTraitList }
 const today = ref(new Date())
 const login = ref(false)
-const localDay = computed(() => {
-  const d = today.value
+function dayAt(offset) {
+  const d = new Date(today.value)
+  d.setDate(d.getDate() + offset)
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
-})
+}
+const localDay = computed(() => dayAt(0))
 const birthdays = computed(() => [0, 1].map(offset => {
   const d = new Date(today.value)
   d.setDate(d.getDate() + offset)
@@ -217,7 +219,7 @@ function recentCards(count) {
     // 最近浏览的旧记录可能没有保存 sexual；交给统一隐私判定，
     // 这样用户把 NSFW 封面设置为显示后，旧记录也能恢复封面。
     const type = item.type === 'release' ? 'release' : 'vn'
-    const action = getImageAction({ url: item.image, sexual: item.sexual }, { context: 'card', type })
+    const action = getImageAction(item.image ? { url: item.image, sexual: item.sexual } : null, { context: 'card', type })
     if (action === 'hide') return []
     return [action === 'show' ? item : { ...item, image: '', masked: true, title: action === 'blur_card' ? item.id : item.title }]
   }).slice(0, count)
@@ -257,7 +259,7 @@ function groups(id) {
     key: search.id, type: search.type, title: search.nameKey ? t(search.nameKey) : search.name,
     path: { path: SEARCH_TYPE_MAP[search.type].path, query: { savedId: search.id } }, pinned: search.pinned
   }))
-  return [{ key: id, type: 'releases', title: t(homeModules[id].title), path: id === 'released' ? '/browse/releases?dateTo=today' : '/browse/releases?dateFrom=today&sort=released&reverse=0' }]
+  return [{ key: id, type: 'releases', title: t(homeModules[id].title), path: id === 'released' ? '/browse/releases?dateTo=today' : '/browse/releases?dateFrom=' + dayAt(1) + '&sort=released&reverse=0' }]
 }
 async function randomVn() {
   if (!homeVisible.value || randomLoading.value) return
@@ -291,6 +293,7 @@ function closeUpdate(options) {
     <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
         <Dashboard />
+        <section class="shortcut-panel">
         <FeatureNav ref="shortcuts" />
         <div class="home-actions flex flex-wrap items-center justify-between gap-2">
           <button class="flex items-center gap-1.5 py-2 text-xs font-medium disabled:opacity-50" :disabled="managerLoading" :aria-busy="managerLoading" @click="openManager">
@@ -301,6 +304,7 @@ function closeUpdate(options) {
           </button>
           <HomeLayout v-model="layout" />
         </div>
+        </section>
         <p v-if="managerFailed" role="alert" class="text-xs text-red-500">
           {{ label('failed') }} · <button class="underline" @click="openManager">{{ t('common.retry') }}</button>
         </p>
@@ -400,7 +404,12 @@ function closeUpdate(options) {
 </template>
 
 <style scoped>
-.home-actions { color: var(--muted); border-top: 1px solid var(--line); padding-top: .55rem; margin-bottom: .55rem; }
+.shortcut-panel { background: var(--panel); box-shadow: var(--card-shadow); border: 1px solid var(--line); border-radius: var(--card-radius, 1rem); padding: .35rem .75rem; }
+.shortcut-panel :deep(nav) { padding-block: .7rem; }
+.home-actions { color: var(--muted); gap: .25rem; }
+.shortcut-panel :deep(nav) + .home-actions { border-top: 1px solid var(--line); padding-top: .3rem; }
+.home-actions > :deep(button), header button { min-height: var(--control); padding-inline: .25rem; border-radius: .65rem; }
+.home-actions > :deep(button:hover), header button:hover { background: var(--accent-soft); color: var(--accent-ink); }
 .home-actions :deep(svg), header button { color: var(--accent-ink); }
 .platform-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem .25rem; text-align: center; }
 .panel { container-type: inline-size; }
@@ -410,8 +419,8 @@ function closeUpdate(options) {
   .platform-stats > div + div { border-left: 1px solid var(--line); }
 }
 @container (max-width: 17.5rem) { .platform-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.platform-stats span { font-size: .71rem; color: var(--muted); }
-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .65rem; font-size: .75rem; }
-h2 { font-size: .96rem; font-weight: 700; margin: 0; }
+.platform-stats span { font-size: .775rem; color: var(--muted); }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .65rem; font-size: .75rem; }
+h2 { font-size: 1rem; font-weight: 700; margin: 0; }
 .failure { font-size: .75rem; color: #dc5858; padding-block: .5rem; }
 </style>

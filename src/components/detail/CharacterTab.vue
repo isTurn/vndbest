@@ -1,4 +1,6 @@
 <script setup>
+import { computed } from 'vue'
+import { usePrivateCards } from '@/composables/usePrivateCards'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
@@ -7,13 +9,21 @@ import DescriptionView from '@/components/DescriptionView.vue'
 import { visibleDescription } from '@/utils/description'
 const { t } = useI18n()
 const router = useRouter()
-defineProps([
+const props = defineProps([
   'charactersLoading', 'characters', 'handleSelectTraitSpoiler', 'traitSpoilerLevel',
   'filteredCharacters', 'isFavorite', 'vn', 'translateCharRole', 'toggleCharExpansion',
   'translateGender', 'expandedCharIds', 'groupTraits', 'translateTraitGroup',
   'translateTraitName', 'getCharacterVA'
 ])
 const showTraitSexual = defineModel('showTraitSexual')
+const page = computed(() => router.currentRoute?.value.fullPath || '')
+const { visibleResults, masked, revealed } = usePrivateCards(() => props.filteredCharacters, () => page.value)
+const cards = computed(() => visibleResults.value.map(char => ({
+  char,
+  role: char.vns?.find(v => v.id === props.vn?.id)?.role || 'appears',
+  actor: props.getCharacterVA(char.id)?.staff,
+  groups: Object.entries(props.groupTraits(char.traits))
+})))
 </script>
 
 <template>
@@ -39,6 +49,7 @@ const showTraitSexual = defineModel('showTraitSexual')
               { val: 2, label: t('vn.characters.trait_spoiler_2') }
             ]"
             :key="level.val"
+            :aria-pressed="traitSpoilerLevel === level.val"
             @click="handleSelectTraitSpoiler(level.val)"
             class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
             :class="[ traitSpoilerLevel === level.val ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
@@ -56,6 +67,7 @@ const showTraitSexual = defineModel('showTraitSexual')
         </span>
         <div class="flex flex-wrap items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
           <button
+            :aria-pressed="!showTraitSexual"
             @click="showTraitSexual = false"
             class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
             :class="[ !showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
@@ -63,6 +75,7 @@ const showTraitSexual = defineModel('showTraitSexual')
             {{ t('vn.characters.trait_sexual_hide') }}
           </button>
           <button
+            :aria-pressed="showTraitSexual"
             @click="showTraitSexual = true"
             class="whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium leading-none transition-all cursor-pointer"
             :class="[ showTraitSexual ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs' : 'text-neutral-500 dark:text-neutral-400 font-medium hover:text-neutral-800 dark:hover:text-neutral-200' ]"
@@ -76,50 +89,58 @@ const showTraitSexual = defineModel('showTraitSexual')
     <div v-if="!charactersLoading && characters.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
       {{ t('vn.characters.empty') }}
     </div>
-    <div v-else-if="!charactersLoading && characters.length > 0 && filteredCharacters.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
+    <div v-else-if="!charactersLoading && characters.length > 0 && cards.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
       {{ t('vn.characters.filtered_empty') }}
     </div>
-    <div v-else-if="!charactersLoading && filteredCharacters.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div v-else-if="!charactersLoading && cards.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div
-        v-for="char in filteredCharacters"
-        :key="char.id"
-        :class="isFavorite(char.id) && 'ring-2 ring-amber-400'"
+        v-for="{ char, role, actor, groups } in cards"
+        :key="page + char.id"
+        :class="!masked(char) && isFavorite(char.id) && 'ring-2 ring-amber-400'"
         class="p-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 flex items-start gap-3 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition"
       >
         <!-- 角色立绘头像 - 点击跳转 -->
         <div
-          @click="router.push(`/character/${char.id}`)"
-          class="w-16 h-20 rounded-lg overflow-hidden flex-shrink-0 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 cursor-pointer hover:opacity-80 transition"
+          @click="!masked(char) && router.push('/character/' + char.id)"
+          :class="masked(char) ? 'w-full' : 'w-16'"
+          class="h-20 rounded-lg overflow-hidden flex-shrink-0 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 cursor-pointer hover:opacity-80 transition"
         >
-          <PrivacyImage :image="char?.image" :alt="char?.name || ''" class="h-full w-full" />
+          <PrivacyImage :image="char?.image" @reveal="revealed.add(char)" :alt="masked(char) ? '' : char?.name || ''" class="h-full w-full" />
         </div>
 
         <!-- 角色档案属性展示 -->
-        <div class="flex-1 min-w-0 space-y-1">
+        <div v-if="!masked(char)" class="flex-1 min-w-0 space-y-1">
           <div class="flex justify-between items-start gap-2">
-            <div
-              @click="router.push(`/character/${char.id}`)"
-              class="min-w-0 flex-1 cursor-pointer group"
-            >
-              <h4 class="font-bold text-xs text-neutral-900 dark:text-neutral-100 truncate group-hover:text-neutral-600 dark:group-hover:text-neutral-400 transition flex items-center gap-1">
-                {{ char.original || char.name }}
-                <Icon icon="lucide:chevron-right" class="h-2.5 w-2.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </h4>
-              <p v-if="char.original && char.name" class="text-[10px] text-neutral-400 dark:text-neutral-500 font-normal truncate leading-none mt-0.5">{{ char.name }}</p>
-            </div>
+            <h4 class="min-w-0 flex-1">
+              <button type="button" class="w-full text-left" @click="router.push('/character/' + char.id)">
+                <span class="flex items-center gap-1 text-sm font-bold text-[var(--ink)] hover:text-[var(--accent-ink)]">
+                  <span class="truncate">{{ char.original || char.name }}</span>
+                  <Icon icon="lucide:chevron-right" class="h-3 w-3 shrink-0 text-[var(--muted)]" />
+                </span>
+                <span v-if="char.original && char.name && char.name !== char.original" class="block truncate text-xs font-normal text-[var(--muted)]">{{ char.name }}</span>
+              </button>
+            </h4>
             <span
-              class="text-[9px] px-1.5 py-0.5 rounded-full flex-shrink-0"
-              :class="[ char.vns?.find(v => v.id === vn?.id || v.id === vn?.id)?.role === 'main' ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800/50' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400' ]"
+              class="text-[11px] px-1.5 py-0.5 rounded-full flex-shrink-0"
+              :class="role === 'main' ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800/50' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400'"
             >
-              {{ translateCharRole(char.vns?.find(v => v.id === vn?.id || v.id === vn?.id)?.role || 'appears') }}
+              {{ translateCharRole(role) }}
             </span>
           </div>
 
-          <!-- 各种身体三围与信息 (点击展开/收起) -->
+          <div v-if="actor?.name || actor?.original" class="flex flex-wrap items-baseline gap-x-1 text-xs text-[var(--muted)]">
+            <span>{{ t('vn.characters.voiced_by') }}</span>
+            <button type="button" :disabled="!actor.id" class="py-1 text-left font-medium text-[var(--accent-ink)] disabled:text-[var(--ink)] wrap-anywhere"
+              @click="router.push('/staff/' + actor.id)">
+              {{ actor.name || actor.original }}
+              <span v-if="actor.name && actor.original && actor.name !== actor.original" class="font-normal text-[var(--muted)]">({{ actor.original }})</span>
+            </button>
+          </div>
+
           <div>
-            <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-neutral-400 dark:text-neutral-500 font-medium cursor-pointer" @click="toggleCharExpansion(char.id)">
+            <div class="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--muted)] font-medium" :class="{ 'cursor-pointer': char.description || groups.length }" @click="(char.description || groups.length) && toggleCharExpansion(char.id)">
               <span v-if="char.sex">{{ t('vn.characters.gender') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ translateGender(char.sex) }}</strong></span>
-              <span v-if="char.age">{{ t('vn.characters.age') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.age }}</strong></span>
+              <span v-if="char.age != null">{{ t('vn.characters.age') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.age }}</strong></span>
               <span v-if="char.blood_type">{{ t('vn.characters.blood_type') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold uppercase">{{ char.blood_type }}</strong></span>
               <span v-if="char.height">{{ t('vn.characters.height') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.height }}cm</strong></span>
               <span v-if="char.weight">{{ t('vn.characters.weight') }}: <strong class="text-neutral-700 dark:text-neutral-300 font-semibold">{{ char.weight }}kg</strong></span>
@@ -131,42 +152,30 @@ const showTraitSexual = defineModel('showTraitSexual')
             </div>
 
             <!-- 角色简述 -->
-            <div v-if="char.description || (char.traits && char.traits.length > 0)">
+            <div v-if="char.description || groups.length" class="mt-2">
               <DescriptionView v-if="char.description && expandedCharIds.has(char.id)" :text="char.description" translatable />
               <button v-else-if="char.description && visibleDescription(char.description)" type="button" class="ui-note line-clamp-2 text-left w-full" @click="toggleCharExpansion(char.id)">{{ visibleDescription(char.description) }}</button>
 
               <!-- 角色特征标签 (Traits) - 仅在展开时显示 -->
               <div
-                v-if="expandedCharIds.has(char.id) && char.traits && char.traits.length > 0"
+                v-if="expandedCharIds.has(char.id) && groups.length"
                 class="mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800 space-y-2"
               >
                 <div
-                  v-for="(traits, group) in groupTraits(char.traits)"
+                  v-for="[group, traits] in groups"
                   :key="group"
                   class="space-y-1"
                 >
-                  <h5 class="text-[8px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-tighter">{{ translateTraitGroup(group) }}</h5>
+                  <h5 class="text-xs font-medium text-[var(--muted)]">{{ translateTraitGroup(group) }}</h5>
                   <div class="flex flex-wrap gap-1">
                     <span
                       v-for="trait in traits"
                       :key="trait.name"
-                      class="px-1.5 py-0.5 rounded text-[8px] font-medium transition-colors"
+                      class="px-1.5 py-0.5 rounded text-xs font-medium transition-colors wrap-anywhere"
                        :class="[ trait.spoiler === 2 ? 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-100 dark:border-red-800/50' : trait.spoiler === 1 ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50' : 'bg-neutral-100 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 border border-transparent' ]"
                     >
                       {{ translateTraitName(trait.name) }}
                     </span>
-                  </div>
-                </div>
-
-                <!-- Voiced by (CV) -->
-                <div v-if="getCharacterVA(char.id)" class="space-y-1">
-                  <h5 class="text-[8px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-tighter">{{ t('vn.characters.voiced_by') }}</h5>
-                  <div class="text-[10px] text-neutral-700 dark:text-neutral-300 font-medium">
-                    <span
-                      class="cursor-pointer hover:text-neutral-500 dark:hover:text-neutral-400 active:text-neutral-600 dark:active:text-neutral-300 transition-colors"
-                      @click="getCharacterVA(char.id).staff?.id && router.push(`/staff/${getCharacterVA(char.id).staff.id}`)"
-                    >{{ getCharacterVA(char.id).staff?.name }}</span>
-                    <span v-if="getCharacterVA(char.id).staff?.original" class="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal">({{ getCharacterVA(char.id).staff.original }})</span>
                   </div>
                 </div>
               </div>

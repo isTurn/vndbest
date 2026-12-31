@@ -11,6 +11,7 @@ import { useWords } from '@/composables/useWords'
 import { readListTasks } from '@/utils/sync/syncTasks'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
 import { listLengthDrafts } from '@/utils/records/lengthVote'
+import { isDay, favoriteEvents, occurrence } from '@/utils/calendar'
 import { getImageAction } from '@/composables/usePrivacy'
 import { onIonViewWillEnter } from '@ionic/vue'
 const { books } = usePlayLog()
@@ -53,12 +54,19 @@ const lists = computed(()=>{
   return [
     [w('新增收藏','Latest','最近'), [...saved].sort((a,b)=>b.added-a.added).slice(0,3)],
     [w('最近评分','Rated','評価'), saved.filter(r=>r.vote).sort((a,b)=>b.voted-a.voted).slice(0,3)],
-    [w('即将发售','Upcoming','発売予定'),saved.filter(r=>r.vn.released>day.value).sort((a,b)=>a.vn.released.localeCompare(b.vn.released)).slice(0,3)],
-    [w('历史上的今天','Anniversaries','記念日'),saved.filter(r=>r.vn.released?.slice(5)===day.value.slice(5))],
+    [w('即将发售','Upcoming','発売予定'),saved.filter(r => isDay(r.vn.released) && r.vn.released > day.value).sort((a,b)=>a.vn.released.localeCompare(b.vn.released)).slice(0,3)],
+    [w('历史上的今天','Anniversaries','記念日'),saved.filter(r => isDay(r.vn.released) && r.vn.released < day.value && r.vn.released.slice(5) === day.value.slice(5))],
     [w('每日一部','Daily pick','今日の作品'),daily?[daily]:[]]
   ].filter(([,rows])=>rows.length)
 })
-const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character' && row.extra?.birthday?.join?.('-')===day.value.slice(5).split('-').map(Number).join('-')))
+const birthdays = computed(() => {
+  const characters = favorites.value.filter(row => {
+    if (row.type !== 'character') return false
+    const image = typeof row.image === 'string' && row.image ? { url: row.image, sexual: row.extra?.imageSexual ?? row.extra?.sexual } : row.image
+    return ['show', 'blur'].includes(getImageAction(image))
+  })
+  return favoriteEvents(characters, new Map()).filter(event => occurrence(event, day.value.slice(0, 4)) === day.value)
+})
 </script>
 <template>
   <InboxFeed v-if="options.dashboard === 'tracking'" compact />
@@ -139,16 +147,17 @@ const birthdays = computed(()=>favorites.value.filter(row=>row.type==='character
 .month { width: fit-content; font-variant-numeric: tabular-nums; }
 .trend { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; color: #ffffffdd; font-size: .75rem; }
 .trend svg { height: 1.7rem; width: 45%; }
-.overview.quiet { padding-block: .65rem; }
+.overview.quiet { padding-block: .85rem; }
 .quiet .metrics { margin-top: .35rem; }
-.quiet .metrics strong { font-size: 1.17rem; }
+.quiet .metrics strong { font-size: 1.35rem; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .7rem; }
-.metrics a { font-size: .75rem; color: #ffffffdf; overflow-wrap: anywhere; }
+.metrics a { padding-block: .22rem; font-size: .75rem; color: #ffffffdf; overflow-wrap: anywhere; }
 .metrics a + a { border-left: 1px solid #ffffff38; padding-left: clamp(.55rem, 4vw, 1.65rem); }
 .metrics strong { display: block; color: white; font-size: 1.42rem; line-height: 1.22; font-variant-numeric: tabular-nums; margin-bottom: .18rem; }
 .metrics small { font-size: .85rem; font-weight: 500; }
 .shelves { display: flex; overflow-x: auto; gap: 1.25rem; padding: .8rem 1rem; font-size: .8rem; font-weight: 500; }
-.shelves small { color: var(--muted); }
+.metrics a:hover, .month:hover { text-decoration: underline; text-underline-offset: .2em; }
+.shelves small { color: var(--muted); font-size: .75rem; }
 .shelves a { padding-block: .22rem; color: var(--accent-ink); }
 @media (min-width: 52rem) {
   .dashboard:has(.overview + .shelves) {

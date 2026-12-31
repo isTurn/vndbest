@@ -23,7 +23,11 @@ def api_fixture(route):
                 result = VN if body["page"] == 1 else {**VN, "id": "v18", "title": "Second work", "titles": []}
                 route.fulfill(json={"results": [result], "more": body["page"] == 1})
             return
+        if resource == "trait":
+            route.fulfill(json={"results": [{"id": "i1", "name": "Blue Hair", "char_count": 1}], "more": False})
+            return
         rows = {"vn": [VN], "character": [{"id": "c1", "name": "Fixture Character",
+                "description": "Introduction [spoiler]Secret ending[/spoiler]",
                 "vns": [{"id": "v17", "role": "main", "spoiler": 0}], "traits": []}],
                 "release": [{"id": "r1", "title": "Fixture Edition", "released": "2024-01-01",
                              "languages": [{"lang": "en", "main": True}], "platforms": ["win"]}]}
@@ -102,5 +106,39 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     assert search_requests[1] == search_requests[2]
     assert search_requests[0]["filters"] == search_requests[1]["filters"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors, errors
+    card = search.get_by_role("link", name="Fixture VN", exact=True)
+    card.click(button="right")
+    menu = page.get_by_role("dialog", name="Fixture VN")
+    expect(menu).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    card.click(button="right")
+    expect(menu).to_be_visible()
+    page.go_back()
+    expect(menu).to_have_count(0)
+    expect(card).to_be_visible()
+    card.click(button="right")
+    menu.locator('a[href*="compare"]').click()
+    page.wait_for_url("**#/compare")
+    page.go_back()
+    expect(card).to_be_visible()
+    assert not page.evaluate("history.state?.vndbestOverlay")
+    page.goto(BASE + "/?direct=1#/character/c1")
+    page.locator(".app-header button").first.click()
+    page.wait_for_url("**#/browse/characters")
+    results = page.locator(".ion-page:not(.ion-page-hidden) .result-grid")
+    expect(results).to_contain_text("Introduction")
+    expect(results).not_to_contain_text("Secret ending")
+    results.get_by_role("link").first.press("Enter")
+    page.wait_for_url("**#/character/c1")
+    assert not errors, errors
+    page.goto(BASE + "/?favorite=1#/trait/i1")
+    favorite_term = page.locator(".app-header button[aria-pressed]")
+    expect(favorite_term).to_have_attribute("aria-pressed", "false")
+    favorite_term.click()
+    expect(favorite_term).to_have_attribute("aria-pressed", "true")
+    page.goto(BASE + "/?favorite=2#/settings/favorites")
+    expect(page.locator(".favorite .open-item").filter(has_text="Blue Hair")).to_be_visible()
     assert not errors, errors
     print("Navigation, settings, tabs, split preview and landscape search passed")

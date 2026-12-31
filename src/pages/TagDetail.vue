@@ -1,12 +1,13 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { createDetailRequests, mergeDetailPage } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import DescriptionView from '@/components/DescriptionView.vue'
 import { useDescriptionTranslation } from '@/composables/useDescriptionTranslation'
 import { CapacitorHttp } from '@capacitor/core'
+import TermFavorite from '@/components/TermFavorite.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import VnList from '@/components/VnList.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -22,7 +23,6 @@ const requests = createDetailRequests(route, 'TagDetail', () => detailActive.val
 onIonViewWillEnter(() => { detailActive.value = true })
 onIonViewWillLeave(() => { detailActive.value = false; requests.invalidate() })
 onUnmounted(requests.invalidate)
-const router = useRouter()
 const { t, locale } = useI18n()
 const { translateTagName } = useTranslation()
 
@@ -151,11 +151,6 @@ watch(
   { immediate: true, flush: 'sync' }
 )
 
-function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.replace('/browse/tags')
-}
-
 </script>
 
 <template>
@@ -164,8 +159,11 @@ function goBack() {
       mode="detail"
       :title="tag ? translateTagName(tag.name) : t('tag.detail')"
       :subtitle="tagId"
-      :on-back="goBack"
-    />
+    >
+      <template #actions>
+        <TermFavorite v-if="tag" :item="tag" type="tag" />
+      </template>
+    </AppHeader>
     <ion-content>
       <div class="page-container space-y-4">
 
@@ -185,7 +183,7 @@ function goBack() {
           <!-- 标签抬头 -->
           <div class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 space-y-3">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-xl font-black tracking-tight text-neutral-900 dark:text-neutral-100">
+              <h2 class="wrap-anywhere text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
                 {{ translateTagName(tag.name) }}
               </h2>
               <span
@@ -222,7 +220,7 @@ function goBack() {
 
           <!-- 作品列表 -->
           <div class="space-y-3">
-            <h3 class="text-xs font-bold uppercase tracking-widest text-neutral-400 dark:text-neutral-500 px-1">
+            <h3 class="text-sm font-semibold text-[var(--ink)] px-1">
               {{ t('tag.related_vns') }}
             </h3>
 

@@ -1,5 +1,7 @@
 {
   "common": {
+    "reveal_image": "显示图片",
+    "reveal_card": "显示卡片内容",
     "save": "保存",
     "remove": "删除",
     "settings": "设置",
@@ -97,7 +99,7 @@
       "notice": "数据保存在本地，更换设备/卸载后会丢失",
       "all": "全部",
       "empty": "暂无收藏内容",
-      "empty_hint": "在作品、版本、人物、角色或会社详情页点击收藏按钮即可添加到此处",
+      "empty_hint": "在作品、版本、人物、角色、会社、标签或特征详情页点击爱心即可收藏。",
       "clear_all": "清空收藏",
       "clear_confirm_title": "清空本地收藏",
       "clear_confirm_message": "确定清空所有分类的本地收藏吗？",
@@ -356,6 +358,7 @@
     "ng": "同人组织"
   },
   "search": {
+    "adjust": "试试其他关键词，或调整筛选条件。",
     "title": "搜索",
     "description": "查找 Visual Novels 游戏信息",
     "placeholder": "搜索{title}...",
@@ -1009,7 +1012,7 @@
     "notice": "数据保存在本地，更换设备/卸载后会丢失",
     "all": "全部",
     "empty": "暂无收藏内容",
-    "empty_hint": "在作品、版本、人物、角色或会社详情页点击收藏按钮即可添加到此处",
+    "empty_hint": "在作品、版本、人物、角色、会社、标签或特征详情页点击爱心即可收藏。",
     "clear_all": "清空收藏",
     "clear_confirm_title": "清空本地收藏",
     "clear_confirm_message": "确定清空所有分类的本地收藏吗？",

@@ -58,7 +58,7 @@ defineExpose({ configure })
   <nav v-if="visible.length" class="feature-grid grid gap-y-3" :class="{ single }">
     <button v-for="[path,icon,label] of visible" :key="path" @click="$router.push(path)"
       class="flex min-w-0 flex-col items-center gap-1.5 font-medium active:opacity-70">
-      <span class="shortcut-icon relative grid size-10 place-items-center">
+      <span :data-path="path" class="shortcut-icon relative grid size-10 place-items-center">
         <Icon :icon="'lucide:' + icon" class="size-5" />
         <span v-if="path === '/following' && unreadCount" class="absolute -top-1 -right-2 min-w-4 rounded-full bg-red-500 px-1 text-[10px] text-white">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
       </span>
@@ -85,5 +85,13 @@ defineExpose({ configure })
 .feature-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: .2rem 0; color: var(--ink); }
 @media (min-width: 48rem) { .feature-grid { grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); } }
 .feature-grid.single { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(5.2rem, 1fr); overflow-x: auto; padding-top: .45rem; }
-.feature-grid button { font-size: clamp(12px, 4.9vw, .75rem); }
+.feature-grid button { font-size: max(12px, .75rem); border-radius: .9rem; padding-block: .2rem; }
+.feature-grid button:hover { color: var(--accent-ink); background: var(--canvas); }
+.shortcut-icon { color: var(--accent-ink); }
+[data-path="/following"], [data-path="/list"] { color: #ce8023; }
+[data-path="/calendar"], [data-path="/messages"] { color: #d45675; }
+[data-path="/records"], [data-path="/compare"] { color: #8364ce; }
+[data-path="/translations"], [data-path="/offline"] { color: #377ec2; }
+.dark .shortcut-icon { filter: brightness(1.22); }
+@media (max-width: 360px) { .feature-grid:not(.single) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>

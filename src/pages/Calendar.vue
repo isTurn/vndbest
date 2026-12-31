@@ -13,7 +13,7 @@ import { captureAccountScope, isCurrentAccountScope, onAccountScopeChange } from
 import { saveFile } from '@/utils/saveFile'
 import messages from '@/i18n/calendar.js'
 import {
-  REMINDERS_KEY, RELEASE_FIELDS, calendarIcs, favoriteEvents, idFilter, isDay,
+  REMINDERS_KEY, RELEASE_FIELDS, calendarIcs, favoriteEvents, idFilter, inReminderWindow, isDay,
   localDay, monthCells, nextOccurrence, occurrence, parseReminders, releaseEvent,
   releaseFilters, shiftMonth, platformName
 } from '@/utils/calendar.js'
@@ -97,6 +97,7 @@ function store(next) {
   try {
     localStorage.setItem(REMINDERS_KEY, JSON.stringify(next))
     reminders.value = next
+    window.dispatchEvent(new Event('vndbest:messages'))
     return true
   } catch {
     showToast(t('storage'), 'error')
@@ -192,10 +193,7 @@ onIonViewWillLeave(() => {
 
 const specials = computed(() => favoriteEvents(favorites.value, characters.value))
 const upcoming = computed(() => reminders.value.map(e => ({ ...e, day: nextOccurrence(e, today.value) })))
-const soon = computed(() => upcoming.value.filter(e => {
-  const delta = (Date.parse(e.day) - Date.parse(today.value)) / 86400000
-  return delta >= 0 && delta < 7
-}).length)
+const soon = computed(() => upcoming.value.filter(e => inReminderWindow(e.day, today.value)).length)
 const events = computed(() => {
   if (isReminders.value) {
     const rank = e => !e.day ? 1 : e.day < today.value ? 2 : 0
@@ -250,27 +248,28 @@ async function exportCalendar() {
   <IonPage class="page-wide">
     <AppHeader mode="back" :title="t('title')">
       <template #actions>
-        <button class="p-2" :aria-label="t('refresh')" @click="refresh">
+        <button class="ui-icon-button" :aria-label="t('refresh')" @click="refresh">
           <Icon icon="lucide:refresh-cw" :class="{ 'animate-spin': loading || syncing }" />
         </button>
       </template>
     </AppHeader>
     <IonContent>
-      <main class="page-container space-y-4 pb-6 text-sm text-neutral-800 dark:text-neutral-100">
-        <div class="flex flex-wrap gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-800">
+      <main class="page-container space-y-4 pb-6 text-sm text-[var(--ink)]">
+        <div class="ui-segments calendar-modes">
           <button v-for="key in ['grid', 'list', 'pending', 'reminders']" :key="key" :aria-pressed="mode === key"
-            class="grow rounded-lg px-2 py-2 text-xs font-semibold aria-pressed:bg-white aria-pressed:shadow-sm dark:aria-pressed:bg-neutral-700"
             @click="mode = key">{{ t(key) }}<span v-if="key === 'reminders'"> ({{ reminders.length }})</span></button>
         </div>
-        <button v-if="soon" class="w-full rounded-lg bg-amber-100 p-3 text-left text-xs font-semibold text-amber-900" @click="mode = 'reminders'">{{ t('soon', { n: soon }) }}</button>
+        <button v-if="soon && !isReminders" class="ui-button w-full" @click="mode = 'reminders'">
+          <Icon icon="lucide:calendar-check" />{{ t('soon', { n: soon }) }}<Icon icon="lucide:chevron-right" class="ml-auto" />
+        </button>
         <p v-if="changed" role="status">{{ t('changed', { n: changed }) }}</p>
         <p v-if="syncError" role="alert" class="text-xs text-amber-600">{{ t('sync') }} <button class="underline" @click="sync(true)">{{ globalT('common.retry') }}</button></p>
         <template v-if="!isReminders">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1">
-              <button :aria-label="t('previous')" class="p-2" @click="month = shiftMonth(month, -1)"><Icon icon="lucide:chevron-left" /></button>
+              <button :aria-label="t('previous')" class="ui-icon-button" @click="month = shiftMonth(month, -1)"><Icon icon="lucide:chevron-left" /></button>
               <h2 class="text-base font-bold">{{ caption }}</h2>
-              <button :aria-label="t('forward')" class="p-2" @click="month = shiftMonth(month, 1)"><Icon icon="lucide:chevron-right" /></button>
+              <button :aria-label="t('forward')" class="ui-icon-button" @click="month = shiftMonth(month, 1)"><Icon icon="lucide:chevron-right" /></button>
             </div>
             <div class="flex gap-1">
               <button class="chip" :aria-pressed="month === currentMonth" @click="month = currentMonth; selected = ''">{{ t('current') }}</button>
@@ -279,7 +278,7 @@ async function exportCalendar() {
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button v-for="key in ['chinese','hidePatch','hideTrial']" :key="key" class="chip" :aria-pressed="filters[key]" @click="filters[key] = !filters[key]">{{ t(key) }}</button>
-            <select v-model="filters.platform" class="chip max-w-full dark:bg-neutral-900" :aria-label="t('platform')">
+            <select v-model="filters.platform" class="chip max-w-full" :aria-label="t('platform')">
               <option value="">{{ t('platform') }}</option>
               <option v-for="p in platforms" :key="p" :value="p">{{ platformName(p, globalT, te) }}</option>
             </select>
@@ -287,15 +286,17 @@ async function exportCalendar() {
           <label v-if="monthly" class="flex items-center gap-2 text-xs"><input v-model="showFavorites" type="checkbox" />{{ t('favorites') }}</label>
           <p v-else class="text-xs text-neutral-500">{{ t('pendingHelp') }}</p>
         </template>
-        <p v-else class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">{{ t('reminderHelp') }}</p>
+        <div v-else class="ui-note">
+          <strong v-if="soon" class="block text-[var(--accent-ink)]">{{ t('soon', { n: soon }) }}</strong>
+          {{ t('reminderHelp') }}
+        </div>
         <div class="calendar-body" :class="{ 'month-view': mode === 'grid' }">
-        <section v-if="mode === 'grid'" class="month-panel rounded-2xl border border-neutral-200 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900">
+        <section v-if="mode === 'grid'" class="month-panel panel">
           <div class="grid grid-cols-7 gap-1 text-center text-xs">
             <span v-for="name in weekdays" :key="name" class="py-1 font-medium text-neutral-500">{{ name }}</span>
-            <button v-for="({ day, count, kinds }, index) in cells" :key="index" :disabled="!day" :aria-label="day && `${day} (${count})`"
+            <button v-for="({ day, count, kinds }, index) in cells" :key="index" :disabled="!day" :aria-hidden="!day" :aria-label="day && `${day} (${count})`"
               :aria-current="day === today ? 'date' : undefined" :aria-pressed="!!day && day === selected"
-              class="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg aria-pressed:bg-violet-100 dark:aria-pressed:bg-violet-900"
-              :class="{ 'ring-1 ring-violet-500 font-bold': day === today }" @click="selected = selected === day ? '' : day">
+              class="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg" @click="selected = selected === day ? '' : day">
               <span v-if="day">{{ Number(day.slice(-2)) }}</span>
               <span v-if="day" class="flex h-3 items-center gap-0.5 text-[10px]">
                 <i v-for="kind in kinds" :key="kind" :class="['dot', kind]" />{{ count || '' }}
@@ -333,17 +334,20 @@ async function exportCalendar() {
 </template>
 
 <style scoped>
+.calendar-modes { overflow-x: auto; background: var(--accent-soft); }
+.calendar-modes button { flex: 1 0 auto; }
 .calendar-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.month-panel.panel { padding: .55rem; }
+.month-panel [aria-current=date] { box-shadow: inset 0 0 0 1px var(--accent); font-weight: bold; }
+.month-panel [aria-pressed=true], .chip[aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); font-weight: 650; }
 @media (min-width: 48rem) {
   .month-view { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
-  .month-panel { box-shadow: var(--card-shadow); }
 }
 @media (min-width: 48rem) and (min-height: 36rem) {
   .month-panel { position: sticky; top: .75rem; }
 }
-.chip { min-height: 2.2rem; padding: .4rem .65rem; border: 1px solid #8885; border-radius: .625rem; font-size: .75rem; }
-.chip[aria-pressed=true] { background: #6d28d9; color: white; border-color: transparent; }
-.dot { display: inline-block; width: .35rem; height: .35rem; border-radius: 50%; background: #8b5cf6; }
+.chip { min-height: var(--control); padding: .4rem .65rem; border: 1px solid var(--line); background: var(--surface); border-radius: .75rem; font-size: .8rem; }
+.dot { display: inline-block; width: .35rem; height: .35rem; border-radius: 50%; background: var(--accent); }
 .dot.birthday { background: #ec4899; }
 .dot.anniversary { background: #f59e0b; }
 </style>

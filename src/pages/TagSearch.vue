@@ -12,6 +12,7 @@ import { useTranslation } from '@/composables/useTranslation'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
+import { visibleDescription } from '@/utils/description'
 import ErrorState from '@/components/ErrorState.vue'
 import { IonPage, IonContent, onIonViewWillLeave } from '@ionic/vue'
 
@@ -209,6 +210,8 @@ const getCategoryClass = (category) => {
         <div 
           v-for="item in results" 
           :key="item.id"
+          role="link" tabindex="0"
+          @keydown.enter.self.prevent="goToDetail(item.id)"
           @click="goToDetail(item.id)"
           class="group relative flex flex-col p-3 rounded-xl border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-xs active:scale-[0.99] transition-all cursor-pointer hover:border-neutral-200 dark:hover:border-neutral-700 hover:shadow-sm"
         >
@@ -238,7 +241,7 @@ const getCategoryClass = (category) => {
 
           <div v-if="item.description" class="mt-2 line-clamp-1">
             <p class="text-[11px] text-neutral-500 dark:text-neutral-400 italic">
-              {{ item.description.replace(/\[\/?\w+.*?\]/g, '') }}
+              {{ visibleDescription(item.description) }}
             </p>
           </div>
         </div>
@@ -254,6 +257,8 @@ const getCategoryClass = (category) => {
           <div 
             v-for="item in filteredI18nResults" 
             :key="'i18n-' + item.en"
+            role="link" tabindex="0"
+            @keydown.enter.self.prevent="goToI18nResult(item)"
             @click="goToI18nResult(item)"
             :class="[
               'group relative flex flex-col p-3 rounded-xl border border-dashed transition-all cursor-pointer shadow-xs',
@@ -294,13 +299,13 @@ const getCategoryClass = (category) => {
       <!-- 触底加载哨兵 -->
       <div 
         ref="sentinel" 
-        class="py-12 flex flex-col items-center justify-center min-h-[100px]"
+        class="search-footer"
       >
         <div v-if="isLoading && results.length > 0" class="flex flex-col items-center gap-2">
           <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
           <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('common.loading') }}</span>
         </div>
-        <div v-else-if="!hasMore && results.length > 0 && filteredI18nResults.length === 0" class="text-[10px] text-neutral-300 dark:text-neutral-600 font-bold uppercase tracking-widest">
+        <div v-else-if="!errorMsg && !hasMore && results.length > 0 && filteredI18nResults.length === 0" class="text-xs font-medium">
           —— {{ t('list.all_loaded', 'All Loaded') }} ——
         </div>
         <div v-else class="h-1 w-full opacity-0"></div>
@@ -313,7 +318,7 @@ const getCategoryClass = (category) => {
         @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
-      <div v-if="results.length === 0 && filteredI18nResults.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">
+      <div v-if="results.length === 0 && filteredI18nResults.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view" role="status">
         <Icon icon="lucide:search-x" class="h-10 w-10 text-neutral-200 dark:text-neutral-700" />
         <p class="text-sm">{{ t('tag.no_results') }}</p>
       </div>

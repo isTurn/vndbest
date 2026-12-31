@@ -10,19 +10,20 @@ let scroll, timer
 function check() {
   visible.value = !!scroll && scroll.scrollTop > scroll.clientHeight * 1.5
 }
-function bind() {
+function bind(attempt = 0) {
   clearTimeout(timer)
   scroll?.removeEventListener('scroll', check)
   visible.value = false
   timer = setTimeout(() => {
     const selector = props.preview ? '.detail-pane ion-content' : 'ion-router-outlet > .ion-page:not(.ion-page-hidden) > ion-content'
     scroll = document.querySelector(selector)?.shadowRoot?.querySelector('.inner-scroll')
+    if (!scroll && attempt < 20) return bind(attempt + 1)
     scroll?.addEventListener('scroll', check, { passive: true })
     check()
   }, 400)
 }
 onMounted(bind)
-watch(() => props.preview, bind)
+watch(() => props.preview, () => bind())
 onUnmounted(() => {
   clearTimeout(timer)
   scroll?.removeEventListener('scroll', check)

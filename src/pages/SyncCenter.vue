@@ -145,13 +145,17 @@ async function retryOfflineJob(job) {
 }
 async function cancelJob(job) {
   const request = generation
-  if (!await dialog.value.ask(w('取消此下载任务？已下载的资料不会被删除。', 'Cancel this download? Existing offline data is kept.', 'ダウンロードを中止しますか？保存済みデータは残ります。')))
+  const owner = scope.value
+  if (!await dialog.value.ask(job.id + ' · ' + w('取消此下载任务？已下载的资料不会被删除。', 'Cancel this download? Existing offline data is kept.', 'ダウンロードを中止しますか？保存済みデータは残ります。')))
     return
-  if (active.value && request === generation && jobs.value.includes(job)) cancelOffline(job.id)
+  if (active.value && request === generation && isCurrentAccountScope(owner)) cancelOffline(job.id, job)
 }
 function statusText(status) {
   return {
     queued: w('排队中', 'Queued', '待機中'), running: w('下载中', 'Downloading', 'ダウンロード中'),
+    detail: w('获取详情', 'Details', '詳細'), characters: w('角色 · 页', 'Characters · Page', 'キャラクター・ページ'),
+    releases: w('版本 · 页', 'Releases · Page', '発売情報・ページ'),
+    cover: w('下载封面', 'Cover', '表紙'), saving: w('写入中', 'Saving', '保存中'),
     paused: w('已暂停', 'Paused', '一時停止'), failed: w('失败', 'Failed', '失敗'), done: w('已完成', 'Done', '完了')
   }[status] || status
 }
@@ -213,7 +217,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
           <p v-else-if="!jobs.length" class="mt-2 text-xs text-neutral-500">{{ w('离线下载队列为空。', 'The offline queue is empty.', 'オフラインキューは空です。') }}</p>
           <button v-if="failedDownloads.length > 1" class="ui-button mt-2" @click="failedDownloads.forEach(retryOfflineJob)">{{ w('重试全部失败下载','Retry failed downloads','失敗分を再試行') }} · {{ failedDownloads.length }}</button>
           <div v-for="job in jobs" :key="job.id" class="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-700">
-            <span class="mr-auto">{{ job.id }} · {{ statusText(job.status) }}<span v-if="job.stage"> · {{ job.stage }} {{ job.page || '' }}</span><span v-if="job.error" class="text-red-600"> · {{ reasonText(job.error) }}</span></span>
+            <span class="mr-auto">{{ job.id }} · {{ statusText(job.status) }}<span v-if="job.stage"> · {{ statusText(job.stage) }} {{ job.page || '' }}</span><span v-if="job.error" class="text-red-600"> · {{ reasonText(job.error) }}</span></span>
             <button v-if="job.status === 'failed'" class="rounded-lg border px-3 py-2" @click="retryOfflineJob(job)">{{ w('重试', 'Retry', '再試行') }}</button>
             <button v-if="job.status === 'paused'" class="rounded-lg border px-3 py-2" @click="resumeOffline(job.id)">{{ w('继续', 'Resume', '再開') }}</button>
             <button v-if="['queued', 'running'].includes(job.status)" class="rounded-lg border px-3 py-2" @click="pauseOffline(job.id)">{{ w('暂停', 'Pause', '一時停止') }}</button>

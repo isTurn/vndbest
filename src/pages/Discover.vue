@@ -104,7 +104,10 @@ const displayed = computed(() => {
   const first = offset.value % rows.length
   return [...rows.slice(first), ...rows.slice(0, first)]
 })
-watch([mode, () => picks.value.like, () => picks.value.avoid], () => { if (personal.value) load() })
+const recommendationKey = computed(() => JSON.stringify([
+  mode.value, preferences.value, picks.value.like, picks.value.avoid, picks.value.preferredTags
+]))
+watch(recommendationKey, () => { if (personal.value) load() })
 let sources = createSourceLoader()
 let sourceContext = ''
 let page = 0
@@ -114,8 +117,8 @@ let active = false
 function reasons(vn) {
   const reasons = []
   if (vn.wish) reasons.push(text('wishlist'))
-  if (vn.sharedCreators.length) reasons.push(text('creators', { names: vn.sharedCreators.slice(0, 2).join(' / ') }))
-  if (vn.sharedTags.length) reasons.push(text('tags', { names: vn.sharedTags.slice(0, 3).map(tag => translateTagName(tag.name || tag.id)).join(' / ') }))
+  if (vn.sharedCreators?.length) reasons.push(text('creators', { names: vn.sharedCreators.slice(0, 2).join(' / ') }))
+  if (vn.sharedTags?.length) reasons.push(text('tags', { names: vn.sharedTags.slice(0, 3).map(tag => translateTagName(tag.name || tag.id)).join(' / ') }))
   if (vn.fits) reasons.push(t(`metadata.length.${vn.duration}`))
   if (vn.chinese) reasons.push(text('available'))
   return reasons.length ? reasons.join(' · ') : text('rated')
@@ -203,7 +206,7 @@ let viewContext = ''
 async function load(append = false, refresh = false, retryOnly = false) {
   if (!active || (append && (loading.value || !more.value))) return
   const run = ++generation
-  const context = JSON.stringify([tab.value, year.value, captureAccountScope()])
+  const context = JSON.stringify([tab.value, year.value, captureAccountScope(), personal.value && recommendationKey.value])
   if (!append) {
     page = 0
     if (viewContext !== context) {
@@ -258,7 +261,6 @@ onUnmounted(unsubscribeScope)
 
 watch(preferences, value => {
   try { localStorage.setItem(prefKey, JSON.stringify(value)) } catch { /* session only */ }
-  if (personal.value) load()
 })
 watch([tab, year], () => load())
 onIonViewWillEnter(() => {
@@ -290,7 +292,7 @@ onIonViewWillLeave(() => {
             {{ text(key) }}
           </button>
         </nav>
-        <section class="panel space-y-2 text-xs">
+        <section class="panel discovery-options space-y-2 text-xs">
           <template v-if="personal">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[var(--accent-ink)] font-semibold">
               <button class="py-2" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">{{ t('search.filter') }} {{ filtersOpen ? '−' : '+' }}<span v-if="!filtersOpen" class="ml-2 font-normal text-[var(--muted)]">{{ filterSummary }}</span></button>
@@ -328,7 +330,7 @@ onIonViewWillLeave(() => {
           <p>{{ text('partial') }}</p>
           <button class="mt-2 underline disabled:opacity-40" :disabled="loading" @click="load(false, false, true)">{{ t('common.retry') }}</button>
         </div>
-        <VnList :items="displayed" :is-loading="loading" :show-sort="false" :has-more="more && !error"
+        <VnList :empty-title="t('library.no_results')" :empty-desc="w('试试其他筛选条件', 'Try different filters', '絞り込み条件を変えてください')" :items="displayed" :is-loading="loading" :show-sort="false" :has-more="more && !error"
           :error-msg="error" :show-footer-status="!error" storage-key="vndb_discover_layout"
           @load-more="load(true)" @retry="load(more, true, personal)">
           <template #emptyAction><button v-if="personal" class="action" @click="filtersOpen = true">{{ t('search.filter') }}</button></template>
@@ -346,3 +348,10 @@ onIonViewWillLeave(() => {
     </ion-content>
   </ion-page>
 </template>
+
+<style scoped>
+.discovery-options { font-size: .825rem; line-height: 1.65; }
+.discovery-options button { min-height: var(--control); text-align: left; overflow-wrap: anywhere; }
+.discovery-options select { min-width: 0; max-width: 100%; min-height: var(--control); border: 1px solid var(--line); background: var(--canvas); color: var(--ink); }
+.discovery-options .filters { padding-block: .6rem; border-block: 1px solid var(--line); }
+</style>

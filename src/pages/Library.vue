@@ -7,8 +7,10 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import LibraryHistory from '@/components/LibraryHistory.vue'
 import LocalSearch from '@/components/LocalSearch.vue'
+import AppSheet from '@/components/AppSheet.vue'
 import NovelActions from '@/components/NovelActions.vue'
 import { readJson } from '@/utils/storage/options'
+import SearchInput from '@/components/SearchInput.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
 import { resolveVndbInput } from '@/utils/browser/vndbLink'
@@ -76,7 +78,7 @@ const libraryItems = computed(() => [
     id: 'tags',
     title: t('library.tags'),
     icon: 'lucide:tags',
-    color: 'text-indigo-500',
+    color: 'text-violet-500',
     path: '/browse/tags'
   },
   {
@@ -223,20 +225,12 @@ function normalizeItem(type, it) {
   }
 }
 
-function onInput(e) {
-  query.value = e.target.value
-}
-
 /** 「查看更多」：带着关键词跳到对应的搜索页 */
 function openFullSearch(groupKey) {
   const kw = query.value.trim()
   const path = libraryItems.value.find(item => item.id === groupKey)?.path
   if (!path) return
   router.push({ path, query: kw ? { q: kw } : {} })
-}
-
-function clearQuery() {
-  query.value = ''
 }
 
 /** 以图搜作品：直接在本页选图，选完带图跳二级页（大图 + 识别结果都在那边） */
@@ -305,39 +299,10 @@ onUnmounted(() => {
   <ion-page class="page-wide">
   <AppHeader mode="page" icon="lucide:search" :title="t('library.title')" :subtitle="t('library.description')" />
   <ion-content>
-  <div class="page-container pb-24 space-y-4">
+  <div class="page-container library-page pb-24 space-y-4">
 
     <!-- 全局搜索框 -->
-    <div class="relative">
-      <Icon
-        v-if="!isSearching"
-        icon="lucide:search"
-        class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-      />
-      <Icon
-        v-else
-        icon="eos-icons:loading"
-        class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-      />
-      <input
-        :value="query"
-        @input="onInput"
-        @keydown.enter="submitSearch"
-        type="text"
-        enterkeyhint="search"
-        :placeholder="t('library.search_placeholder')"
-        class="search-field w-full pl-10 pr-10 text-sm transition placeholder-neutral-400"
-        :aria-label="t('library.search_placeholder')"
-      />
-      <button
-        v-if="query"
-        @click="clearQuery"
-        :aria-label="t('common.clear')"
-        class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-600 dark:hover:text-neutral-300 cursor-pointer"
-      >
-        <Icon icon="lucide:x" class="h-3.5 w-3.5" />
-      </button>
-    </div>
+    <SearchInput v-model="query" :loading="isSearching" :placeholder="t('library.search_placeholder')" @submit="submitSearch" />
 
     <!-- 以图搜作品：直接在本页选图，选完跳二级页看大图和识别结果 -->
     <input ref="imageInput" type="file" accept="image/*" class="sr-only" @change="onImagePicked" />
@@ -348,15 +313,11 @@ onUnmounted(() => {
         <button class="px-2 py-1.5" :aria-label="t('library.unpin')" @click="pin(term)">★</button>
       </span>
     </div>
-    <Teleport to="body">
-      <div v-if="quick" class="fixed inset-0 z-[250] flex items-end justify-center bg-black/40" @click.self="quick = null" @keydown.esc="quick = null">
-        <section role="dialog" aria-modal="true" class="sheet-safe-bottom w-full max-w-xl max-h-[80vh] overflow-auto rounded-t-3xl bg-white p-5 dark:bg-neutral-900">
-          <button class="float-right p-2" :aria-label="t('common.cancel')" @click="quick = null"><Icon icon="lucide:x" /></button>
-          <strong class="wrap-anywhere">{{ quick.title }}</strong>
-          <NovelActions :vn="quick" quick @close="quick = null" />
-        </section>
+    <AppSheet v-if="quick" open :title="preferredTitle(quick) || quick.id" @close="quick = null">
+      <div class="ui-sheet-scroll quick-actions">
+        <NovelActions :vn="quick" quick @close="quick = null" />
       </div>
-    </Teleport>
+    </AppSheet>
     <!-- 搜索历史：仅在还没开始搜索时展示，避免占满结果区 -->
     <section v-if="!hasSearched && !searchHistoryEmpty" class="space-y-2">
       <div class="flex items-center justify-between">
@@ -494,15 +455,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 23rem) { .category-grid button { flex-direction: column; } }
-.category-grid button { padding: .9rem .8rem; }
-@media (min-width: 40rem) {
-  .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .category-grid button { padding: 1.15rem; }
-}
-@media (min-width: 70rem) {
-  .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .category-grid button { flex-direction: column; text-align: center; }
-}
+.library-page { container-type: inline-size; }
+.category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space); }
+.category-grid button { padding: .9rem .8rem; min-width: 0; transition: border-color .18s, box-shadow .18s; }
+.category-grid button:hover { border-color: var(--accent); box-shadow: 0 4px 16px rgb(25 60 80 / 9%); }
+.category-grid button:hover .shortcut-icon { transform: translateY(-2px); }
+.category-grid button:last-child .shortcut-icon { color: var(--accent-ink); }
+@container (max-width: 21rem) { .category-grid button { flex-direction: column; text-align: center; gap: .5rem; } }
+@container (min-width: 40rem) { .category-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 56rem) { .category-grid button { padding: 1.25rem; } }
 </style>

@@ -4,20 +4,22 @@ import { favoriteVn } from '../utils/title.js'
 import { resolveVndbInput } from '../utils/browser/vndbLink.js'
 import { captureAccountScope, isCurrentAccountScope } from '../utils/storage/accountScope.js'
 
+export function favoriteTypeKey(type) {
+  if (type === 'all') return 'favorites.all'
+  if (type === 'tag') return 'library.tags'
+  if (type === 'trait') return 'library.traits'
+  return 'favorites.item_types.' + type
+}
+
 export function useFavoriteSettings(favorites, {
   t, router, showToast, titleLangPriority, getImageAction, privacySettings, options, ask
 }) {
   // ====== 本地收藏管理 ======
   const { favorites: favList, counts: favCounts, removalUndo, removeFavorite: removeFav, clearFavorites: clearFavs } = favorites
   const favActiveType = ref('all')
-  const favFilterTypes = computed(() => [
-    { key: 'all', label: `${t('favorites.all')} (${favCounts.value.all})` },
-    { key: 'vn', label: `${t('favorites.item_types.vn')} (${favCounts.value.vn})` },
-    { key: 'release', label: `${t('favorites.item_types.release')} (${favCounts.value.release})` },
-    { key: 'character', label: `${t('favorites.item_types.character')} (${favCounts.value.character})` },
-    { key: 'staff', label: `${t('favorites.item_types.staff')} (${favCounts.value.staff})` },
-    { key: 'producer', label: `${t('favorites.item_types.producer')} (${favCounts.value.producer})` }
-  ])
+  const favFilterTypes = computed(() => Object.entries(favCounts.value).map(([key, count]) => ({
+    key, label: `${t(favoriteTypeKey(key))} (${count})`
+  })))
 
   const revealedFavorites = ref(new Set())
   watch([favList, () => privacySettings], () => { revealedFavorites.value = new Set() }, { deep: true, flush: 'sync' })

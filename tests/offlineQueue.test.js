@@ -80,6 +80,43 @@ test('serial deduplication, page progress, failure sanitization, retry and expli
   assert.deepEqual(statuses(q), ['v1:running'])
 })
 
+test('a pending cancellation follows queue progress and stops only the selected attempt', async t => {
+  const { q, calls } = fixture(t)
+  await q.enqueue(['v1', 'v2'])
+  const [running, waiting] = q.jobs.value
+  calls[0].job.progress('characters', 1)
+  calls[0].job.progress('characters', 2)
+  assert.equal(q.cancel(running.id, running), true)
+  assert.ok(calls[0].job.signal.aborted)
+  calls[1].job.progress('cover')
+  assert.equal(q.cancel(waiting.id, waiting), true)
+  assert.ok(calls[1].job.signal.aborted)
+  assert.deepEqual(statuses(q), [])
+})
+
+test('a stale confirmation preserves completed, re-enqueued, retried and other-account jobs', async t => {
+  const { q, calls } = fixture(t)
+  await q.enqueue(['v1'])
+  const original = q.jobs.value[0]
+  calls[0].resolve({})
+  await flush()
+  assert.equal(q.cancel('v1', original), false)
+  assert.deepEqual(statuses(q), ['v1:done'])
+  await q.enqueue(['v1'])
+  assert.equal(q.cancel('v1', original), false)
+  const restarted = q.jobs.value[0]
+  calls[1].reject(Error('network'))
+  await flush()
+  assert.equal(q.retry('v1'), true)
+  assert.equal(q.cancel('v1', restarted), false)
+  const retry = q.jobs.value[0]
+  signIn('u8')
+  await q.enqueue(['v1'])
+  assert.equal(q.cancel('v1', retry), false)
+  assert.deepEqual(statuses(q), ['v1:running'])
+  assert.equal(calls[3].job.signal.aborted, false)
+})
+
 test('pausing and cancelling invalidate native requests even after a same-ID restart', async t => {
   const { q, calls } = fixture(t)
   await q.enqueue(['v1', 'v2'])

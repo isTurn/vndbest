@@ -8,6 +8,7 @@ import { useRecentViews } from '@/composables/useRecentViews'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import { usePrivateCards } from '@/composables/usePrivateCards'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import AgeRating from '@/components/AgeRating.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -84,10 +85,6 @@ const fetchReleaseDetail = async () => {
   }
 }
 
-const goBack = () => {
-  router.back()
-}
-
 // 点击 / 长按复制标题或原名
 const copyTitleText = async (text) => {
   const value = String(text ?? '').trim()
@@ -141,18 +138,7 @@ function handleToggleReleaseFavorite() {
 const coverImg = computed(() => getReleaseImage(release.value))
 
 // 隐私过滤：关联 VN 卡片
-function getVnCardAction(vn) {
-  return getImageAction(vn.image)
-}
-
-function isVnHidden(vn) {
-  return getVnCardAction(vn) === 'hide'
-}
-
-const filteredVns = computed(() => {
-  if (!release.value?.vns) return []
-  return release.value.vns.filter(vn => !isVnHidden(vn))
-})
+const { visibleResults: filteredVns, masked, revealed } = usePrivateCards(() => release.value?.vns || [], () => route.path)
 
 // 隐私过滤：封面画廊图片
 function getCoverImgAction(img) {
@@ -189,7 +175,7 @@ watch(
 
 <template>
   <ion-page>
-  <AppHeader mode="center" :title="t('release.title')" :on-back="goBack">
+  <AppHeader mode="center" :title="t('release.title')">
     <template #actions>
       <button
         v-if="release"
@@ -256,7 +242,7 @@ watch(
           <!-- 标签组 (模仿 VnDetail 里的那种信息) -->
           <div class="flex flex-wrap gap-1.5 mt-2">
             <span 
-              class="text-[9px] px-1.5 py-0.5 rounded flex items-center gap-1 font-bold border"
+              class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1 font-bold border"
               :class="release.official ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-neutral-100 dark:text-neutral-900 dark:border-neutral-100' : 'bg-neutral-100 text-neutral-500 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700'"
             >
               <Icon :icon="release.official ? 'lucide:check-circle' : 'lucide:users'" class="h-2.5 w-2.5" />
@@ -264,19 +250,19 @@ watch(
             </span>
             <span 
               v-if="release.patch"
-              class="text-[9px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-600 border border-purple-100 dark:bg-purple-900/30 dark:text-purple-400 dark:border-purple-800/50 font-bold"
+              class="text-[11px] px-2 py-1 rounded-md bg-purple-50 text-purple-600 border border-purple-100 dark:bg-purple-900/30 dark:text-purple-400 dark:border-purple-800/50 font-bold"
             >
               {{ t('release.patch') }}
             </span>
             <span 
-              class="text-[9px] px-1.5 py-0.5 rounded border font-bold"
+              class="text-[11px] px-2 py-1 rounded-md border font-bold"
               :class="release.freeware ? 'bg-green-50 text-green-600 border-green-100 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800/50' : 'bg-amber-50 text-amber-600 border-amber-100 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800/50'"
             >
               {{ release.freeware ? t('release.freeware') : t('release.commercial') }}
             </span>
             <span 
-              v-if="release.uncensored !== null"
-              class="text-[9px] px-1.5 py-0.5 rounded border font-bold"
+              v-if="release.uncensored != null"
+              class="text-[11px] px-2 py-1 rounded-md border font-bold"
               :class="release.uncensored ? 'bg-red-50 text-red-600 border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800/50' : 'bg-neutral-100 text-neutral-500 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700'"
             >
               {{ release.uncensored ? t('release.uncensored') : t('release.censored') }}
@@ -331,8 +317,10 @@ watch(
               </span>
             </div>
 
-            <span v-if="release.minage !== null" class="text-neutral-400 dark:text-neutral-500">{{ t('vn.releases.age') }}</span>
-            <AgeRating v-if="release.minage !== null" :minage="release.minage" :uncensored="release.uncensored" class="font-bold" />
+            <template v-if="release.minage != null">
+              <span class="text-neutral-400 dark:text-neutral-500">{{ t('vn.releases.age') }}</span>
+              <AgeRating :minage="release.minage" :uncensored="release.uncensored" class="font-bold" />
+            </template>
           </div>
         </div>
       </div>
@@ -362,14 +350,16 @@ watch(
           {{ t('release.associated_vn') }}
         </h3>
         <div class="result-grid">
-          <div v-for="vn in filteredVns" :key="vn.id"
-            @click="goToVn(vn.id)"
+          <div v-for="vn in filteredVns" :key="route.path + vn.id"
+            :role="masked(vn) ? undefined : 'link'" :tabindex="masked(vn) ? undefined : 0"
+            @keydown.enter.self.prevent="!masked(vn) && goToVn(vn.id)"
+            @click="!masked(vn) && goToVn(vn.id)"
             class="p-2.5 rounded-xl border border-neutral-100 bg-white flex items-center gap-3 shadow-xs hover:border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 transition cursor-pointer active:scale-[0.98]"
           >
-            <div class="h-16 w-12 shrink-0 rounded-lg overflow-hidden border border-neutral-100 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-800 relative">
-              <PrivacyImage :image="vn.image" :alt="vn.title || ''" class="h-full w-full" />
+            <div :class="masked(vn) ? 'w-full' : 'w-12'" class="h-16 shrink-0 rounded-lg overflow-hidden border border-neutral-100 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-800 relative">
+              <PrivacyImage :image="vn.image" @reveal="revealed.add(vn)" :alt="masked(vn) ? '' : vn.title || ''" class="h-full w-full" />
             </div>
-            <div class="min-w-0 flex-1">
+            <div v-if="!masked(vn)" class="min-w-0 flex-1">
               <h4 class="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate">{{ getTitle(vn) }}</h4>
               <p v-if="getAltTitle(vn)" class="text-[10px] text-neutral-400 dark:text-neutral-500 truncate mt-0.5">{{ getAltTitle(vn) }}</p>
               <div class="mt-1 flex items-center gap-2">
@@ -380,7 +370,7 @@ watch(
                 </span>
               </div>
             </div>
-            <Icon icon="lucide:chevron-right" class="h-4 w-4 text-neutral-300 dark:text-neutral-600" />
+            <Icon v-if="!masked(vn)" icon="lucide:chevron-right" class="h-4 w-4 text-neutral-300 dark:text-neutral-600" />
           </div>
         </div>
       </div>
@@ -393,6 +383,7 @@ watch(
         </h3>
         <div class="result-grid">
           <div v-for="prod in release.producers" :key="prod.id"
+            role="link" tabindex="0" @keydown.enter.self.prevent="goToProducer(prod.id)"
             @click="goToProducer(prod.id)"
             class="flex items-center justify-between p-2.5 rounded-xl border border-neutral-100 bg-white shadow-xs hover:border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-neutral-700 cursor-pointer active:scale-[0.98] transition"
           >
@@ -445,7 +436,7 @@ watch(
 </template>
 
 <style scoped>
-.release-facts { grid-template-columns: 5rem minmax(0, 1fr); }
+.release-facts { grid-template-columns: 5rem minmax(0, 1fr); overflow-wrap: anywhere; }
 @media (min-width: 47rem) {
   .release-facts { grid-template-columns: repeat(2, 4.5rem minmax(0, 1fr)); }
 }

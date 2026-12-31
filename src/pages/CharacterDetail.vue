@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { navigateBack } from '@/router/back'
 import { createDetailRequests } from '@/utils/detailRequests'
 import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
@@ -61,7 +62,12 @@ const vaLoading = ref(false)
 const vaError = ref('')
 
 // 台词数据
-const quotes = ref([])
+const allQuotes = ref([])
+// Quote text and titles can reveal an appearance hidden by the spoiler filter.
+const quotes = computed(() => {
+  const visible = new Set(visibleInstances.value.map(vn => vn.id))
+  return allQuotes.value.filter(quote => !quote.vn?.id || visible.has(quote.vn.id))
+})
 const quotesLoading = ref(false)
 const quotesError = ref(null)
 const { quoteTranslations, resetQuoteTranslations, translateQuote } = useQuoteTranslations(requests, locale, t, CapacitorHttp)
@@ -132,6 +138,8 @@ const visibleActors = computed(() => {
     const vn = visibleInstances.value.find(item => item.id === actor.vnId)
     if (!vn) continue
     if (!visible.has(actor.id)) visible.set(actor.id, { ...actor, credits: [] })
+    // Retain a public credit for favorites even when the first role is hidden.
+    if (!vn.spoiler) visible.get(actor.id).vnId = vn.id
     visible.get(actor.id).credits.push({ title: actor.vnTitle, note: actor.note })
   }
   return [...visible.values()]
@@ -204,11 +212,15 @@ const closeInfoSheet = () => {
   collapsed.value = []
   traitQuery.value = category.value = ''
 }
-const traitSummary = computed(() => w('已显示 ', 'Showing ', '表示 ') + filteredTraitCount.value + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + ((character.value?.traits?.length || 0) - filteredTraitCount.value))
-
+const traitSummary = computed(() => {
+  const shown = shownGroups.value.reduce((count, [, items]) => count + items.length, 0)
+  const hidden = (character.value?.traits?.length || 0) - shown
+  return w('已显示 ', 'Showing ', '表示 ') + shown + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + hidden
+})
 
 // 处理特征剧透等级选择
 const handleSelectTraitSpoiler = (level) => {
+  if (level === traitSpoilerLevel.value) return
   if (level === 2) {
     tempTraitSpoilerLevel.value = level
     showTraitSpoilerConfirm.value = true
@@ -225,7 +237,7 @@ const confirmTraitSpoilerLevel = () => {
 async function fetchCharacterInfo() {
   if (!requests.activeId()) return
   const owns = requests.begin('detail')
-  quotes.value = []
+  allQuotes.value = []
   voiceActors.value = []
   quotesLoading.value = false
   vaLoading.value = false
@@ -284,7 +296,7 @@ async function fetchQuotes() {
     const res = await getCharacterQuotes(id)
     if (!owns()) return
     if (!Array.isArray(res?.results)) throw new Error()
-    quotes.value = res.results
+    allQuotes.value = res.results
   } catch (err) {
     if (!owns()) return
     console.error('获取角色台词失败:', err)
@@ -345,6 +357,8 @@ const copyQuote = async (quote) => {
     setTimeout(() => {
       if (copiedQuoteId.value === quote.id) copiedQuoteId.value = null
     }, 2000)
+  } else {
+    showToast(t('common.copy_failed'), 'error')
   }
 }
 
@@ -436,7 +450,7 @@ watch(locale, () => {
     </template>
   </AppHeader>
   <ion-content>
-  <div class="page-container space-y-6">
+  <div class="page-container space-y-6 pb-6">
 
     <!-- 骨架屏 -->
     <div v-if="loading" class="animate-pulse space-y-6">
@@ -466,7 +480,7 @@ watch(locale, () => {
       <Icon icon="lucide:user-x" class="h-12 w-12 opacity-20" />
       <p class="text-sm font-medium">{{ error || t('character.no_results') }}</p>
       <button type="button" @click="fetchCharacterInfo" class="text-sm font-medium text-[var(--accent-ink)]">{{ t('common.retry') }}</button>
-      <button @click="router.back()" class="text-xs text-neutral-900 dark:text-neutral-100 font-bold underline">{{ t('common.go_back') }}</button>
+      <button @click="navigateBack(router)" class="text-xs text-neutral-900 dark:text-neutral-100 font-bold underline">{{ t('common.go_back') }}</button>
     </div>
 
     <!-- 详情内容 -->
@@ -530,36 +544,36 @@ watch(locale, () => {
             </div>
           </div>
           
-          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+          <div class="character-facts grid gap-3 text-xs">
             <div v-if="character.sex != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.gender') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ translateGender(character.sex) }}</span>
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.gender') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ translateGender(character.sex) }}</span>
             </div>
             <div v-if="character.blood_type != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.blood_type') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold uppercase">{{ character.blood_type || '—' }}</span>
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.blood_type') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold uppercase">{{ character.blood_type || '—' }}</span>
             </div>
             <div v-if="character.age != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.age') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.age || '—' }}</span>
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.age') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.age }}</span>
             </div>
             <div v-if="character.height != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.height') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.height ? `${character.height}cm` : '—' }}</span>
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.height') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.height ? `${character.height}cm` : '—' }}</span>
             </div>
             <div v-if="character.weight != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.weight') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.weight ? `${character.weight}kg` : '—' }}</span>
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.weight') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold">{{ character.weight ? `${character.weight}kg` : '—' }}</span>
             </div>
             <div v-if="character.birthday != null" class="min-w-0">
-              <span class="block truncate leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.birthday') }}</span>
-              <span class="mt-0.5 block truncate leading-tight text-neutral-800 dark:text-neutral-200 font-bold">
+              <span class="block leading-tight text-neutral-400 dark:text-neutral-500">{{ t('vn.characters.birthday') }}</span>
+              <span class="mt-0.5 block leading-tight text-neutral-800 dark:text-neutral-200 font-bold">
                 {{ character.birthday ? t('vn.characters.birthday_val', { month: character.birthday[0], day: character.birthday[1] }) : '—' }}
               </span>
             </div>
           </div>
 
-          <div v-if="character.bust || character.waist || character.hips" class="bg-white/50 dark:bg-neutral-800/50 rounded-lg px-3 py-2 border border-neutral-200/50 dark:border-neutral-700/50 flex items-center justify-between">
+          <div v-if="character.bust || character.waist || character.hips" class="bg-white/50 dark:bg-neutral-800/50 rounded-lg px-3 py-2 border border-neutral-200/50 dark:border-neutral-700/50 flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium">{{ t('vn.characters.measurements') }}</span>
             <div class="flex items-center gap-2">
               <span class="text-sm font-black text-neutral-800 dark:text-neutral-200 tracking-tighter">{{ character.bust || '—' }} / {{ character.waist || '—' }} / {{ character.hips || '—' }}</span>
@@ -570,26 +584,17 @@ watch(locale, () => {
       </div>
 
       <CharacterCollection :character="character" :actors="visibleActors" :instances="visibleInstances" />
-      <!-- 简介 / 特征：同级切换 · 向上弹出的小卡 -->
-      <div v-if="character.description || (character.traits && character.traits.length > 0)" class="character-info-actions flex items-stretch gap-2">
-        <button
-          v-if="character.description"
-          @click="openInfoSheet('description')"
-          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-200/80 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 shadow-xs transition active:scale-[0.99] hover:border-neutral-300 dark:hover:border-neutral-600"
-        >
-          <Icon icon="lucide:file-text" class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
-          <span class="truncate">{{ t('vn.description') }}</span>
-          <Icon icon="lucide:chevron-up" class="h-3.5 w-3.5 shrink-0 text-neutral-300 dark:text-neutral-600" />
+      <div v-if="character.description || character.traits?.length" class="character-info-actions">
+        <button v-if="character.description" type="button" aria-haspopup="dialog" @click="openInfoSheet('description')">
+          <Icon icon="lucide:file-text" />
+          <span>{{ t('vn.description') }}</span>
+          <Icon icon="lucide:chevron-up" />
         </button>
-        <button
-          v-if="character.traits && character.traits.length > 0"
-          @click="openInfoSheet('traits')"
-          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-neutral-200/80 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 shadow-xs transition active:scale-[0.99] hover:border-neutral-300 dark:hover:border-neutral-600"
-        >
-          <Icon icon="lucide:tags" class="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
-          <span class="truncate">{{ t('library.traits') }}</span>
-          <span class="shrink-0 rounded-full bg-neutral-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold text-neutral-400 dark:text-neutral-500">{{ filteredTraitCount }}</span>
-          <Icon icon="lucide:chevron-up" class="h-3.5 w-3.5 shrink-0 text-neutral-300 dark:text-neutral-600" />
+        <button v-if="character.traits?.length" type="button" aria-haspopup="dialog" @click="openInfoSheet('traits')">
+          <Icon icon="lucide:tags" />
+          <span>{{ t('library.traits') }}</span>
+          <b>{{ filteredTraitCount }}</b>
+          <Icon icon="lucide:chevron-up" />
         </button>
       </div>
 
@@ -612,7 +617,7 @@ watch(locale, () => {
           </div>
           <p class="ui-note trait-summary" role="status">{{ traitSummary }}</p>
           <div v-if="filteredTraitCount" class="flex flex-wrap gap-2 pt-2">
-            <input v-model="traitQuery" type="search" :placeholder="w('搜索特征或分组','Search traits or groups','特徴や分類を検索')" class="ui-button min-w-0 flex-1 w-full" />
+            <input v-model="traitQuery" type="search" :placeholder="w('搜索特征或分组','Search traits or groups','特徴や分類を検索')" class="ui-button min-w-0 flex-[1_1_12rem]" />
             <select v-if="groupedTraits.length > 1" v-model="category" class="ui-button max-w-full" :aria-label="w('分组','Group','分類')">
               <option value="">{{ w('全部分组','All groups','すべて') }}</option>
               <option v-for="[group, items] in groupedTraits" :key="group" :value="group">{{ translateTraitGroup(group) }} · {{ items.length }}</option>
@@ -625,7 +630,12 @@ watch(locale, () => {
           </div>
           <p v-if="!shownGroups.length" class="empty-view">{{ t('vn.characters.trait_empty') }}</p>
           <section v-for="[group, items] in shownGroups" :key="group" class="trait-group">
-            <h3><button :aria-expanded="!collapsed.includes(group)" @click="toggle(collapsed, group)">{{ translateTraitGroup(group) }} <span>{{ items.length }}</span> {{ collapsed.includes(group) ? '+' : '−' }}</button></h3>
+            <h3>
+              <button :aria-expanded="!collapsed.includes(group)" @click="toggle(collapsed, group)">
+                {{ translateTraitGroup(group) }} <span>{{ items.length }}</span>
+                <Icon :icon="collapsed.includes(group) ? 'lucide:chevron-down' : 'lucide:chevron-up'" />
+              </button>
+            </h3>
             <div v-if="!collapsed.includes(group)" class="trait-options">
               <button v-for="trait in items" :key="trait.id" type="button" class="trait-option" :class="{ 'trait-spoiler': trait.spoiler > 0 }"
                 :aria-pressed="picking ? chosen.includes(trait.id) : undefined"
@@ -656,16 +666,13 @@ watch(locale, () => {
 
       <!-- The instance filter remains accessible even when every appearance is
            hidden (or this character has no trait sheet). -->
-      <div v-if="character.vns?.length" class="flex flex-wrap items-center justify-between gap-2 pt-2">
-        <span class="text-xs text-neutral-500 dark:text-neutral-400">{{ t('vn.characters.trait_spoiler_filter') }}</span>
-        <div class="inline-flex gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 p-1">
-          <button
-            v-for="level in [0, 1, 2]"
-            :key="level"
-            @click="handleSelectTraitSpoiler(level)"
-            class="rounded-full px-2.5 py-1 text-xs cursor-pointer"
-            :class="traitSpoilerLevel === level ? 'bg-white dark:bg-neutral-900 font-bold shadow-xs' : 'text-neutral-500'"
-          >{{ t(`vn.characters.trait_spoiler_${level}`) }}</button>
+      <div v-if="character.vns?.length" class="instance-controls panel">
+        <span>{{ t('vn.characters.trait_spoiler_filter') }}</span>
+        <div class="ui-segments" role="group" :aria-label="t('vn.characters.trait_spoiler_filter')">
+          <button v-for="level in [0, 1, 2]" :key="level" type="button"
+            :aria-pressed="traitSpoilerLevel === level" @click="handleSelectTraitSpoiler(level)">
+            {{ t('vn.characters.trait_spoiler_' + level) }}
+          </button>
         </div>
       </div>
 
@@ -731,10 +738,10 @@ watch(locale, () => {
           <div
             v-for="quote in quotes"
             :key="quote.id"
-            class="rounded-xl border border-neutral-100 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-800/50 p-4 space-y-2.5 cursor-pointer active:scale-[0.98] transition-transform"
+            class="panel space-y-2.5"
           >
             <!-- 台词内容 -->
-            <p @click="copyQuote(quote)" class="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300 italic whitespace-pre-wrap selectable-text">
+            <p @click="copyQuote(quote)" class="cursor-pointer text-sm leading-relaxed text-neutral-700 dark:text-neutral-300 italic whitespace-pre-wrap selectable-text">
               "{{ quote.quote }}"
             </p>
 
@@ -756,7 +763,7 @@ watch(locale, () => {
             </div>
 
             <!-- 台词来源和评分 -->
-            <div class="flex items-center justify-between gap-3 text-[10px] text-neutral-400 dark:text-neutral-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--line)] text-xs text-[var(--muted)]">
               <div class="flex items-center gap-1.5">
                 <Icon icon="lucide:book-open" class="h-3 w-3" />
                 <span class="font-medium">
@@ -765,18 +772,18 @@ watch(locale, () => {
                   <span v-else class="text-neutral-500 dark:text-neutral-400">{{ t('vn.char_quotes_narrator') }}</span>
                 </span>
               </div>
-              <div class="flex items-center gap-3">
+              <div class="ml-auto flex flex-wrap items-center gap-2">
                 <button
                   @click.stop="translateQuote(quote)"
                   :disabled="quoteTranslations[quote.id]?.loading"
                   :title="quoteTranslations[quote.id]?.translated ? t('vn.quotes.retranslate') : t('vn.quotes.translate')"
                   :aria-label="quoteTranslations[quote.id]?.translated ? t('vn.quotes.retranslate') : t('vn.quotes.translate')"
-                  class="inline-flex items-center justify-center rounded-md border border-neutral-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900 p-1.5 text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
+                  class="inline-flex min-h-10 items-center justify-center rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-900 px-2 text-neutral-500 dark:text-neutral-400 transition disabled:cursor-not-allowed disabled:opacity-60 hover:border-neutral-300 hover:text-neutral-700 dark:hover:border-neutral-600 dark:hover:text-neutral-200"
                 >
                   <Icon :icon="quoteTranslations[quote.id]?.loading ? 'lucide:loader-circle' : 'lucide:languages'" class="h-3.5 w-3.5" :class="{ 'animate-spin': quoteTranslations[quote.id]?.loading }" />
                   <small class="ml-1" aria-hidden="true">ZVO</small>
                 </button>
-                <div @click="copyQuote(quote)" class="flex items-center gap-1.5">
+                <button type="button" @click="copyQuote(quote)" :aria-label="w('复制台词','Copy quote','台詞をコピー')" class="flex min-h-10 min-w-10 items-center justify-center gap-1.5">
                   <template v-if="copiedQuoteId === quote.id">
                     <Icon icon="lucide:check" class="h-3 w-3 text-green-500" />
                     <span class="font-semibold text-green-600">{{ t('vn.quotes.copied') }}</span>
@@ -788,7 +795,7 @@ watch(locale, () => {
                       <span class="font-semibold text-neutral-500 dark:text-neutral-400">{{ quote.score }}</span>
                     </div>
                   </template>
-                </div>
+                </button>
               </div>
             </div>
           </div>
@@ -806,14 +813,43 @@ watch(locale, () => {
 </template>
 
 <style scoped>
-.character-info-actions button { min-height: 2.9rem; font-size: .875rem; color: var(--ink); }
+.character-facts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr)); }
+.character-facts:not(:has(> div)) { display: none; }
+.character-facts > div { display: grid; gap: .3rem; align-content: start; }
+.character-facts > div > span:first-child { color: var(--muted); }
+.character-facts > div > span:last-child { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.character-info-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.character-info-actions button {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .6rem .8rem;
+  min-height: 3.2rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: .95rem;
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.character-info-actions button:hover { border-color: var(--accent); }
+.character-info-actions svg { flex: none; color: var(--accent-ink); }
+.character-info-actions svg:first-child { width: 1.9rem; height: 1.9rem; padding: .4rem; background: var(--accent-soft); border-radius: .6rem; }
+.character-info-actions svg:last-child { margin-left: auto; width: 1rem; height: 1rem; color: var(--muted); }
+.character-info-actions b { padding: .1rem .45rem; border-radius: 1rem; background: var(--canvas); color: var(--muted); font-size: .75rem; }
+.instance-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.instance-controls .ui-segments { flex: 1 1 14rem; max-width: 21rem; }
+.instance-controls button, .trait-controls button { padding-inline: .3rem; min-width: 0; }
 .character-sheet-tabs { margin: .75rem 1rem 0; flex-shrink: 0; }
 .trait-controls { display: grid; gap: .85rem; padding-bottom: .85rem; border-bottom: 1px solid var(--line); }
 .trait-controls .ui-eyebrow { display: block; }
 .trait-summary { padding-block: .85rem .25rem; }
 .trait-group { padding-block: .85rem; border-bottom: 1px solid var(--line); }
 .trait-group:last-child { border-bottom: 0; }
-.trait-group h3 { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--muted); font-weight: 600; margin-bottom: .65rem; }
+.trait-group h3 button { display: flex; width: 100%; align-items: center; gap: .5rem; font-size: .85rem; color: var(--ink); font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.trait-group h3 svg { margin-left: auto; flex: none; color: var(--muted); }
 .trait-group h3 span { font-size: .75rem; padding: .1rem .45rem; background: var(--canvas); border-radius: 1rem; }
 .trait-options { display: flex; flex-wrap: wrap; gap: .5rem; }
 .trait-option { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .75rem; border-radius: .8rem; background: var(--canvas); border: 1px solid transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow-wrap: anywhere; max-width: 100%; }

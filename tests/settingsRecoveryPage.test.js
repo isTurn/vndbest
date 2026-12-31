@@ -157,7 +157,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
 
 test('cached favorites retain their section when opening each detail type', async t => {
   const c = await mount(t, { section: 'favorites' })
-  const paths = ['/vn/v17', '/character/c1', '/release/r2', '/staff/s3', '/producer/p4']
+  const paths = ['/vn/v17', '/character/c1', '/release/r2', '/staff/s3', '/producer/p4', '/tag/g5', '/trait/i6']
   for (const path of paths) {
     const [, type, id] = path.split('/')
     c.state.favActiveType.value = type

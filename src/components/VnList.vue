@@ -3,6 +3,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
+import AppSheet from '@/components/AppSheet.vue'
 import NovelActions from './NovelActions.vue'
 import { usePlayLog, totalTime } from '@/composables/usePlayLog'
 import { options } from '@/utils/storage/options'
@@ -229,15 +230,19 @@ function stopPress() {
   if (press) clearTimeout(press.timer)
   press = null
 }
+function openQuick(item) {
+  if (props.selecting || shouldBlurCard(item) || getItemAction(item) === 'hide') return
+  if (props.editable) emit('edit', item)
+  else quick.value = item.vn || item
+}
 function startPress(event, item) {
   stopPress()
   suppressClick = null
-  if (props.selecting || event.button !== 0 || event.isPrimary === false) return
+  if (props.selecting || shouldBlurCard(item) || event.target.closest('button,a,input,select,textarea') || event.button !== 0 || event.isPrimary === false) return
   const timer = setTimeout(() => {
     if (!props.selecting) {
       suppressClick = { id: item.id, expires: Date.now() + 800 }
-      if (props.editable) emit('edit', item)
-      else quick.value = item.vn || item
+      openQuick(item)
     }
     stopPress()
   }, 520)
@@ -247,20 +252,43 @@ function movePress(event) {
   if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) stopPress()
 }
 function itemBindings(item) {
+  const masked = shouldBlurCard(item)
   return {
+    role: masked ? undefined : props.selecting ? 'button' : 'link',
+    tabindex: masked ? undefined : 0,
+    'aria-pressed': props.selecting && !masked ? props.selectedIds.has(item.id) : undefined,
+    'aria-label': masked ? undefined : getTitle(item),
+    onKeydown(event) {
+      if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
+      event.preventDefault()
+      if (!event.repeat) handleItemClick(item)
+    },
     class: [
       'select-none',
-      props.selectedIds?.has(item.id) && 'ring-2 ring-inset ring-sky-500',
+      props.selectedIds?.has(item.id) && 'selected-entry',
       router.currentRoute.value.query.preview === (item.vn?.id || item.id) && 'preview-selected'
     ],
     onPointerdown: e => startPress(e, item), onPointermove: movePress,
     onPointerup: stopPress, onPointerleave: stopPress, onPointercancel: stopPress,
-    onContextmenu: e => e.preventDefault(), onDragstart: e => e.preventDefault()
+    onContextmenu(event) {
+      event.preventDefault()
+      if (event.target.closest('button,a,input,select,textarea') || event.pointerType === 'touch') return
+      stopPress()
+      openQuick(item)
+    },
+    onDragstart: e => e.preventDefault()
   }
 }
+watch([() => router.currentRoute?.value.fullPath, () => privacySettings.cardList], () => {
+  stopPress()
+  quick.value = null
+  revealedCovers.value.clear()
+}, { deep: true, flush: 'sync' })
+watch([() => props.items, () => props.selecting], stopPress)
 onUnmounted(stopPress)
 
 function handleItemClick(item) {
+  if (quick.value || shouldBlurCard(item)) return
   if (suppressClick?.id === item.id && Date.now() <= suppressClick.expires) { suppressClick = null; return }
   suppressClick = null
   if (props.selecting) { emit('toggle', item); return }
@@ -559,7 +587,7 @@ function toggleReverse() {
             :style="{ width: 'min(32%, calc(' + (compact ? 3.75 : 5.25) + 'rem * var(--cover-scale)))', aspectRatio: '3/4', alignSelf: 'start' }"
           >
             <template v-if="isIconPlaceholder(item)">
-              <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
+              <button type="button" :aria-label="$t('common.reveal_image')" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
                 <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
               </button>
             </template>
@@ -594,7 +622,7 @@ function toggleReverse() {
             <span v-if="!shouldBlurCard(item) && getStatusLabel(item)" class="status-pill" :class="statusStyle(item)">{{ labelText(getStatusLabel(item)) }}</span>
           </div>
           <!-- 整卡模糊遮罩 -->
-          <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
+          <button type="button" data-card-mask :aria-label="$t('common.reveal_card')" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
             <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400" />
           </button>
 
@@ -610,7 +638,7 @@ function toggleReverse() {
                   :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
                   @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
                   <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
-                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-[var(--accent-ink)] text-[var(--surface)]'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
                 </button>
               </div>
               <div v-if="getBadge(item) || isDoujinRelation(item) || item.lastmod" class="flex flex-wrap items-center gap-1">
@@ -711,7 +739,7 @@ function toggleReverse() {
           >
             <div class="relative">
               <template v-if="isIconPlaceholder(item)">
-                <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="w-full aspect-[3/4] flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
+                <button type="button" :aria-label="$t('common.reveal_image')" @click.stop="revealCover(item)" class="w-full aspect-[3/4] flex items-center justify-center bg-neutral-100 dark:bg-neutral-800">
                   <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
                 </button>
               </template>
@@ -797,12 +825,12 @@ function toggleReverse() {
                   :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
                   @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
                   <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
-                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+                  <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-[var(--accent-ink)] text-[var(--surface)]'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
                 </button>
               </div>
             </div>
             <!-- 整卡模糊遮罩 -->
-            <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
+            <button type="button" data-card-mask :aria-label="$t('common.reveal_card')" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
               <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400 dark:text-neutral-500" />
             </button>
           </div>
@@ -819,7 +847,7 @@ function toggleReverse() {
           v-bind="itemBindings(item)"
           @click="handleItemClick(item)"
         >
-          <button v-if="shouldBlurCard(item)" type="button" aria-label="Reveal card" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md" @click.stop="revealCover(item)">
+          <button v-if="shouldBlurCard(item)" type="button" data-card-mask :aria-label="$t('common.reveal_card')" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md" @click.stop="revealCover(item)">
             <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
           </button>
           <div class="flex flex-col gap-0.5 min-w-0 flex-1">
@@ -830,7 +858,7 @@ function toggleReverse() {
                 :aria-pressed="selecting ? selectedIds.has(item.id) : undefined"
                 @pointerdown.stop @click.stop="emit(selecting ? 'toggle' : 'edit', item)">
                 <Icon v-if="!selecting" icon="lucide:pencil" class="size-4" />
-                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-sky-600 text-white'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
+                <span v-else class="grid size-4 place-items-center rounded border border-current text-xs" :class="selectedIds.has(item.id) && 'bg-[var(--accent-ink)] text-[var(--surface)]'">{{ selectedIds.has(item.id) ? '✓' : '' }}</span>
               </button>
               <span
                 v-if="getBadge(item)"
@@ -918,21 +946,17 @@ function toggleReverse() {
           <Icon icon="eos-icons:loading" class="h-4 w-4" />
           <span>{{ t('common.loading') }}</span>
         </div>
-        <div v-else-if="!hasMore && items.length > 0" class="text-[10px] text-neutral-300 dark:text-neutral-600 font-medium">
+        <div v-else-if="!hasMore && items.length > 0" class="text-xs text-[var(--muted)] font-medium">
           —— {{ t('list.all_loaded', '已加载全部') }} ——
         </div>
       </template>
     </div>
 
-    <Teleport to="body">
-      <div v-if="quick" class="fixed inset-0 z-[300] flex items-end justify-center bg-black/40" @click.self="quick = null">
-        <section role="dialog" class="w-full max-w-lg rounded-t-2xl bg-white p-5 pb-10 dark:bg-neutral-900">
-          <button class="float-right p-2" @click="quick = null">×</button>
-          <strong>{{ quick.title }}</strong>
-          <NovelActions :vn="quick" quick @close="quick = null" />
-        </section>
+    <AppSheet v-if="quick" open :title="preferredTitle(quick) || quick.id" @close="quick = null">
+      <div class="ui-sheet-scroll quick-actions">
+        <NovelActions :vn="quick" quick @close="quick = null" />
       </div>
-    </Teleport>
+    </AppSheet>
     <!-- 空状态 -->
     <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view">
       <Icon icon="lucide:bookmark" />
@@ -948,6 +972,7 @@ function toggleReverse() {
 </template>
 
 <style scoped>
+.selected-entry { box-shadow: inset 0 0 0 2px var(--accent-ink); }
 .preview-selected { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cards { gap: var(--space); }
 .cards > div { background: var(--panel); border-color: var(--line); padding: calc(.66 * var(--card-pad)); border-radius: 1rem; gap: calc(.8 * var(--space)); }

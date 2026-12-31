@@ -52,13 +52,13 @@ const index = computed(() => {
   }
   for (const vn of offline.value) if (['show','blur'].includes(getImageAction({ sexual:vn.level }))) add(vn, '/offline?q='+vn.id)
   for (const { vn } of localItems.value) if (['show','blur'].includes(getImageAction(vn.image))) add(vn,'/vn/'+vn.id)
-  for (const row of list.value) if (row.type === 'vn' && ['show','blur'].includes(getImageAction(row))) add(row,'/vn/'+row.id)
+  for (const row of list.value) if (row.type === 'vn' && ['show','blur'].includes(getImageAction(row.image ? row : null))) add(row,'/vn/'+row.id)
   return new Fuse([...map.values()],{ keys:['names'],threshold:0.34,ignoreLocation:true })
 })
 const matches = computed(()=>index.value.search(kana(convert.value(props.query.trim())), {limit:6}))
 </script>
 <template>
-  <div v-if="query.trim()" class="tools">
+  <div v-if="query.trim()" class="tools wrap-anywhere">
     <div class="flex flex-wrap gap-1">
       <button v-if="variant && variant!==query" @click="emit('select',variant)">{{ variant }} ↗</button>
       <button v-for="kw in history.filter(t=>t.toLowerCase().includes(query.toLowerCase()) && t!==query).slice(0,4)" :key="kw" @click="emit('select',kw)">{{ kw }}</button>

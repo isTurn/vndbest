@@ -24,6 +24,7 @@ import { useI18n } from 'vue-i18n'
 import { translateError } from '@/utils/errorMessage'
 import { Icon } from '@iconify/vue'
 import AppHeader from '@/components/AppHeader.vue'
+import { navigateBack } from '@/router/back'
 import ErrorState from '@/components/ErrorState.vue'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { getVnDetail, getReleaseList, getVnCharacters, getVnQuotes, getSimilarVns } from '@/api/vndb'
@@ -74,11 +75,11 @@ const { setStatusLabels } = useUlistStatus()
 const route = useRoute()
 function goBack() {
   const current = router.currentRoute.value
-  if (current.query.preview === route.params.id && !window.history.state?.back) {
+  if (current.query.preview && current.query.preview === route.params.id && !window.history.state?.back) {
     router.replace({ path: current.path, query: { ...current.query, preview: undefined } })
     return
   }
-  router.back()
+  navigateBack(router)
 }
 const detailActive = ref(true)
 const requests = createDetailRequests(route, 'VnDetail', () => detailActive.value)

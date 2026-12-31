@@ -98,6 +98,29 @@ export function nextOccurrence(event, today) {
   return ''
 }
 
+// Seven local calendar days including today. Compare date-only values in UTC
+// so a clock change during the week cannot shift the last day's cutoff.
+export function inReminderWindow(day, today) {
+  if (!isDay(day)) return false
+  const delta = Date.parse(day) - Date.parse(today)
+  return delta >= 0 && delta < 7 * 86400000
+}
+
+export function inboxDates(favorites, reminders, today) {
+  const dates = new Map()
+  for (const item of favoriteEvents(favorites, new Map())) {
+    if (occurrence(item, today.slice(0, 4)) === today) dates.set(item.id, { ...item, day: today })
+    if (item.kind === 'anniversary' && inReminderWindow(item.date, today)) {
+      dates.set(item.id, { ...item, kind: 'premiere', day: item.date })
+    }
+  }
+  for (const item of reminders) {
+    const day = nextOccurrence(item, today)
+    if (inReminderWindow(day, today)) dates.set(item.id, { ...item, day })
+  }
+  return [...dates.values()]
+}
+
 export function parseReminders(json) {
   const list = JSON.parse(json || '[]')
   if (!Array.isArray(list)) return []

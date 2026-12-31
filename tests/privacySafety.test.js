@@ -103,6 +103,25 @@ for (const name of ['VnList', 'ReleaseList']) {
   })
 }
 
+test('local favorites count and filter legacy tags and traits with translated labels', async () => {
+  defaults()
+  saved.set('vndb_local_favorites', JSON.stringify([{ id: 'g1' }, { id: 'i1' }, { id: 'i2' }]))
+  const { useFavorites } = await import('../src/composables/useFavorites.js')
+  const favorites = useFavorites()
+  const settings = useFavoriteSettings(favorites, { getImageAction, privacySettings, t: key => key })
+  const filters = () => Object.fromEntries(settings.favFilterTypes.value.map(({ key, label }) => [key, label]))
+  assert.equal(filters().all, 'favorites.all (3)')
+  assert.equal(filters().tag, 'library.tags (1)')
+  assert.equal(filters().trait, 'library.traits (2)')
+  settings.favActiveType.value = 'tag'
+  assert.deepEqual(settings.filteredFavorites.value.map(item => item.id), ['g1'])
+  settings.favActiveType.value = 'trait'
+  assert.deepEqual(settings.filteredFavorites.value.map(item => item.id), ['i1', 'i2'])
+  assert.equal(favorites.removeFavorite('i2'), true)
+  assert.equal(filters().trait, 'library.traits (1)')
+  assert.deepEqual(settings.filteredFavorites.value.map(item => item.id), ['i1'])
+})
+
 test('Settings controls write through validated helper and local favorites use policy', () => {
   const content = source('pages/Settings')
   assert.match(content, /setPrivacySettings\(section, \{ \[key\]: value \}\)/)

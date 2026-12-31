@@ -128,19 +128,38 @@ async function decrypt(event) {
     </summary>
     <fieldset class="grid gap-2" :disabled="busy || pending || uploading || syncing">
       <template v-if="!archiveActive">
-        <input type="password" autocomplete="off" v-model="config.secret" :placeholder="w('加密口令，留空则远端明文','Passphrase (empty = plain remote copy)','パスフレーズ（空欄は平文）')" />
+        <label class="field">
+          {{ w('加密口令','Passphrase','パスフレーズ') }}
+          <input type="password" autocomplete="off" v-model="config.secret" />
+          <span class="ui-note">{{ w('留空时，远端备份将以明文保存。','Leave blank to store remote backups in plain text.','空欄の場合、リモートのバックアップは平文で保存されます。') }}</span>
+        </label>
         <button :disabled="!config.secret" @click="run(encrypt)">{{ w('加密导出当前账号','Encrypt account backup','暗号化エクスポート') }}</button>
-        <label>{{ w('解密导入','Decrypt backup','復号') }} <input type="file" @change="run(()=>decrypt($event))" /></label>
+        <label class="settings-action decrypt-file">
+          {{ w('选择备份文件并解密','Choose backup to decrypt','バックアップを選択して復号') }}
+          <input type="file" class="sr-only" @change="run(()=>decrypt($event))" />
+        </label>
         <input v-model="config.url" type="url" placeholder="https://example.org/dav/" />
         <input v-model="config.user" autocomplete="off" :placeholder="w('账号','Username','ユーザー')" />
         <input v-model="config.pass" type="password" autocomplete="off" :placeholder="w('应用密码','App password','パスワード')" />
-        <input v-model="config.device" maxlength="36" :placeholder="w('设备名（英文、数字、_、-）','Device ID (A–Z, 0–9, _, -)','端末名（英数字）')" />
+        <label class="field">
+          {{ w('设备名（英文、数字、_、-）','Device ID (A–Z, 0–9, _, -)','端末名（英数字、_、-）') }}
+          <input v-model="config.device" maxlength="36" />
+        </label>
         <label><input type="checkbox" v-model="config.wifi" /> {{ w('仅 Wi-Fi','Wi-Fi only','Wi-Fi のみ') }}</label>
         <label><input type="checkbox" v-model="config.twoWay" /> {{ w('自动双向同步收藏与独立游玩日志','Automatically sync favorites and private play logs both ways','お気に入りと専用プレイ記録を自動で双方向同期') }}</label>
         <p v-if="config.twoWay" class="ui-note">{{ w('前台每分钟检查，首次合并两端数据。删除或冲突需确认。共享日志和自建文件夹不参与。服务端须支持 If-Match 并公开强 ETag。','Checks every minute in the foreground. First sync combines both libraries. Deletions and conflicts require review. Shared logs and custom folders stay local. Requires If-Match and exposed strong ETags.','フォアグラウンドで毎分確認し、初回は両端末のデータを統合します。削除・競合は要確認。共有記録と自作フォルダーは対象外。If-Match 対応と強い ETag の公開が必要です。') }}</p>
         <p v-if="config.twoWay && !config.secret" class="description-error">{{ w('未设口令，收藏、笔记及日志将以明文上传。','Without a passphrase favorites, notes and logs will be uploaded in plain text.','パスフレーズがないため、お気に入り・メモ・記録は平文で送信されます。') }}</p>
-        <select v-model.number="config.interval"><option :value="0">{{ w('手动','Manual','手動') }}</option><option v-for="n in [60,360,1440]" :key="n" :value="n">{{ w('变更后及每','On change and every','変更時と定期') }} {{ n }} min</option></select>
-        <label>{{ w('按设备保留最新版本数','Keep latest per device','端末別の保持数') }} <select v-model.number="config.retain"><option v-for="n in [5,10,20,50]" :key="n">{{ n }}</option></select></label>
+        <label class="field">
+          {{ w('备份频率','Backup frequency','バックアップ頻度') }}
+          <select v-model.number="config.interval">
+            <option :value="0">{{ w('手动','Manual','手動') }}</option>
+            <option :value="60">{{ w('每小时','Hourly','1 時間ごと') }}</option>
+            <option :value="360">{{ w('每 6 小时','Every 6 hours','6 時間ごと') }}</option>
+            <option :value="1440">{{ w('每 24 小时','Every 24 hours','24 時間ごと') }}</option>
+          </select>
+          <span v-if="config.interval" class="ui-note">{{ w('数据变更后也会备份。','Changes also trigger a backup.','変更時にもバックアップします。') }}</span>
+        </label>
+        <label class="field">{{ w('按设备保留最新版本数','Keep latest per device','端末別の保持数') }} <select v-model.number="config.retain"><option v-for="n in [5,10,20,50]" :key="n">{{ n }}</option></select></label>
         <label><input v-model="remember" type="checkbox" /> {{ w('本机加密保存连接和口令，启动时重连','Remember credentials and passphrase on this device and reconnect on launch','端末で接続情報とパスフレーズを暗号化保存し起動時に再接続') }}</label>
         <button class="action" @click="run(start)">{{ w('连接并检查版本','Connect and check versions','接続と履歴の確認') }}</button>
       </template>
@@ -185,6 +204,12 @@ async function decrypt(event) {
   <DataConfirm ref="dialog" />
 </template>
 <style scoped>
+fieldset { grid-template-columns: minmax(0, 1fr); min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.field { display: grid; gap: .25rem; grid-template-columns: minmax(0, 1fr); }
+fieldset > input, .field :is(input, select) { width: 100%; }
+.decrypt-file { position: relative; text-align: center; }
+.decrypt-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tools .decrypt-file input[type=file] { padding: 0; border: 0; }
 .device { overflow-wrap:anywhere; background:var(--canvas); border-radius:.8rem; padding:.8rem; }
 .remote-file { display:grid; gap:.4rem; padding:.65rem 0; border-top:1px solid var(--line); }
 .remote-file label { display:flex; align-items:center; gap:.5rem; min-height:2.5rem; }

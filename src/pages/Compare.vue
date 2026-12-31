@@ -50,7 +50,7 @@ const suggestions = computed(() => {
 const recentSuggestions = computed(() => {
   if (full.value || ids.value.length >= 2 || input.value.trim()) return []
   return recent.value.filter(row => row.type === 'vn' && !ids.value.includes(row.id) && !suggestions.value.some(item => item.id === row.id)
-    && !['hide','blur_card'].includes(getImageAction({ thumbnail: row.image, sexual: row.sexual }))).slice(0, 5)
+    && !['hide','blur_card'].includes(getImageAction(row.image ? row : null))).slice(0, 5)
 })
 function move(id, target) {
   try { moveComparison(id, target) } catch { saveFailure() }
@@ -246,7 +246,7 @@ const unique = computed(() => loaded.value.map((vn, index) => {
             </button>
           </div>
         </section>
-        <section v-if="!ids.length" class="flex flex-col items-center gap-3 px-5 py-10 text-center">
+        <section v-if="!ids.length" class="comparison-empty flex flex-col items-center gap-3 px-5 py-10 text-center">
           <div class="empty-icon"><Icon icon="lucide:layers" class="size-7" /></div>
           <h2 class="font-semibold">{{ w('选择至少两部作品开始对比','Choose at least two titles','2作品以上を選んで比較') }}</h2>
           <p class="text-xs text-[var(--muted)]">{{ w('也可以在作品详情页或长按作品时加入对比。','You can also add titles from their details or by long pressing a title.','作品詳細や長押しからも追加できます。') }}</p>
@@ -324,6 +324,8 @@ const unique = computed(() => loaded.value.map((vn, index) => {
 .compare { color: var(--ink); }
 .compare .action { display: grid; place-items: center; }
 .action:disabled { opacity: .5; }
+.comparison-empty { border: 1px dashed var(--line); border-radius: var(--card-radius, 1rem); background: var(--panel); }
+.comparison-empty p { max-width: 32rem; line-height: 1.7; font-size: .825rem; }
 .empty-icon { padding: 1rem; border-radius: 1.25rem; color: var(--accent-ink); background: var(--accent-soft); }
 .suggestion { border-bottom: 1px solid var(--line); }
 .suggestion:last-child { border: 0; }
@@ -340,8 +342,8 @@ const unique = computed(() => loaded.value.map((vn, index) => {
 .corner { z-index: 3; display: grid; place-items: center; }
 .columns > * { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cover-cell { padding-bottom: .5rem; text-align: center; }
-.cover-cell a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .8rem; }
-.handle { display: flex; align-items: center; gap: .35rem; touch-action: none; cursor: grab; user-select: none; flex: 1; height: 2.5rem; }
+.cover-cell a { padding-inline: .5rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .8rem; }
+.handle { display: flex; align-items: center; gap: .35rem; touch-action: none; cursor: grab; user-select: none; flex: 1; min-height: 2.75rem; }
 .dragging { background: var(--accent-soft); }
 .cover { width: min(68%, 6rem, 12vh); aspect-ratio: 3 / 4; border-radius: .75rem; box-shadow: var(--card-shadow); }
 .cell { padding: .65rem; font-size: .825rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -349,7 +351,7 @@ const unique = computed(() => loaded.value.map((vn, index) => {
 @media (max-height: 32rem) { .cover { display: none; } .compare .matrix { max-height: 65dvh; } }
 .chip { padding: .25rem .5rem; border-radius: .5rem; font-size: .75rem; background: var(--accent-soft); color: var(--accent-ink); overflow-wrap: anywhere; }
 .cell .chip { background: var(--canvas); color: var(--muted); }
-.columns .cell-different { box-shadow: inset 0 3px 0 var(--accent-soft); }
+.columns .cell-different { box-shadow: inset 0 3px 0 var(--accent-soft); background: color-mix(in srgb, var(--accent-soft) 24%, transparent); }
 .columns .cover-cell { border-bottom: 2px solid var(--accent); }
 .columns .cover-cell:focus-within { background: var(--accent-soft); }
 .matrix:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

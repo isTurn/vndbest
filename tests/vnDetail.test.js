@@ -1,7 +1,10 @@
+import { usePrivateCards } from '../src/composables/usePrivateCards.js'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
+import * as Vue from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
 for (const name of ['pages/VnDetail', 'components/ReleaseCompare', 'components/SeriesGraph']) {
@@ -14,6 +17,93 @@ for (const name of ['pages/VnDetail', 'components/ReleaseCompare', 'components/S
     assert.deepEqual(result.errors, [])
   })
 }
+
+// Render the real templates with child components and layout measurements supplied by each test.
+function detailView(path, props, bindings = {}) {
+  const filename = 'src/' + path + '.vue'
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
+  const script = compileScript(descriptor, { id: path })
+  const template = compileTemplate({
+    id: path, filename, source: descriptor.template.content,
+    compilerOptions: { mode: 'function', bindingMetadata: script.bindings }
+  })
+  assert.deepEqual(template.errors, [])
+  const render = new Function('Vue', template.code)(Vue)
+  const t = key => key
+  const mocks = {
+    usePrivateCards,
+    computed: Vue.computed, ref: Vue.ref, watchPostEffect: Vue.watchPostEffect,
+    useI18n: () => ({ t }), useRouter: () => ({}), defineProps: () => props,
+    defineModel: key => Vue.ref(props[key]), Icon: () => null, PrivacyImage: () => null,
+    DescriptionView: () => null, ...bindings
+  }
+  const setup = (names) => {
+    const body = descriptor.scriptSetup.content.replace(/^import .+$/gm, '')
+    return new Function(...Object.keys(mocks), body + '\nreturn { ' + names + ' }')(...Object.values(mocks))
+  }
+  const html = state => renderToString(Vue.h(() => render({}, [], props, Vue.proxyRefs({ ...mocks, ...state, t }))))
+  return { setup, html }
+}
+
+test('description only fades on overflow and responds to resize, expansion and translation', async t => {
+  let resize, expand, disconnected = false
+  const props = { vn: { description: 'Short' }, translation: { translated: Vue.ref('') }, descriptionSectionOpen: true, isDescriptionExpanded: false }
+  const view = detailView('components/detail/NovelDescription', props, {
+    DescriptionView: props => { expand = props.onExpand; return null },
+    document: { documentElement: {} }, getComputedStyle: () => ({ fontSize: '16px' }),
+    ResizeObserver: class {
+      constructor(callback) { resize = callback }
+      observe() {}
+      disconnect() { disconnected = true }
+    }
+  })
+  const scope = Vue.effectScope()
+  t.after(() => scope.stop())
+  const state = scope.run(() => view.setup('content, collapsed, canExpand, previewRem, descriptionSectionOpen, isDescriptionExpanded, revealFocusedControl'))
+  const element = Vue.markRaw({ offsetHeight: 100 })
+  state.content.value = element
+  await Vue.nextTick()
+  assert.doesNotMatch(await view.html(state), /collapsed|description-expand/)
+  element.offsetHeight = 400
+  resize()
+  assert.match(await view.html(state), /description-preview collapsed/)
+  expand()
+  assert.doesNotMatch(await view.html(state), /collapsed/)
+  assert.match(await view.html(state), /vn.collapse/)
+  props.translation.translated.value = 'Translation'
+  await Vue.nextTick()
+  assert.equal(disconnected, true)
+  assert.doesNotMatch(await view.html(state), /description-expand/)
+})
+
+test('a character with only a voice credit shows the actor without an empty expansion', async () => {
+  const characters = [{ id: 'c1', name: 'Hero', age: 0 }]
+  const view = detailView('components/detail/CharacterTab', {
+    characters, filteredCharacters: characters, vn: { id: 'v1' }, traitSpoilerLevel: 0,
+    isFavorite: () => false, translateCharRole: role => role, groupTraits: () => ({}),
+    getCharacterVA: () => ({ staff: { id: 's1', name: 'Actor', original: '声優' } }), expandedCharIds: new Set()
+  })
+  const html = await view.html(view.setup('cards, showTraitSexual, masked, revealed, page'))
+  assert.match(html, /vn.characters.voiced_by/)
+  assert.match(html, /Actor/)
+  assert.match(html, /声優/)
+  assert.doesNotMatch(html, /vn.expand/)
+})
+
+test('release details omit unknown ratings while preserving age zero and explicit censorship', async () => {
+  const passthrough = (_, { slots }) => slots.default()
+  const view = detailView('pages/ReleaseDetail', {}, {
+    IonPage: passthrough, IonContent: passthrough, AppHeader: () => null,
+    AgeRating: props => 'age=' + props.minage, formatDate: () => '', filteredImages: [], filteredVns: []
+  })
+  for (const release of [{}, { minage: null, uncensored: null }]) {
+    assert.doesNotMatch(await view.html({ release }), /vn.releases.age|age=|release.(un)?censored/)
+  }
+  const allAges = await view.html({ release: { minage: 0, uncensored: false } })
+  assert.match(allAges, /age=0/)
+  assert.match(allAges, /release.censored/)
+  assert.match(await view.html({ release: { uncensored: true } }), /release.uncensored/)
+})
 
 test('release pagination keeps failed cursor, filters across pages, deduplicates and caps selection', async () => {
   const pages = []

@@ -1,5 +1,6 @@
 <script setup>
 import PrivacyImage from '@/components/PrivacyImage.vue'
+import { favoriteTypeKey } from '@/composables/useFavoriteSettings'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
@@ -36,7 +37,10 @@ const favActiveType = defineModel('favActiveType')
       >
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <!-- 缩略图 / 图标 -->
-          <div class="cover">
+          <div v-if="!item.image && (item.type === 'tag' || item.type === 'trait')" class="cover category-icon" aria-hidden="true">
+            <Icon :icon="item.type === 'tag' ? 'lucide:tags' : 'lucide:fingerprint'" />
+          </div>
+          <div v-else class="cover">
             <PrivacyImage :image="favoriteImage(item)" :type="item.type === 'release' ? 'release' : 'vn'" :alt="item.title" class="h-full w-full" @reveal="revealFavorite(item)" />
           </div>
 
@@ -44,7 +48,7 @@ const favActiveType = defineModel('favActiveType')
           <button class="open-item" @click="handleNavigateFavorite(item)">
             <span v-if="favoriteAction(item) === 'blur_card' && !revealedFavorites.has(item.id)">{{ item.id }}</span>
             <template v-else>
-              <span class="kind">{{ t('favorites.item_types.' + item.type) }} · {{ item.id }}</span>
+              <span class="kind">{{ t(favoriteTypeKey(item.type)) }} · {{ item.id }}</span>
               <strong class="line-clamp-2">{{ item.title }}</strong>
               <span v-if="item.subtitle && item.subtitle !== item.id && item.subtitle !== item.title" class="settings-note line-clamp-2">{{ item.subtitle }}</span>
             </template>
@@ -74,6 +78,7 @@ const favActiveType = defineModel('favActiveType')
 .categories [aria-pressed=true] { background: var(--accent-ink); color: var(--surface); border-color: transparent; }
 .settings-frame .favorite { position: relative; display: flex; gap: .35rem; align-items: center; padding: var(--card-pad); }
 .cover { width: 3.5rem; flex: none; aspect-ratio: 3/4; border-radius: .65rem; overflow: hidden; }
+.category-icon { aspect-ratio: 1; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 1.4rem; }
 .open-item { text-align: left; flex: 1; min-width: 0; }
 .open-item::after { content: ''; position: absolute; inset: 0; }
 .cover :deep(button), .remove { position: relative; z-index: 1; }

@@ -16,7 +16,9 @@ import { IonPage, IonContent } from '@ionic/vue'
 import { useSavedSearches } from '@/composables/useSavedSearches'
 import { translateError } from '@/utils/errorMessage'
 import { useSearchPages } from '@/composables/useSearchPages'
+import { visibleDescription } from '@/utils/description'
 import ErrorState from '@/components/ErrorState.vue'
+import { usePrivateCards } from '@/composables/usePrivateCards'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 
 const { t } = useI18n()
@@ -36,6 +38,8 @@ const { items: results, loading: isLoading, error: errorMsg, more: hasMore, fetc
   () => buildSearchQuery(),
   { formatError: error => translateError(error, t, 'list.error_fetching') }
 )
+
+const { visibleResults, masked, revealed } = usePrivateCards(() => results.value, () => route.path)
 
 // 筛选状态
 const selectedTraits = ref([])
@@ -294,6 +298,7 @@ async function fetchData(q = query.value, reset = true) {
   if (reset) {
     // Any replacement search satisfies pending filter edits, including a
     // refresh or changed deep link before the debounce has fired.
+    revealed.value.clear()
     pendingFilterFetch = false
     if (filterDebounceTimer) clearTimeout(filterDebounceTimer)
     filterDebounceTimer = null
@@ -576,36 +581,39 @@ const getSexClass = (sex) => {
       <!-- 列表内容 -->
       <div class="result-grid">
         <div
-          v-for="item in results"
-          :key="item.id"
-          @click="goToDetail(item.id)"
+          v-for="item in visibleResults"
+          :key="route.path + item.id"
+          :role="masked(item) ? undefined : 'link'" :tabindex="masked(item) ? undefined : 0"
+          @keydown.enter.self.prevent="!masked(item) && goToDetail(item.id)"
+          @click="!masked(item) && goToDetail(item.id)"
           class="group relative flex items-stretch gap-3 rounded-xl border border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-xs active:scale-[0.99] transition-all cursor-pointer hover:border-neutral-200 dark:hover:border-neutral-700 hover:shadow-sm overflow-hidden p-2"
         >
           <!-- Avatar/Image：比卡片小一圈，四周留白，四角保持圆角 -->
-          <div class="relative shrink-0 overflow-hidden rounded-lg w-20 h-28 bg-neutral-50 dark:bg-neutral-900">
+          <div :class="masked(item) ? 'w-full' : 'w-20'" class="relative shrink-0 overflow-hidden rounded-lg h-28 bg-neutral-50 dark:bg-neutral-900">
             <PrivacyImage
-              v-if="item.image?.url"
+              v-if="(item.image?.thumbnail || item.image?.url)"
               :image="item.image"
-              :alt="item.name || ''"
+              @reveal="revealed.add(item)"
+              :alt="masked(item) ? '' : item.name || ''"
               context="card"
               class="w-full h-full object-cover"
             />
-            <div v-if="!item.image?.url" class="w-full h-full flex items-center justify-center">
+            <div v-if="!(item.image?.thumbnail || item.image?.url)" class="w-full h-full flex items-center justify-center">
               <Icon icon="lucide:user" class="h-6 w-6 text-neutral-200 dark:text-neutral-600" />
             </div>
           </div>
 
-          <div class="flex-1 min-w-0 py-1 pr-1 min-h-28">
+          <div v-if="!masked(item)" class="flex-1 min-w-0 py-1 pr-1 min-h-28">
             <div class="flex items-center gap-2">
               <h3 class="font-bold text-sm text-neutral-900 dark:text-neutral-100 truncate">
                 {{ item.original || item.name }}
               </h3>
               <div 
-                v-if="getSexIcon(item.sex)" 
+                v-if="getSexIcon(item.sex?.[0])"
                 class="shrink-0 inline-flex items-center rounded-md px-1 py-0.5 border"
-                :class="getSexClass(item.sex)"
+                :class="getSexClass(item.sex?.[0])"
               >
-                <Icon :icon="getSexIcon(item.sex)" class="h-2.5 w-2.5" />
+                <Icon :icon="getSexIcon(item.sex?.[0])" class="h-2.5 w-2.5" />
               </div>
             </div>
             
@@ -615,37 +623,37 @@ const getSexClass = (sex) => {
 
             <!-- Attributes -->
             <div class="flex flex-wrap gap-1.5 mt-2">
-              <span v-if="item.age" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700">
-                Age: {{ item.age }}
+              <span v-if="item.age" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[.7rem] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700">
+                {{ t('home.birthday_age', { age: item.age }) }}
               </span>
-              <span v-if="item.birthday" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 uppercase">
-                BD: {{ item.birthday[1] }}/{{ item.birthday[0] }}
+              <span v-if="item.birthday?.[0] && item.birthday[1]" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[.7rem] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 uppercase">
+                {{ t('character.birthday_short', { month: item.birthday[0], day: item.birthday[1] }) }}
               </span>
-              <span v-if="item.blood_type" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 uppercase">
+              <span v-if="item.blood_type" class="inline-flex items-center rounded-full bg-neutral-50 dark:bg-neutral-900 px-1.5 py-0.5 text-[.7rem] font-bold text-neutral-500 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-700 uppercase">
                 {{ item.blood_type }}
               </span>
-              <span v-if="item.height" class="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-1.5 py-0.5 text-[9px] font-bold text-blue-500 dark:text-blue-400 border border-blue-100 dark:border-blue-800/50">
+              <span v-if="item.height" class="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-1.5 py-0.5 text-[.7rem] font-bold text-blue-500 dark:text-blue-400 border border-blue-100 dark:border-blue-800/50">
                 {{ item.height }}cm
               </span>
-              <span v-if="item.weight" class="inline-flex items-center rounded-full bg-green-50 dark:bg-green-900/30 px-1.5 py-0.5 text-[9px] font-bold text-green-500 dark:text-green-400 border border-green-100 dark:border-green-800/50">
+              <span v-if="item.weight" class="inline-flex items-center rounded-full bg-green-50 dark:bg-green-900/30 px-1.5 py-0.5 text-[.7rem] font-bold text-green-500 dark:text-green-400 border border-green-100 dark:border-green-800/50">
                 {{ item.weight }}kg
               </span>
-              <span v-if="item.bust" class="inline-flex items-center rounded-full bg-purple-50 dark:bg-purple-900/30 px-1.5 py-0.5 text-[9px] font-bold text-purple-500 dark:text-purple-400 border border-purple-100 dark:border-purple-800/50">
+              <span v-if="item.bust" class="inline-flex items-center rounded-full bg-purple-50 dark:bg-purple-900/30 px-1.5 py-0.5 text-[.7rem] font-bold text-purple-500 dark:text-purple-400 border border-purple-100 dark:border-purple-800/50">
                 {{ item.bust }}cm
               </span>
-              <span v-if="item.cup" class="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 text-[9px] font-bold text-amber-500 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50 uppercase">
+              <span v-if="item.cup" class="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 text-[.7rem] font-bold text-amber-500 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50 uppercase">
                 {{ item.cup }}
               </span>
             </div>
             
             <div v-if="item.description" class="mt-2 line-clamp-1">
               <p class="text-[11px] text-neutral-500 dark:text-neutral-400 italic">
-                {{ item.description.replace(/\[\/?\w+.*?\]/g, '') }}
+                {{ visibleDescription(item.description) }}
               </p>
             </div>
           </div>
           
-          <div class="self-center ml-2 shrink-0">
+          <div v-if="!masked(item)" class="self-center ml-2 shrink-0">
             <Icon icon="lucide:chevron-right" class="h-4 w-4 text-neutral-300 dark:text-neutral-600 group-hover:text-neutral-500 dark:group-hover:text-neutral-400 transition-colors" />
           </div>
         </div>
@@ -654,13 +662,13 @@ const getSexClass = (sex) => {
       <!-- 触底加载哨兵 -->
       <div 
         ref="sentinel" 
-        class="py-12 flex flex-col items-center justify-center min-h-[100px]"
+        class="search-footer"
       >
-        <div v-if="isLoading && results.length > 0" class="flex flex-col items-center gap-2">
+        <div v-if="isLoading && visibleResults.length > 0" class="flex flex-col items-center gap-2">
           <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
           <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('common.loading') }}</span>
         </div>
-        <div v-else-if="!hasMore && results.length > 0" class="text-[10px] text-neutral-300 dark:text-neutral-600 font-bold uppercase tracking-widest">
+        <div v-else-if="!errorMsg && !hasMore && visibleResults.length > 0" class="text-xs font-medium">
           —— {{ t('list.all_loaded', 'All Loaded') }} ——
         </div>
         <div v-else class="h-1 w-full opacity-0"></div>
@@ -673,13 +681,13 @@ const getSexClass = (sex) => {
         @retry="fetchPage()"
       />
       <!-- 无搜索结果 -->
-      <div v-if="results.length === 0 && !isLoading && query && !errorMsg" class="flex flex-col items-center justify-center py-20 text-neutral-400 dark:text-neutral-500 space-y-3">
+      <div v-if="visibleResults.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view" role="status">
         <Icon icon="lucide:search-x" class="h-10 w-10 text-neutral-200 dark:text-neutral-600" />
         <p class="text-sm">{{ t('character.no_results') }}</p>
       </div>
 
       <!-- 初始加载动画 -->
-      <div v-if="isLoading && results.length === 0" class="flex justify-center py-20">
+      <div v-if="isLoading && visibleResults.length === 0" class="flex justify-center py-20">
         <Icon icon="eos-icons:loading" class="h-8 w-8 text-neutral-200 dark:text-neutral-600" />
       </div>
     </SearchBase>

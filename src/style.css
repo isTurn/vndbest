@@ -12,7 +12,7 @@
   --color-neutral-100: #edf1f5;
   --color-neutral-200: #dfe6ec;
   --color-neutral-300: #bac6d2;
-  --color-neutral-400: #768698;
+  --color-neutral-400: #65768a;
   --color-neutral-500: #617185;
   --color-neutral-600: #495970;
   --color-neutral-700: #344257;
@@ -417,6 +417,15 @@ ion-router-outlet > .app-page-leaving,
   backdrop-filter: blur(12px);
 }
 
+.header-row { gap: clamp(.45rem, 2vw, .85rem); }
+.header-row h1 { overflow-wrap: anywhere; text-wrap: pretty; }
+.header-row > button:first-child { flex: none; min-width: 40px; min-height: 40px; border-radius: .85rem; }
+.header-row > button:first-child:hover { background: var(--accent-soft); border-color: var(--accent); }
+.header-actions > button { min-height: max(38px, var(--control)); }
+@media (max-width: 380px) {
+  .header-row h1 { font-size: min(1.12rem, 21px); }
+  .header-row p { line-height: 1.4; overflow-wrap: anywhere; }
+}
 .app-header-icon {
   color: var(--accent-ink);
   background: var(--accent-soft);
@@ -561,7 +570,16 @@ button:active .shortcut-icon { transform: scale(.9); }
 .page-container .result-grid, .preferences.tools { gap: var(--space); }
 .page-container.space-y-4 > :not(:last-child) { margin-block-end: var(--space); }
 .page-container .layout-toggle button { min-height: var(--control); min-width: var(--control); display: grid; place-items: center; }
-.page-container .shortcut-icon { background: var(--accent-soft); color: var(--accent-ink); }
+[role=link]:focus-visible, [role=button]:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.result-grid > [role=link] { min-width: 0; border-radius: var(--card-radius, 1rem); border-color: var(--line); }
+.result-grid > [role=link]:hover { border-color: var(--accent); }
+.search-footer { display: grid; justify-items: center; color: var(--muted); }
+.search-footer > :not(.opacity-0) { padding-block: 1.4rem; }
+/* Keep the measured row height, but remove covered actions from focus and accessibility navigation. */
+:has(> [data-card-mask]) > :not([data-card-mask]) { visibility: hidden; }
+[data-card-mask] { color: var(--accent-ink); background: var(--canvas); cursor: pointer; }
+[data-card-mask] svg { color: inherit; }
+.ui-sheet-scroll.quick-actions { flex: 0 1 auto; padding: .3rem; }
 ion-spinner, .page-container .animate-spin { color: var(--accent-ink); }
 .page-container :is(.text-blue-500, .text-blue-600, .text-teal-600, .text-indigo-500) { color: var(--accent-ink); }
 .page-container :is(.bg-blue-50, .bg-teal-50) { background-color: var(--accent-soft); }

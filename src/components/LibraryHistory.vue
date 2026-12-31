@@ -9,7 +9,11 @@ const { t } = useI18n()
 const w = useWords()
 const { list } = useSavedSearches()
 const { list: recent, toPath } = useRecentViews()
-const history = computed(() => recent.value.filter(row => !['hide', 'blur_card'].includes(getImageAction({ thumbnail: row.image, sexual: row.sexual }, { type: row.type }))).slice(0, 8))
+const history = computed(() => recent.value.filter(row => {
+  if (!row.image) return true
+  const type = row.type === 'release' ? 'release' : 'vn'
+  return ['show', 'blur'].includes(getImageAction(row, { type }))
+}).slice(0, 8))
 const tags = computed(() => {
   const counts = new Map()
   for (const row of list.value) {
@@ -39,6 +43,8 @@ const tags = computed(() => {
   </section>
 </template>
 <style scoped>
+.history a:hover { border-color: var(--accent); background: var(--accent-soft); }
+.history a:focus-visible { outline-offset: -2px; }
 .history h2 { margin: 1rem 0 .6rem; font-size: .875rem; font-weight: 600; }
 .history div { display: flex; gap: .5rem; overflow-x: auto; }
 .history a { max-width: 15rem; flex: none; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; border-radius: .75rem; color: var(--accent-ink); background: var(--surface); border: 1px solid var(--line); font-size: .8rem; padding: .55rem .75rem; }

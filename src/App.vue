@@ -93,8 +93,9 @@ function isTabActive(path) {
 }
 
 function navigate(path) {
-  if (route.path === path) return
-  router.push(path)
+  if (route.path !== path) return router.push(path)
+  if (preview.value) return router.replace({ path, query: { ...route.query, preview: undefined } })
+  document.querySelector('ion-router-outlet > .ion-page:not(.ion-page-hidden) > ion-content')?.scrollToTop?.(180)
 }
 </script>
 
@@ -181,6 +182,8 @@ ion-app { --tab-height: 3.5rem; }
 
 .app-tab { color: var(--muted); gap: .1rem; font-weight: 500; }
 .app-tab-icon { width: 3rem; height: 1.8rem; transition: background-color .18s, transform .18s; }
+.app-tab:hover .app-tab-icon { background: var(--canvas); }
+.app-tab:focus-visible { outline-offset: -3px; }
 .app-tab:active .app-tab-icon { transform: scale(.91); }
 .app-tab[aria-current] { color: var(--accent-ink); font-weight: 700; }
 .app-tab[aria-current] .app-tab-icon { background: var(--accent-soft); }
@@ -234,6 +237,12 @@ ion-app { --tab-height: 3.5rem; }
   .app-tab-bar .app-tab { flex: none; flex-direction: column; height: auto; width: 100%; gap: .35rem; }
   .app-tab .app-tab-icon { width: 3.2rem; height: 2.25rem; }
   .app-tab-bar .app-tab > span:last-child { font-size: .75rem; }
+  .app-tab-bar .app-tab { position: relative; min-height: 4.75rem; border-radius: 1.15rem; padding-block: .5rem; }
+  .app-tab-bar .app-tab:hover { background: var(--canvas); }
+  .app-tab-bar .app-tab[aria-current] { background: var(--accent-soft); }
+  .app-tab-bar .app-tab[aria-current]::before { content: ''; position: absolute; left: -.5rem; width: 3px; height: 48%; background: var(--accent-ink); border-radius: 0 1rem 1rem 0; }
+  .app-tab-bar .app-tab-icon svg { width: 1.4rem; height: 1.4rem; }
+  .app-tab-bar > div { gap: clamp(.25rem, 2vh, 1rem); overflow-y: auto; justify-content: safe center; }
   ion-app.has-tabs .page-container { padding-bottom: 2rem; }
   ion-app.has-preview ion-router-outlet { width: calc(var(--pane) - var(--rail)); right: auto; }
   .has-preview .detail-pane { left: var(--pane); border-left: 1px solid var(--line); }

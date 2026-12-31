@@ -65,6 +65,11 @@ async function openMenu() {
   await nextTick()
   if (!isOpen.value || !menuRef.value || !containerRef.value) return
   calculatePosition()
+  await nextTick()
+  if (!isOpen.value || !menuRef.value) return
+  const menu = menuRef.value
+  const selected = menu.querySelector('[aria-selected=true]')
+  if (selected) menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2
   attachScrollListener()
 }
 
@@ -83,11 +88,17 @@ function calculatePosition() {
   const menu = menuRef.value
   const margin = 10
   const gap = 4
-  const above = anchor.top - margin - gap
-  const below = window.innerHeight - anchor.bottom - margin - gap
+  const bounds = containerRef.value.closest('ion-content, .ui-sheet-scroll')?.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop || 0
+  const bottom = top + (viewport?.height || window.innerHeight)
+  const tabs = document.querySelector('.app-tab-bar')?.getBoundingClientRect()
+  const footer = tabs?.width > window.innerWidth / 2 ? tabs.top : bottom
+  const above = anchor.top - Math.max(top, bounds?.top ?? 0) - margin - gap
+  const below = Math.min(bottom, footer, bounds?.bottom ?? bottom) - anchor.bottom - margin - gap
   const up = menu.offsetHeight > below && above > below
-  const rightLimit = window.innerWidth - margin - menu.offsetWidth
-  const left = Math.max(margin, Math.min(anchor.left, rightLimit))
+  const rightLimit = (bounds?.right ?? window.innerWidth) - margin - menu.offsetWidth
+  const left = Math.max((bounds?.left ?? 0) + margin, Math.min(anchor.left, rightLimit))
   menuDirection.value = up ? 'up' : 'down'
   menuStyle.value = {
     left: (left - anchor.left) + 'px',
@@ -263,6 +274,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+button[aria-haspopup] { min-height: var(--control); border-radius: .8rem; }
+[role=listbox] { overscroll-behavior: contain; border-radius: .9rem; background: var(--surface); }
 button.choice {
   flex-wrap: wrap;
   padding: .5rem .65rem;

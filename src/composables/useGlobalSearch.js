@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { getImageNsfwLevel, usePrivacy } from './usePrivacy.js'
+import { getImageAction } from './usePrivacy.js'
 import { getReleaseImage } from '../utils/releaseImage.js'
 
 function collectStaff(works) {
@@ -20,14 +20,14 @@ const releaseFields = 'id, title, alttitle, released, images{url,thumbnail,sexua
 const characterFields = 'id, name, original, image{url,sexual}'
 
 export function useGlobalSearch(api, categories, normalize) {
-  const { getCardAction } = usePrivacy()
   // Characters have no separate card setting. Apply the VN rule there too.
   function actionFor(key, item) {
     const release = key === 'releases'
     const image = release ? getReleaseImage(item) : item.image
-    return getCardAction(release ? 'release' : 'vn', getImageNsfwLevel(image))
+    return getImageAction(image, { type: release ? 'release' : 'vn' })
   }
 
+  const canRelate = row => !['hide', 'blur_card'].includes(actionFor('vn', row))
   const term = ref('')
   let generation = 0
   let controller
@@ -35,7 +35,7 @@ export function useGlobalSearch(api, categories, normalize) {
   const isSearching = computed(() => sources.value.some(source => source.pending))
   const groups = computed(() => categories.value.flatMap(category => {
     const key = category.id
-    const matches = sources.value.filter(source => source.key === key)
+    const matches = sources.value.filter(source => source.key === key && (!source.related || source.related.every(canRelate)))
     if (!matches.length) return []
     const items = []
     const seen = new Set()
@@ -82,7 +82,7 @@ export function useGlobalSearch(api, categories, normalize) {
       if (current !== generation) return
       source.rows = Array.isArray(data?.results) ? data.results : []
       source.more = !source.related && Boolean(data?.more)
-      if (source.key === 'vn') addRelated(source.rows.filter(row => actionFor('vn', row) !== 'hide'))
+      if (source.key === 'vn') addRelated(source.rows.filter(canRelate))
     } catch {
       if (current === generation) source.failed = true
     } finally {
@@ -90,7 +90,7 @@ export function useGlobalSearch(api, categories, normalize) {
     }
   }
 
-  function add(key, fetch, related = false) {
+  function add(key, fetch, related = null) {
     sources.value.push({ key, fetch, related, pending: true, failed: false, rows: [], more: false })
     load(sources.value.at(-1))
   }
@@ -99,11 +99,11 @@ export function useGlobalSearch(api, categories, normalize) {
     const ids = [...new Set(works.map(work => work.id).filter(Boolean))]
     if (!ids.length) return
     const filter = ['vn', '=', byIds(ids)]
-    add('releases', () => api.releases(filter, { results: 6, fields: releaseFields, sort: 'released' }, { signal: controller.signal }), true)
-    add('characters', () => api.characters(filter, { results: 8, fields: characterFields }, { signal: controller.signal }), true)
-    add('staff', () => ({ results: collectStaff(works) }), true)
+    add('releases', () => api.releases(filter, { results: 6, fields: releaseFields, sort: 'released' }, { signal: controller.signal }), works)
+    add('characters', () => api.characters(filter, { results: 8, fields: characterFields }, { signal: controller.signal }), works)
+    add('staff', () => ({ results: collectStaff(works) }), works)
     const developers = [...new Set(works.flatMap(work => (work.developers || []).map(d => d.id)).filter(Boolean))]
-    if (developers.length) add('producers', () => api.producers(byIds(developers), { results: 6 }, { signal: controller.signal }), true)
+    if (developers.length) add('producers', () => api.producers(byIds(developers), { results: 6 }, { signal: controller.signal }), works)
   }
 
   function search(keyword) {
@@ -121,7 +121,7 @@ export function useGlobalSearch(api, categories, normalize) {
 
   function retry(key) {
     for (const source of sources.value) {
-      if (source.key === key && source.failed && !source.pending) load(source)
+      if (source.key === key && source.failed && !source.pending && (!source.related || source.related.every(canRelate))) load(source)
     }
   }
 

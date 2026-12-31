@@ -121,6 +121,7 @@ function setMainLayout(mode) {
 
 // ── 数据处理 ──
 function handleItemClick(item) {
+  if (shouldBlurCard(item)) return
   router.push(`/release/${item.id}`)
 }
 
@@ -286,6 +287,8 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
           :key="item.id"
           :data-index="start + index"
           class="relative rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer overflow-hidden p-2"
+          :role="shouldBlurCard(item) ? undefined : 'link'" :tabindex="shouldBlurCard(item) ? undefined : 0"
+          @keydown.enter.self.prevent="handleItemClick(item)"
           @click="handleItemClick(item)"
         >
           <div class="flex items-stretch gap-3">
@@ -296,7 +299,7 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
               :class="isCompact ? 'h-20 w-14' : 'h-28 w-20'"
             >
               <template v-if="isIconPlaceholder(item)">
-                <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
+                <button type="button" :aria-label="$t('common.reveal_image')" @click.stop="revealCover(item)" class="h-full w-full flex items-center justify-center bg-neutral-100 dark:bg-neutral-700">
                   <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
                 </button>
               </template>
@@ -427,7 +430,7 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
           </div>
 
           <!-- 整卡模糊遮罩 -->
-          <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
+          <button type="button" data-card-mask :aria-label="$t('common.reveal_card')" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
             <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400" />
           </button>
         </div>
@@ -444,13 +447,15 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
             v-for="item in col"
             :key="item.id"
             class="relative rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs hover:border-neutral-300 dark:hover:border-neutral-600 transition cursor-pointer"
+            :role="shouldBlurCard(item) ? undefined : 'link'" :tabindex="shouldBlurCard(item) ? undefined : 0"
+            @keydown.enter.self.prevent="handleItemClick(item)"
             @click="handleItemClick(item)"
           >
             <div class="relative">
               <!-- 固定纵向 3:2 封面占位 -->
               <div class="w-full relative" style="padding-top: 150%;">
                 <template v-if="isIconPlaceholder(item)">
-                  <button type="button" aria-label="Reveal image" @click.stop="revealCover(item)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 border-b border-neutral-100 dark:border-neutral-800">
+                  <button type="button" :aria-label="$t('common.reveal_image')" @click.stop="revealCover(item)" class="absolute inset-0 flex items-center justify-center bg-neutral-100 dark:bg-neutral-800 border-b border-neutral-100 dark:border-neutral-800">
                     <Icon icon="lucide:eye-off" class="h-6 w-6 text-neutral-400 dark:text-neutral-500" />
                   </button>
                 </template>
@@ -529,7 +534,7 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
               </div>
             </div>
             <!-- 整卡模糊遮罩 -->
-            <button type="button" aria-label="Reveal card" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
+            <button type="button" data-card-mask :aria-label="$t('common.reveal_card')" @click.stop="revealCover(item)" v-if="shouldBlurCard(item)" class="absolute inset-0 rounded-xl bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md flex items-center justify-center z-10">
               <Icon icon="lucide:eye-off" class="h-8 w-8 text-neutral-400" />
             </button>
           </div>
@@ -543,9 +548,11 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
           :key="item.id"
           :data-index="start + index"
           class="relative px-3.5 py-2.5 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition cursor-pointer flex items-center justify-between gap-3"
+          :role="shouldBlurCard(item) ? undefined : 'link'" :tabindex="shouldBlurCard(item) ? undefined : 0"
+          @keydown.enter.self.prevent="handleItemClick(item)"
           @click="handleItemClick(item)"
         >
-          <button v-if="shouldBlurCard(item)" type="button" aria-label="Reveal card" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md" @click.stop="revealCover(item)">
+          <button v-if="shouldBlurCard(item)" type="button" data-card-mask :aria-label="$t('common.reveal_card')" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 dark:bg-neutral-900/70 backdrop-blur-md" @click.stop="revealCover(item)">
             <Icon icon="lucide:eye-off" class="h-5 w-5 text-neutral-400" />
           </button>
           <div class="flex flex-col gap-0.5 min-w-0 flex-1">
@@ -619,7 +626,7 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
           <Icon icon="eos-icons:loading" class="h-4 w-4" />
           <span>{{ t('common.loading') }}</span>
         </div>
-        <div v-else-if="!hasMore && items.length > 0" class="text-[10px] text-neutral-300 dark:text-neutral-600 font-medium">
+        <div v-else-if="!hasMore && items.length > 0" class="text-xs text-[var(--muted)] font-medium">
           —— {{ t('list.all_loaded', '已加载全部') }} ——
         </div>
       </template>
@@ -631,9 +638,9 @@ const { listRoot, sentinel, start, renderedItems, windowStyle, gridStyle, waterf
         <Icon icon="lucide:file" class="h-5 w-5 text-neutral-400" />
       </div>
       <div class="space-y-1">
-        <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('list.empty_title') }}</h3>
+        <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ t('library.no_results') }}</h3>
         <p class="text-xs text-neutral-400 dark:text-neutral-500 max-w-xs mx-auto">
-          {{ t('list.empty_desc') }}
+          {{ t('search.adjust') }}
         </p>
       </div>
     </div>
