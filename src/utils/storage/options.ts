@@ -3,7 +3,7 @@ import { openDB } from 'idb'
 
 export const defaults = {
   radius: 16, blur: 0, dynamicColor: false, traditional: false,
-  size: 16, weight: 400, spacing: 1.5, accent: '#0d9488', opacity: 100, shade: 0,
+  size: 15, weight: 400, spacing: 1.5, accent: '#0d9488', opacity: 100, shade: 0,
   density: 'standard', coverTint: true, coverSize: 100, columns: 0, tabletColumns: 0,
   subtitles: true, personalRating: true, splitView: true,
   black: false, reduce: false, haptic: false, cache: 100, hdWifi: true,

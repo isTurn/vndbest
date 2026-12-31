@@ -10,7 +10,8 @@ BASE = 'http://127.0.0.1:4178'
 VN = {'id': 'v17', 'title': 'Fixture novel', 'titles': [], 'image': None, 'released': '2024-01-01',
       'rating': 80, 'tags': [], 'languages': ['en'], 'description': 'A novel description.'}
 TRAITS = [{'id': 'i1', 'name': 'Long Hair', 'group_name': 'Hair', 'spoiler': 0, 'sexual': False},
-          {'id': 'i2', 'name': 'Secret', 'group_name': 'Personality', 'spoiler': 2, 'sexual': False}]
+          {'id': 'i2', 'name': 'Secret', 'group_name': 'Personality', 'spoiler': 2, 'sexual': False},
+          {'id': 'i3', 'name': 'Filtered', 'group_name': 'Other', 'spoiler': 0, 'sexual': True}]
 CHARACTER = {'id': 'c1', 'name': 'Fixture character', 'original': 'Test character', 'sex': ['f', 'f'],
              'vns': [], 'traits': TRAITS, 'description': '[b]Profile[/b]\n\n' + 'A long paragraph.\n\n' * 50 + '[spoiler]Hidden text[/spoiler]'}
 
@@ -69,6 +70,22 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     card.get_by_role('button', name='Reading options').click()
     expect(card.locator('.reader-settings')).to_be_visible()
     page.goto(BASE + '/#/character/c1', wait_until='domcontentloaded')
+    assert page.evaluate('getComputedStyle(document.documentElement).fontSize') == '15px'
+    # A character with no appearances still needs a single spoiler selector for traits.
+    levels = page.locator('.instance-controls')
+    major = levels.get_by_role('button', name='Major', exact=True)
+    major.click()
+    expect(page.locator('.ui-sheet')).to_have_count(1)
+    page.wait_for_function('!!history.state?.vndbestOverlay')
+    page.go_back()
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    expect(major).to_have_attribute('aria-pressed', 'false')
+    major.click()
+    page.get_by_role('button', name='Confirm', exact=True).click()
+    expect(page.locator('.ui-sheet')).to_have_count(0)
+    expect(major).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.character-info-actions b')).to_have_text('2')
+    levels.get_by_role('button', name='None', exact=True).click()
     opener = page.get_by_role('button', name='Description', exact=True)
     opener.click()
     sheet = page.locator('.ui-sheet').first
@@ -81,7 +98,26 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     sheet.get_by_role('button', name=re.compile(r'^Traits')).click()
     page.wait_for_function("document.querySelector('.character-traits').getBoundingClientRect().height > 0")
     expect(sheet.locator('.trait-option')).to_have_count(1)
-    expect(sheet.locator('.trait-summary')).to_contain_text('hidden 1')
+    expect(sheet.locator('.trait-summary')).to_have_text('1/3')
+    expect(sheet.get_by_role('button', name='Major', exact=True)).to_have_count(0)
+    filters = sheet.locator('.trait-filter')
+    expect(filters).to_have_attribute('aria-expanded', 'false')
+    filters.click()
+    sexual = sheet.get_by_role('checkbox', name='Show sexual content')
+    expect(sexual).not_to_be_checked()
+    sexual.check()
+    expect(sheet.locator('.trait-summary')).to_have_text('2/3')
+    expect(sheet.locator('.trait-option')).to_have_count(2)
+    expect(sheet.locator('.trait-option').filter(has_text='Secret')).to_have_count(0)
+    sheet.get_by_role('combobox', name='Group').select_option('Hair')
+    expect(sheet.locator('.trait-summary')).to_have_text('1/3')
+    search = sheet.get_by_role('searchbox')
+    search.fill('Filtered')
+    expect(sheet.locator('.trait-option')).to_contain_text('Filtered')
+    search.fill('')
+    sexual.uncheck()
+    filters.click()
+    expect(sheet.locator('.trait-option')).to_have_count(1)
     sheet.get_by_role('button', name='Description', exact=True).click()
     assert scroll.evaluate('(el) => el.scrollTop') >= 190
     # The final spoiler may open below the viewport. The reader should bring
@@ -121,20 +157,20 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     page.keyboard.press('Escape')
     expect(page.locator('.ui-sheet')).to_have_count(1)
     page.wait_for_function("!document.querySelector('.ui-sheet').inert")
-    # Spoiler confirmation closes independently, without changing visible content.
-    sheet.get_by_role('button', name='Major', exact=True).click()
-    expect(page.locator('.ui-sheet')).to_have_count(2)
-    page.go_back()
-    expect(page.locator('.ui-sheet')).to_have_count(1)
-    expect(sheet.locator('.trait-option')).to_have_count(1)
     for width, height in [(320, 640), (844, 390), (1180, 820)]:
         page.set_viewport_size({'width': width, 'height': height})
+        page.evaluate("size => document.documentElement.style.fontSize = size", '20px' if width == 320 else '15px')
         page.wait_for_timeout(250)
         bounds = sheet.bounding_box()
         assert bounds['x'] >= 0 and bounds['y'] >= 0, bounds
         assert bounds['x'] + bounds['width'] <= width + 1, bounds
         assert bounds['y'] + bounds['height'] <= height + 1, bounds
         assert sheet.evaluate('(el) => el.scrollWidth <= el.clientWidth'), (width, height)
+        assert sheet.locator('.trait-option').evaluate('''el => {
+            const box = el.getBoundingClientRect(), panel = el.closest('.character-traits')
+            return panel.scrollTop === 0 && box.bottom <= panel.getBoundingClientRect().bottom + 1
+                && panel.scrollWidth <= panel.clientWidth
+        }'''), (width, height)
     page.set_viewport_size({'width': 390, 'height': 844})
     page.evaluate("document.documentElement.classList.add('dark')")
     page.wait_for_timeout(250)
@@ -241,7 +277,7 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     prefs.route('**/*', fixture)
     prefs.add_init_script("""if (!localStorage.vndb_lang) {
         localStorage.vndb_lang = 'zh'
-        localStorage.vndbest_display_v1 = JSON.stringify({dynamicColor:true, opacity:60})
+        localStorage.vndbest_display_v1 = JSON.stringify({dynamicColor:true, opacity:60, size:17})
         localStorage.vndb_custom_bg = JSON.stringify({image:'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=',opacity:50,blur:8})
     }""")
     prefs.goto(BASE + '/#/preferences', wait_until='domcontentloaded')
@@ -253,6 +289,7 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     expect(prefs.locator('#dynamicColor')).not_to_be_checked()
     prefs.reload(wait_until='domcontentloaded')
     expect(prefs.locator('.colors button[title="海洋藍"]')).to_have_attribute('aria-pressed', 'true')
+    expect(prefs.locator('html')).to_have_css('font-size', '17px')
     expect(prefs.locator('.app-custom-bg__image')).to_have_css('filter', 'blur(8px)')
     expect(prefs.locator('.settings-grid .tool-panel').first).to_have_css('backdrop-filter', 'blur(14px)')
     prefs.locator('#traditional').click()

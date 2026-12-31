@@ -53,7 +53,10 @@ const error = ref(null)
 // 角色特征筛选状态
 const traitSpoilerLevel = ref(0)
 const showTraitSexual = ref(false)
-const tempTraitSpoilerLevel = ref(0)
+const hasSpoilers = computed(() => character.value?.vns?.some(vn => vn.spoiler > 0)
+  || character.value?.traits?.some(trait => trait.spoiler > 0))
+const hasSexualTraits = computed(() => character.value?.traits?.some(trait => trait.sexual))
+const filtersOpen = ref(false)
 const showTraitSpoilerConfirm = ref(false)
 
 // 声优（CV）数据：/character 拿不到 va，只能反查 /vn 的 va[]
@@ -207,30 +210,28 @@ function closeTrait() { traitTicket++; selectedTrait.value = null; traitDetail.v
 const closeInfoSheet = () => {
   closeTrait()
   infoSheet.value = null
+  filtersOpen.value = false
   picking.value = false
   chosen.value = []
   collapsed.value = []
   traitQuery.value = category.value = ''
 }
+const shownCount = computed(() => shownGroups.value.reduce((count, [, items]) => count + items.length, 0))
 const traitSummary = computed(() => {
-  const shown = shownGroups.value.reduce((count, [, items]) => count + items.length, 0)
-  const hidden = (character.value?.traits?.length || 0) - shown
-  return w('已显示 ', 'Showing ', '表示 ') + shown + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + hidden
+  const hidden = (character.value?.traits?.length || 0) - shownCount.value
+  return w('已显示 ', 'Showing ', '表示 ') + shownCount.value + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + hidden
 })
+const traitSearchLabel = computed(() => w('搜索特征或分组','Search traits or groups','特徴や分類を検索'))
+const collapseLabel = computed(() => t(allCollapsed.value ? 'vn.releases.expand_all' : 'vn.releases.collapse_all'))
 
-// 处理特征剧透等级选择
-const handleSelectTraitSpoiler = (level) => {
+function handleSelectTraitSpoiler(level) {
   if (level === traitSpoilerLevel.value) return
-  if (level === 2) {
-    tempTraitSpoilerLevel.value = level
-    showTraitSpoilerConfirm.value = true
-  } else {
-    traitSpoilerLevel.value = level
-  }
+  if (level === 2) showTraitSpoilerConfirm.value = true
+  else traitSpoilerLevel.value = level
 }
 
-const confirmTraitSpoilerLevel = () => {
-  traitSpoilerLevel.value = tempTraitSpoilerLevel.value
+function confirmTraitSpoilerLevel() {
+  traitSpoilerLevel.value = 2
   showTraitSpoilerConfirm.value = false
 }
 
@@ -584,6 +585,16 @@ watch(locale, () => {
       </div>
 
       <CharacterCollection :character="character" :actors="visibleActors" :instances="visibleInstances" />
+      <div v-if="hasSpoilers" class="instance-controls">
+        <span>{{ t('vn.characters.trait_spoiler_filter') }}</span>
+        <div class="ui-segments" role="group" :aria-label="t('vn.characters.trait_spoiler_filter')">
+          <button v-for="level in [0, 1, 2]" :key="level" type="button"
+            :aria-pressed="traitSpoilerLevel === level" @click="handleSelectTraitSpoiler(level)">
+            {{ t('vn.characters.trait_spoiler_' + level) }}
+          </button>
+        </div>
+      </div>
+
       <div v-if="character.description || character.traits?.length" class="character-info-actions">
         <button v-if="character.description" type="button" aria-haspopup="dialog" @click="openInfoSheet('description')">
           <Icon icon="lucide:file-text" />
@@ -598,37 +609,45 @@ watch(locale, () => {
         </button>
       </div>
 
-      <AppSheet :open="!!infoSheet" :title="character.original || character.name" :description="w('角色资料','Character profile','キャラクター情報')" stable size="wide" @close="closeInfoSheet">
-        <div class="character-sheet-tabs ui-segments" :aria-label="w('资料类型','Profile section','表示項目')">
+      <AppSheet :open="!!infoSheet" :title="character.original || character.name" stable size="wide" @close="closeInfoSheet">
+        <div class="character-sheet-tabs ui-segments" role="group" :aria-label="w('资料类型','Profile section','表示項目')">
           <button v-if="character.description" type="button" :aria-pressed="infoSheet === 'description'" @click="infoSheet = 'description'">{{ t('vn.description') }}</button>
-          <button v-if="character.traits?.length" type="button" :aria-pressed="infoSheet === 'traits'" @click="infoSheet = 'traits'">{{ t('library.traits') }} · {{ filteredTraitCount }}</button>
+          <button v-if="character.traits?.length" type="button" :aria-pressed="infoSheet === 'traits'" @click="infoSheet = 'traits'">
+            {{ t('library.traits') }} <span class="trait-summary" aria-hidden="true" :title="traitSummary">{{ shownCount }}/{{ character.traits.length }}</span>
+            <span class="sr-only" role="status">{{ traitSummary }}</span>
+          </button>
         </div>
         <div v-show="infoSheet === 'description'" class="ui-sheet-scroll" data-description-scroll>
           <DescriptionView :text="character.description || ''" :controller="translation" translatable />
         </div>
         <div v-show="infoSheet === 'traits'" class="ui-sheet-scroll character-traits">
-          <div class="trait-controls">
-            <div><span class="ui-eyebrow">{{ t('vn.characters.trait_spoiler_filter') }}</span>
-              <div class="ui-segments"><button v-for="level in [0, 1, 2]" :key="level" type="button" :aria-pressed="traitSpoilerLevel === level" @click="handleSelectTraitSpoiler(level)">{{ t('vn.characters.trait_spoiler_' + level) }}</button></div>
-            </div>
-            <div><span class="ui-eyebrow">{{ t('vn.characters.trait_sexual_filter') }}</span>
-              <div class="ui-segments"><button type="button" :aria-pressed="!showTraitSexual" @click="showTraitSexual = false">{{ t('vn.characters.trait_sexual_hide') }}</button><button type="button" :aria-pressed="showTraitSexual" @click="showTraitSexual = true">{{ t('vn.characters.trait_sexual_show') }}</button></div>
-            </div>
+          <div class="trait-toolbar">
+            <button type="button" class="ui-button trait-filter" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+              <Icon icon="lucide:sliders-horizontal" />{{ t('search.filter') }}
+              <span v-if="traitQuery || category || showTraitSexual" class="filter-active"><span class="sr-only">{{ w('筛选已启用','Filters active','絞り込み中') }}</span></span>
+            </button>
+            <template v-if="filteredTraitCount">
+              <button type="button" class="ui-button" :aria-pressed="picking" @click="picking = !picking; chosen = []">{{ picking ? t('common.cancel') : w('多选','Select traits','複数選択') }}</button>
+              <SimilarCharacters :character="character" :actors="visibleActors" :traits="traits" :level="traitSpoilerLevel" :sexual="showTraitSexual" :selected="chosen" />
+              <button v-if="shownGroups.length > 1" type="button" class="ui-icon-button ml-auto" :aria-label="collapseLabel"
+                :title="collapseLabel" @click="collapsed = allCollapsed ? [] : shownGroups.map(([group]) => group)">
+                <Icon :icon="allCollapsed ? 'lucide:chevrons-down' : 'lucide:chevrons-up'" />
+              </button>
+            </template>
           </div>
-          <p class="ui-note trait-summary" role="status">{{ traitSummary }}</p>
-          <div v-if="filteredTraitCount" class="flex flex-wrap gap-2 pt-2">
-            <input v-model="traitQuery" type="search" :placeholder="w('搜索特征或分组','Search traits or groups','特徴や分類を検索')" class="ui-button min-w-0 flex-[1_1_12rem]" />
+          <div v-if="filtersOpen" class="trait-controls">
+            <input v-if="filteredTraitCount || traitQuery" v-model="traitQuery" type="search" :placeholder="traitSearchLabel" :aria-label="traitSearchLabel" class="ui-button min-w-0 flex-[1_1_10rem]" />
             <select v-if="groupedTraits.length > 1" v-model="category" class="ui-button max-w-full" :aria-label="w('分组','Group','分類')">
               <option value="">{{ w('全部分组','All groups','すべて') }}</option>
               <option v-for="[group, items] in groupedTraits" :key="group" :value="group">{{ translateTraitGroup(group) }} · {{ items.length }}</option>
             </select>
+            <label v-if="hasSexualTraits" class="ui-note flex items-center gap-2 min-h-10">
+              <input v-model="showTraitSexual" type="checkbox" class="size-4 accent-[var(--accent)]" />
+              {{ w('显示性内容','Show sexual content','性的な内容を表示') }}
+            </label>
+            <p v-if="hasSpoilers" class="ui-note w-full">{{ w('剧透等级由角色页统一控制','Spoilers follow the character page setting','ネタバレ設定はキャラクターページで変更できます') }} · {{ t('vn.characters.trait_spoiler_' + traitSpoilerLevel) }}</p>
           </div>
-          <div v-if="filteredTraitCount" class="flex flex-wrap gap-2 pt-2">
-            <button v-if="shownGroups.length > 1" class="ui-button" @click="collapsed = allCollapsed ? [] : shownGroups.map(([group]) => group)">{{ t(allCollapsed ? 'vn.releases.expand_all' : 'vn.releases.collapse_all') }}</button>
-            <button class="ui-button" :aria-pressed="picking" @click="picking = !picking; chosen = []">{{ picking ? t('common.cancel') : w('多选','Select traits','複数選択') }}</button>
-            <SimilarCharacters :character="character" :actors="visibleActors" :traits="traits" :level="traitSpoilerLevel" :sexual="showTraitSexual" :selected="chosen" />
-          </div>
-          <p v-if="!shownGroups.length" class="empty-view">{{ t('vn.characters.trait_empty') }}</p>
+          <p v-if="!shownGroups.length" class="empty-view">{{ traitQuery ? t('search.no_results') : t('vn.characters.trait_empty') }}</p>
           <section v-for="[group, items] in shownGroups" :key="group" class="trait-group">
             <h3>
               <button :aria-expanded="!collapsed.includes(group)" @click="toggle(collapsed, group)">
@@ -663,18 +682,6 @@ watch(locale, () => {
         </div>
         <div class="ui-sheet-footer"><button class="ui-button ui-button-primary w-full" @click="router.push('/browse/characters?trait=' + selectedTrait.id)">{{ t('trait.view_related_chars') }}</button></div>
       </AppSheet>
-
-      <!-- The instance filter remains accessible even when every appearance is
-           hidden (or this character has no trait sheet). -->
-      <div v-if="character.vns?.length" class="instance-controls panel">
-        <span>{{ t('vn.characters.trait_spoiler_filter') }}</span>
-        <div class="ui-segments" role="group" :aria-label="t('vn.characters.trait_spoiler_filter')">
-          <button v-for="level in [0, 1, 2]" :key="level" type="button"
-            :aria-pressed="traitSpoilerLevel === level" @click="handleSelectTraitSpoiler(level)">
-            {{ t('vn.characters.trait_spoiler_' + level) }}
-          </button>
-        </div>
-      </div>
 
       <!-- Other Instances（其他出场作品） -->
       <div v-if="visibleInstances.length > 0" class="space-y-4 pt-2">
@@ -840,23 +847,26 @@ watch(locale, () => {
 .character-info-actions svg:last-child { margin-left: auto; width: 1rem; height: 1rem; color: var(--muted); }
 .character-info-actions b { padding: .1rem .45rem; border-radius: 1rem; background: var(--canvas); color: var(--muted); font-size: .75rem; }
 .instance-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
-.instance-controls .ui-segments { flex: 1 1 14rem; max-width: 21rem; }
-.instance-controls button, .trait-controls button { padding-inline: .3rem; min-width: 0; }
-.character-sheet-tabs { margin: .75rem 1rem 0; flex-shrink: 0; }
-.trait-controls { display: grid; gap: .85rem; padding-bottom: .85rem; border-bottom: 1px solid var(--line); }
-.trait-controls .ui-eyebrow { display: block; }
-.trait-summary { padding-block: .85rem .25rem; }
-.trait-group { padding-block: .85rem; border-bottom: 1px solid var(--line); }
+.instance-controls .ui-segments { flex: 1 1 16rem; max-width: 23rem; }
+.instance-controls button { padding-inline: .25rem; min-width: 0; }
+.character-sheet-tabs { margin: .5rem 1rem 0; flex-shrink: 0; }
+.character-traits { padding-block: .35rem 1rem; }
+.trait-summary { font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trait-toolbar, .trait-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding-block: .25rem .5rem; border-bottom: 1px solid var(--line); }
+.trait-toolbar :deep(.ui-button) { padding: .35rem .65rem; font-weight: 500; max-width: 100%; overflow-wrap: anywhere; }
+.trait-toolbar .trait-filter[aria-expanded=true], .trait-toolbar [aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); }
+.filter-active { width: .4rem; height: .4rem; border-radius: 50%; background: var(--accent-ink); }
+.trait-controls { padding-top: .5rem; }
+.trait-group { padding-block: .25rem .65rem; border-bottom: 1px solid var(--line); }
 .trait-group:last-child { border-bottom: 0; }
 .trait-group h3 button { display: flex; width: 100%; align-items: center; gap: .5rem; font-size: .85rem; color: var(--ink); font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .trait-group h3 svg { margin-left: auto; flex: none; color: var(--muted); }
 .trait-group h3 span { font-size: .75rem; padding: .1rem .45rem; background: var(--canvas); border-radius: 1rem; }
-.trait-options { display: flex; flex-wrap: wrap; gap: .5rem; }
-.trait-option { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .75rem; border-radius: .8rem; background: var(--canvas); border: 1px solid transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.trait-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.trait-option { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .6rem; border-radius: .75rem; background: var(--canvas); border: 1px solid transparent; color: var(--ink); font-size: .875rem; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
 .trait-option[aria-pressed=true], .trait-option:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 .trait-option svg { height: .85rem; width: .85rem; flex-shrink: 0; color: var(--muted); }
 .trait-spoiler { border-color: #d89b49; }
 .trait-spoiler-note { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
 .trait-spoiler-note svg { width: 1rem; }
-@media (min-width: 540px) { .trait-controls { grid-template-columns: 3fr 2fr; } }
 </style>
