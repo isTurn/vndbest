@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { loadLibrary, collectTitles, reportYears, buildReport, chartHeight } from '../src/utils/records/playReport.js'
 import { usePlayLog, localDay, totalTime, validDay } from '../src/composables/usePlayLog.js'
 import { getImageAction, setPrivacySettings, refreshPrivacySettings } from '../src/composables/usePrivacy.js'
+import { coverRequestUrl } from '../src/utils/windowsClient.js'
 
 // Capacitor plugins are get-only proxies: assigning a mock to the real proxy does not
 // replace its bridge call. Evaluate the actual module with explicit platform stubs.
@@ -11,8 +12,8 @@ const Capacitor = { isNativePlatform: () => false }
 const CapacitorHttp = { get: () => { throw new Error('Unmocked native request') } }
 const posterSource = readFileSync(new URL('../src/utils/records/playReport.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '')
-const renderPoster = new Function('localDay', 'totalTime', 'validDay', 'Capacitor', 'CapacitorHttp', 'getImageAction',
-  `${posterSource}\nreturn renderPoster`)(localDay, totalTime, validDay, Capacitor, CapacitorHttp, getImageAction)
+const renderPoster = new Function('localDay', 'totalTime', 'validDay', 'Capacitor', 'CapacitorHttp', 'getImageAction', 'coverRequestUrl',
+  `${posterSource}\nreturn renderPoster`)(localDay, totalTime, validDay, Capacitor, CapacitorHttp, getImageAction, coverRequestUrl)
 
 const book = (days = {}, finished = null) => ({ title:'Book', routes:[], days, finished })
 

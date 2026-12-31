@@ -1,3 +1,4 @@
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { createRouter } from '@ionic/vue-router'
 import { createWebHashHistory, START_LOCATION } from 'vue-router'
 // 首页保持同步导入（首屏立即可用，避免多一次网络往返）
@@ -87,6 +88,7 @@ const routes = [
   {
     path: '/settings/navigation',
     name: 'SettingsNavigation',
+    beforeEnter: () => isWindowsClient ? { path: '/settings', replace: true } : true,
     component: Settings,
     props: { activeSection: 'navigation' },
     meta: { showTabBar: false }

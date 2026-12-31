@@ -1,8 +1,16 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
+import { useClipboard } from '@/composables/useClipboard'
+import { useToast } from '@/composables/useToast'
 import ExternalRatings from '@/components/ExternalRatings.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
+const { copyText } = useClipboard()
+const { showToast } = useToast()
+async function copyKeyword(keyword) {
+  showToast(t(await copyText(keyword) ? 'common.copied' : 'common.copy_failed'))
+}
 defineProps([
   'crossSearchKeyword', 'setCrossSearchMode', 'crossSearchMode', 'vn', 'crossSearchGroups',
   'handleCrossSearchClick', 'crossSearchChips', 'pickCrossSearchTitle'
@@ -27,6 +35,12 @@ const showCrossSearch = defineModel('showCrossSearch')
     </button>
     <div v-if="showCrossSearch && crossSearchGroups.length" class="mt-2 space-y-2">
       <ExternalRatings :vn="vn" />
+      <div v-if="isWindowsClient" class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+        <p class="min-w-0 flex-1">{{ t('windows.search_note') }}</p>
+        <button type="button" class="ui-button shrink-0" :disabled="!crossSearchKeyword" @click="copyKeyword(crossSearchKeyword)">
+          <Icon icon="lucide:copy" /> {{ t('windows.copy_keyword') }}
+        </button>
+      </div>
       <!-- 搜索方式：游戏名 / v{id} -->
       <div class="flex flex-wrap items-center gap-1.5 min-w-0">
         <button
@@ -55,6 +69,7 @@ const showCrossSearch = defineModel('showCrossSearch')
             v-for="site in group.sites"
             :key="'inline-' + group.key + '-' + site.name"
             :href="site.url"
+            :title="isWindowsClient ? t('windows.external') : undefined"
             data-cross-search
             target="_blank"
             rel="noopener noreferrer"

@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../windowsClient.js'
 import { getCrossSearchBrowserMode, getTouchGalInAppEnabled, LINK_BROWSER_INAPP, openExternalUrl } from '../browser/linkOpener.js'
 
 /**
@@ -266,6 +267,8 @@ export async function openCrossSearchSite(site, keyword) {
     const recent = JSON.parse(localStorage.getItem(key) || '[]')
     localStorage.setItem(key, JSON.stringify([...new Set([site.name,...recent])].slice(0, 8)))
   } catch { /* optional history */ }
+  // Keep the click synchronous for WebView2's user-initiated new-window handler.
+  if (isWindowsClient) return openExternalUrl(site.url)
   // 跨站搜索有独立设置（默认系统浏览器）
   const mode = getCrossSearchBrowserMode()
   const touchgalForced = site.native === 'touchgal' && getTouchGalInAppEnabled()

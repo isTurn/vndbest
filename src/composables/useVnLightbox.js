@@ -1,5 +1,8 @@
 import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { isWindowsClient } from '../utils/windowsClient.js'
+import { fetchCover } from '../utils/storage/coverCache'
+import { saveFile } from '../utils/saveFile'
 
 const PhotoGallery = registerPlugin('PhotoGallery')
 
@@ -104,14 +107,13 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast })
     }
   }
 
-  // 保存当前截图到手机相册
+  // Windows saves a file. Mobile clients use the native photo gallery.
   const savingImage = ref(false)
   const saveImageToPhone = async () => {
     const url = currentLightboxImageUrl.value
     if (!url || savingImage.value || !canSaveCurrentLightboxImage.value) return
 
-    // 仅在原生平台（Android/iOS）上可用
-    if (!Capacitor.isNativePlatform()) {
+    if (!isWindowsClient && !Capacitor.isNativePlatform()) {
       showToast(t('vn.lightbox.save_not_supported'), 'error')
       return
     }
@@ -119,13 +121,17 @@ export function useVnLightbox({ getImageAction, privacySettings, t, showToast })
     savingImage.value = true
     try {
       const { fileName, mimeType } = getImageSaveInfo(url)
-      await PhotoGallery.saveImage({
-        url,
-        fileName,
-        mimeType
-      })
+      if (isWindowsClient) {
+        const image = await fetchCover(url)
+        if (url !== currentLightboxImageUrl.value || !canSaveCurrentLightboxImage.value) return
+        if (!image) throw new Error('Image unavailable')
+        const windowsName = image.type === 'image/avif' ? fileName.replace(/[.][^.]*$/, '.avif') : fileName
+        await saveFile(windowsName, image, mimeType)
+      } else {
+        await PhotoGallery.saveImage({ url, fileName, mimeType })
+      }
 
-      showToast(t('vn.lightbox.save_success'), 'success')
+      showToast(t(isWindowsClient ? 'windows.save_prompt' : 'vn.lightbox.save_success'), 'success')
     } catch (err) {
       console.error('保存图片失败:', err)
       showToast(t('vn.lightbox.save_failed'), 'error')

@@ -29,6 +29,7 @@ function mount(name, expose, overrides = {}) {
   const noop = () => {}
   const empty = async () => ({ results: [], more: false })
   const mocks = {
+    isWindowsClient: false,
     usePrivateCards,
     ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
     createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, useQuoteTranslations, visibleTraits,

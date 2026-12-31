@@ -1,3 +1,4 @@
+import { isWindowsClient } from './utils/windowsClient.js'
 import { createApp } from 'vue'
 import { configurePrefetch } from './utils/imagePrefetch'
 import { schedule, watchNetwork, wifi } from './utils/network'
@@ -39,7 +40,7 @@ watch(i18n.global.locale, locale => { if (locale === 'zh') void loadDictionaries
 watch(privacySettings, () => { clearCovers().catch(() => {}) }, { deep: true })
 installScheduler(schedule)
 watchNetwork()
-configurePrefetch(() => !options.saver && (!options.wifiImages || wifi.value) && !navigator.connection?.saveData)
+configurePrefetch(() => !options.saver && (isWindowsClient || !options.wifiImages || wifi.value) && !navigator.connection?.saveData)
 watchEffect(() => {
   const root = document.documentElement
   root.classList.toggle('oled', options.black)
@@ -55,26 +56,28 @@ watchEffect(() => {
   root.style.setProperty('--panel-opacity', options.opacity + '%')
   root.style.setProperty('--bg-shade', options.shade / 100)
 })
-document.addEventListener('click', event => {
-  if (options.haptic && event.target.closest?.('button, [role="switch"]')) navigator.vibrate?.(12)
-}, true)
 registerAppIcons()
-// 外链按设置走内置浏览器或系统浏览器（TouchGal 等带 data-native 的链接自己处理）
-installLinkInterceptor()
-// 内置浏览器的登录态落盘（会话 cookie → 持久 cookie），避免重进软件要重新登录
-installCookieKeeper()
-// 内置浏览器打开 vndb.org 时注入中文化脚本（等同内置了「VNDB优先原文和中文化」油猴脚本）
-installTranslatorForInAppBrowser()
-// 内置浏览器工具栏上的「用外部浏览器打开」按钮（点击后把当前页交给系统/自选浏览器）
-installExternalButtonWatcher(openWithSystemBrowser)
-// TouchGal 的外链过渡页（「即将离开…5 秒」）自动跳过
-installRedirectSkipWatcher()
-// SearchGal 只把 ?s= 填进搜索框、不自动搜，内置浏览器里补一次回车
-installSiteSearchWatcher()
-// 中间内容的橡皮筋回弹（只动 ion-content 里的滚动容器，底部 TabBar 不跟着变形）
-installElasticScroll()
-// 接收其他应用分享进来的图片（相册 / QQ 等），自动切到「以图搜作品」并识别
-installSharedImageWatcher(router)
+if (!isWindowsClient) {
+  document.addEventListener('click', event => {
+    if (options.haptic && event.target.closest?.('button, [role="switch"]')) navigator.vibrate?.(12)
+  }, true)
+  // 外链按设置走内置浏览器或系统浏览器（TouchGal 等带 data-native 的链接自己处理）
+  installLinkInterceptor()
+  // 内置浏览器的登录态落盘（会话 cookie → 持久 cookie），避免重进软件要重新登录
+  installCookieKeeper()
+  // 内置浏览器打开 vndb.org 时注入中文化脚本（等同内置了「VNDB优先原文和中文化」油猴脚本）
+  installTranslatorForInAppBrowser()
+  // 内置浏览器工具栏上的「用外部浏览器打开」按钮（点击后把当前页交给系统/自选浏览器）
+  installExternalButtonWatcher(openWithSystemBrowser)
+  // TouchGal 的外链过渡页（「即将离开…5 秒」）自动跳过
+  installRedirectSkipWatcher()
+  // SearchGal 只把 ?s= 填进搜索框、不自动搜，内置浏览器里补一次回车
+  installSiteSearchWatcher()
+  // 中间内容的橡皮筋回弹（只动 ion-content 里的滚动容器，底部 TabBar 不跟着变形）
+  installElasticScroll()
+  // 接收其他应用分享进来的图片（相册 / QQ 等），自动切到「以图搜作品」并识别
+  installSharedImageWatcher(router)
+}
 
 // 根据 .env 中的 VITE_VCONSOLE 环境变量决定是否启用 vConsole 调试面板
 if (import.meta.env.VITE_VCONSOLE === 'true') {

@@ -17,6 +17,7 @@ function load(path, names, bindings = {}) {
     .replace(/^export default .*$/gm, '')
     .replace(/^export /gm, '')
   const context = vm.createContext({
+    isWindowsClient: false,
     console: { warn() {}, error() {} }, AbortController, URLSearchParams, Date: FixedDate,
     setTimeout: () => 1, clearTimeout() {}, ...bindings,
   })

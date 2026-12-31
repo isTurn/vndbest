@@ -1,3 +1,4 @@
+import { coverRequestUrl } from '../windowsClient.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { getImageNsfwLevel, getDetailAction } from '../../composables/usePrivacy.js'
 import { archive, changeBooks } from './localArchive.js'
@@ -28,7 +29,7 @@ async function coverBlob(url, signal) {
     blob = new Blob([bytes], { type: r.headers['Content-Type'] || r.headers['content-type'] || 'image/jpeg' })
   } else {
     const timeout = AbortSignal.timeout(15000)
-    const response = await fetch(url, {
+    const response = await fetch(coverRequestUrl(url), {
       signal: AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,
       redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer'
     })

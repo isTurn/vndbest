@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { ref, watch, onUnmounted } from 'vue'
 import { CapacitorHttp } from '@capacitor/core'
 import { readLinks, siteNames } from '@/utils/collection/linkedEntries'
@@ -23,7 +24,7 @@ async function load(row) {
   const owner = captureAccountScope()
   row.busy = true
   try {
-    const summary = await externalDetails(row, CapacitorHttp, location.hostname === 'vndbest.localhost')
+    const summary = await externalDetails(row, CapacitorHttp, isWindowsClient)
     if (visit !== generation || !isCurrentAccountScope(owner)) return
     row.summary = summary
   } catch { row.summary = w('查询失败，可点站名打开原站','Unavailable. Open site for details','取得失敗。元のサイトで確認してください') }

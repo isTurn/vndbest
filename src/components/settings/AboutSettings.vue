@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useWords } from '@/composables/useWords'
@@ -16,10 +17,14 @@ defineProps([
     <section class="settings-card settings-span identity">
       <img src="/favicon.png" alt="" />
       <div class="version" data-setting="settings.about.version">
-        <h2>VNDB</h2>
+        <h2>{{ isWindowsClient ? 'VNDBest · Windows x64' : 'VNDB' }}</h2>
         <span>{{ t('settings.about.version') }} {{ APP_VERSION }}</span>
       </div>
-      <div class="updates">
+      <a v-if="isWindowsClient" class="settings-action settings-primary" data-setting="windows.releases"
+        :href="REPO_URL + '/releases/latest'" target="_blank" rel="noopener noreferrer">
+        {{ t('windows.releases') }} <Icon icon="lucide:external-link" />
+      </a>
+      <div v-else class="updates">
         <button class="settings-action settings-primary" data-setting="settings.about.check_update"
           :disabled="updateState === 'checking'" @click="checkForUpdate">
           <Icon icon="lucide:refresh-cw" :class="{ 'animate-spin': updateState === 'checking' }" />
@@ -51,7 +56,7 @@ defineProps([
 
     <section class="settings-card" data-setting="settings.about.credits">
       <h2 class="settings-title"><Icon icon="lucide:heart" />{{ t('settings.about.credits') }}</h2>
-      <p class="settings-note">{{ t('settings.about.credits_note') }}</p>
+      <p v-if="!isWindowsClient" class="settings-note">{{ t('settings.about.credits_note') }}</p>
       <a v-for="credit in THIRD_PARTY_CREDITS" :key="credit.url" :href="credit.url"
         class="settings-row" target="_blank" rel="noopener noreferrer">
         <span class="body">

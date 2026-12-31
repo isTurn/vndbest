@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import DescriptionView from '@/components/DescriptionView.vue'
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -228,7 +229,7 @@ async function loadProducerPage(force = false) {
 
 function toggleInfo() {
   infoExpanded.value = !infoExpanded.value
-  if (infoExpanded.value && !pageInfo.value && !pageLoading.value) {
+  if (!isWindowsClient && infoExpanded.value && !pageInfo.value && !pageLoading.value) {
     loadProducerPage(false)
   }
 }
@@ -444,7 +445,11 @@ const getProducerTypeLabel = (type) => {
           <div class="flex items-start gap-2">
             <span class="w-16 shrink-0 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">{{ t('producer.relations') }}</span>
             <div class="min-w-0 flex-1 space-y-1.5">
-              <div v-if="pageLoading" class="flex items-center gap-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
+              <a v-if="isWindowsClient" :href="'https://vndb.org/' + producer.id" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs text-[var(--accent-ink)]">
+                {{ t('windows.relations') }} <Icon icon="lucide:external-link" />
+              </a>
+              <div v-else-if="pageLoading" class="flex items-center gap-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
                 <Icon icon="lucide:loader-2" class="h-3 w-3 animate-spin" />
                 {{ t('producer.relations_loading') }}
               </div>

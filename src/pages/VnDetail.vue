@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { vCoverTint } from '@/utils/coverTint'
 import SiteSearch from '@/components/detail/SiteSearch.vue'
 import RelatedNovels from '@/components/detail/RelatedNovels.vue'
@@ -331,7 +332,7 @@ const toggleTagCategory = (category) => {
 // 从 releases 数据中提取所有封面图（保留原始 image 对象用于隐私过滤）
 const allCovers = computed(() => {
   const list = []
-  
+
   // 1. 主视觉封面图
   if (vn.value?.image?.url) {
     list.push({
@@ -357,7 +358,7 @@ const allCovers = computed(() => {
           if (img.type === 'pkgside') label = t('vn.cover_pkgside')
           if (img.type === 'pkgmed') label = t('vn.cover_pkgmed')
           if (img.type === 'dig') label = t('vn.cover_dig')
-          
+
           list.push({
             url: img.url,
             thumbnail: img.thumbnail,
@@ -543,7 +544,7 @@ const loadVnDetail = async (id) => {
       statsData.value = getCachedVnStats(id)
       statsError.value = ''
       statsLoadedFor.value = statsData.value ? id : ''
-      
+
       // 并发异步加载其余所有子选项卡数据，加快响应时间
       expandedReleaseGroups.value = new Set()
       relationsSectionOpen.value = false
@@ -715,7 +716,7 @@ const loadStats = async (id, force = false) => {
 
 // 切到「统计」页时才去抓（避免进详情页就开隐藏 WebView）
 watch(activeTab, (tab) => {
-  if (tab === 'stats' && vn.value?.id) loadStats(vn.value.id)
+  if (!isWindowsClient && tab === 'stats' && vn.value?.id) loadStats(vn.value.id)
   if (tab === 'similar' && vn.value?.id) loadSimilar()
 })
 
@@ -1149,6 +1150,16 @@ onUnmounted(stopAccountScope)
           :similarLoading="similarLoading" :similarError="similarError" :loadSimilar="loadSimilar"
           :similarVns="similarVns" :detailText="detailText" :translateTagName="translateTagName" />
         <!-- 9. 用户统计 Tab：评分分布柱状图 -->
+        <section v-else-if="isWindowsClient && activeTab === 'stats'" class="space-y-3 text-sm">
+          <div class="flex flex-wrap gap-4">
+            <span v-if="vn.rating">{{ t('vn.stats.average') }} · <strong>{{ (vn.rating / 10).toFixed(2) }}</strong></span>
+            <span v-if="vn.votecount != null">{{ t('vn.stats.votes') }} · <strong>{{ vn.votecount }}</strong></span>
+            <span v-if="formattedVote != null">{{ t('vn.stats.user_vote') }} · <strong>{{ formattedVote.toFixed(1) }}</strong></span>
+          </div>
+          <a class="ui-button" :href="'https://vndb.org/' + vn.id" target="_blank" rel="noopener noreferrer">
+            {{ t('windows.stats') }} <Icon icon="lucide:external-link" />
+          </a>
+        </section>
         <VoteChart v-else-if="activeTab === 'stats'" :stats-data="statsData" :stats-loading="statsLoading"
           :stats-error="statsError" :collection-entry="collectionEntry" @reload="reloadStats" />
         <div v-if="['releases', 'covers'].includes(activeTab) && activeReleasePage.more" class="text-center space-y-2 text-xs">
@@ -1187,7 +1198,7 @@ onUnmounted(stopAccountScope)
       :clearVote="clearVote" :setVote="setVote" :saveEditForm="saveEditForm" :editSaving="editSaving"
       v-model:hoverVote="hoverVote" />
     <!-- 游戏时长填写小卡（与收藏信息弹窗同形态） -->
-    <LengthVoteModal v-if="showLengthVote"
+    <LengthVoteModal v-if="showLengthVote" :local-only="isWindowsClient"
       v-model:show="showLengthVote"
       :vn-id="vn?.id || ''"
       :releases="releases"

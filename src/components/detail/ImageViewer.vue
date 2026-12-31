@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { computed, nextTick, ref, watch, onUnmounted } from 'vue'
 import { useOverlay } from '@/composables/useOverlay'
@@ -45,7 +46,7 @@ watch([() => props.showImageLightbox, () => props.lightboxImageIndex, prefetch, 
     cancelPrefetch(owner)
     return
   }
-  const urls = options.hdWifi && !wifi.value ? [] : props.lightboxImagesList.slice(index + 1, index + 1 + count).filter(visible).map(item => item.url)
+  const urls = !isWindowsClient && options.hdWifi && !wifi.value ? [] : props.lightboxImagesList.slice(index + 1, index + 1 + count).filter(visible).map(item => item.url)
   prefetchImages(urls, { replace: true, owner })
   await nextTick()
   thumbnails.value?.children[index]?.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -95,7 +96,7 @@ function pan(event) {
         <template v-if="!immersive">
           <button :aria-label="w('复制图片链接','Copy image link','リンクをコピー')" :disabled="!canSaveCurrentLightboxImage" @click="copy"><Icon icon="lucide:copy" /></button>
           <button v-if="shareAvailable" :aria-label="w('分享图片链接','Share image link','リンクを共有')" :disabled="!canSaveCurrentLightboxImage" @click="share"><Icon icon="lucide:share-2" /></button>
-          <button v-if="Capacitor.isNativePlatform()" :aria-label="w('保存图片','Save image','画像を保存')" @click="saveImageToPhone" :disabled="savingImage || !canSaveCurrentLightboxImage">
+          <button v-if="isWindowsClient || Capacitor.isNativePlatform()" :aria-label="w('保存图片','Save image','画像を保存')" @click="saveImageToPhone" :disabled="savingImage || !canSaveCurrentLightboxImage">
             <Icon :icon="savingImage ? 'lucide:loader' : 'lucide:download'" :class="{ 'animate-spin': savingImage }" />
           </button>
         </template>

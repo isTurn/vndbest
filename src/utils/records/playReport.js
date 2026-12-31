@@ -1,3 +1,4 @@
+import { coverRequestUrl } from '../windowsClient.js'
 import { preferredTitle } from '../title.js'
 import { localDay, totalTime, validDay } from '../../composables/usePlayLog.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
@@ -166,7 +167,7 @@ async function posterImage(item, isCurrent) {
       } else {
         controller = new AbortController()
         const blob = await within((async () => {
-          const response = await fetch(url, { signal: controller.signal })
+          const response = await fetch(coverRequestUrl(url), { signal: controller.signal })
           return response.ok ? response.blob() : null
         })(), 15000)
         if (!blob || !isCurrent()) return null

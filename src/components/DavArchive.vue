@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { computed, ref, reactive, onBeforeUnmount, watch } from 'vue'
 import { archiveActive, connect, disconnect, rememberConnection, forgetConnection, listVersions, readVersion, removeVersion, versions, uploadVersion, archiveSettings, uploading, versionInfo, lastUpload, pack, unpack, syncing, syncState, syncDav } from '@/utils/sync/davArchive'
 import { useWords } from '@/composables/useWords'
@@ -145,7 +146,7 @@ async function decrypt(event) {
           {{ w('设备名（英文、数字、_、-）','Device ID (A–Z, 0–9, _, -)','端末名（英数字、_、-）') }}
           <input v-model="config.device" maxlength="36" />
         </label>
-        <label><input type="checkbox" v-model="config.wifi" /> {{ w('仅 Wi-Fi','Wi-Fi only','Wi-Fi のみ') }}</label>
+        <label v-if="!isWindowsClient"><input type="checkbox" v-model="config.wifi" /> {{ w('仅 Wi-Fi','Wi-Fi only','Wi-Fi のみ') }}</label>
         <label><input type="checkbox" v-model="config.twoWay" /> {{ w('自动双向同步收藏与独立游玩日志','Automatically sync favorites and private play logs both ways','お気に入りと専用プレイ記録を自動で双方向同期') }}</label>
         <p v-if="config.twoWay" class="ui-note">{{ w('前台每分钟检查，首次合并两端数据。删除或冲突需确认。共享日志和自建文件夹不参与。服务端须支持 If-Match 并公开强 ETag。','Checks every minute in the foreground. First sync combines both libraries. Deletions and conflicts require review. Shared logs and custom folders stay local. Requires If-Match and exposed strong ETags.','フォアグラウンドで毎分確認し、初回は両端末のデータを統合します。削除・競合は要確認。共有記録と自作フォルダーは対象外。If-Match 対応と強い ETag の公開が必要です。') }}</p>
         <p v-if="config.twoWay && !config.secret" class="description-error">{{ w('未设口令，收藏、笔记及日志将以明文上传。','Without a passphrase favorites, notes and logs will be uploaded in plain text.','パスフレーズがないため、お気に入り・メモ・記録は平文で送信されます。') }}</p>
@@ -164,7 +165,7 @@ async function decrypt(event) {
         <button class="action" @click="run(start)">{{ w('连接并检查版本','Connect and check versions','接続と履歴の確認') }}</button>
       </template>
       <template v-else-if="archiveSettings">
-        <p class="ui-note">{{ archiveSettings.device }} · {{ encryption(archiveSettings.encrypted) }} {{ archiveSettings.wifi ? ' · Wi-Fi' : '' }}</p>
+        <p class="ui-note">{{ archiveSettings.device }} · {{ encryption(archiveSettings.encrypted) }} {{ !isWindowsClient && archiveSettings.wifi ? ' · Wi-Fi' : '' }}</p>
         <DavSync v-if="archiveSettings.twoWay" />
         <p v-if="lastUpload" class="ui-note">{{ w('最近备份','Last backup','前回のバックアップ') }} · {{ when(lastUpload) }}</p>
         <p v-if="archiveSettings.interval" class="ui-note">{{ w('下次定期备份','Next scheduled backup','次回バックアップ') }} · {{ lastUpload ? when(lastUpload + archiveSettings.interval*60000) : w('连接后','On connection','接続時') }}</p>

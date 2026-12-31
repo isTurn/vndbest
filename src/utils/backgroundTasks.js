@@ -1,3 +1,4 @@
+import { isWindowsClient } from './windowsClient.js'
 import { useFollowing } from '../composables/useFollowing'
 import { runTask, refreshTaskStatus } from './taskStatus'
 import { exclusiveBackup } from './androidMaintenance.js'
@@ -52,10 +53,10 @@ export function startTasks(router) {
           return !following.failed.value && !following.storageError.value
         })
       }
-      if (options.offlineAuto && wifi.value) {
+      if (options.offlineAuto && (isWindowsClient || wifi.value)) {
         await execute('offline', 86400000, async () => {
           const copies = await bookTimestamps(scope.environment)
-          if (!wifi.value || !isCurrentAccountScope(scope)) return null
+          if ((!isWindowsClient && !wifi.value) || !isCurrentAccountScope(scope)) return null
           if (!await enqueueOffline(copies.filter(row => isBookStale(row.saved)).map(row => row.id))) return null
         })
       }

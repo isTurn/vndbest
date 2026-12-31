@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../utils/windowsClient.js'
 import { options } from '../utils/storage/options'
 import { wifi } from '../utils/network'
 import { diskCover } from '../utils/storage/coverCache'
@@ -128,7 +129,7 @@ export function useImageLoader() {
     }
     const fallback = thumbFallback(src)
     const use = fallback && fallback !== src && failedSrc[key] === src ? fallback : src
-    const restricted = options.wifiImages && !wifi.value && use.startsWith('https://')
+    const restricted = !isWindowsClient && options.wifiImages && !wifi.value && use.startsWith('https://')
     currentSrc[key] = use
     if (!cacheable) return restricted ? '' : use
     return resolveCover(use, restricted)

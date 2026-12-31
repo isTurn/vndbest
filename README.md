@@ -63,7 +63,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 - **分类与筛选**　可搜索作品、版本、会社、职员、角色、标签和特征。作品可按标签组合、评分、票数、时长、发售时间和语言筛选。保存条件后可从首页复用，或开启新增结果提醒。
 - **以图搜作品**　在搜索页选择封面或截图，也可从 Android 相册分享图片。所选服务会收到图片。AnimeTrace 识别作品名后，应用再查询 VNDB。SearchBox 可返回作品和角色资料。
 - **跨站搜索**　内置 38 个站点，可切换原文、中文名、罗马音或作品编号。在「设置 → 偏好与数据 → 跨站搜索源」中可置顶、排序或停用站点。自定义搜索地址须使用 HTTPS 并包含 `{q}`，例如 `https://example.org/search?q={q}`。
-- **内置浏览器**　支持保留登录状态、将 VNDB 网页中文化，以及把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。
+- **Android 内置浏览器**　支持保留登录状态、将 VNDB 网页中文化，以及把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。Windows 源码统一使用系统默认浏览器，详细差异见 [Windows 客户端说明](docs/windows-client.md)。
 
 ### 作品对比与汉化追踪
 
@@ -92,13 +92,13 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 ### 游玩记录
 
-在作品详情启动计时器，或按日期补录时长。每条路线都可记录进度、评分和笔记。通知栏计时控制可在「偏好与数据 → 隐私与提醒」中开启。向 VNDB 提交时长投票还需在内置浏览器中登录对应账号，API Token 无法替代网页登录。
+在作品详情启动计时器，或按日期补录时长。每条路线都可记录进度、评分和笔记。Android 的通知栏计时控制可在「偏好与数据 → 隐私与提醒」中开启。Android 向 VNDB 提交时长投票还需在内置浏览器中登录对应账号，API Token 无法替代网页登录。当前 Windows 源码保留本地时长填写，网页投票通过默认浏览器单独完成。
 
 「游玩统计」默认使用本地数据，可按需勾选「合并 VNDB 游戏库」。年度报告中，**通关数按通关日期统计，评分优先按评分日期统计**，没有评分日期时才用通关日期。同一作品有有效的每日时长日志时，统计不会再叠加该作的时长投票。支持查看跨年趋势、会社和主创偏好，导出年度十佳长图，或按月、季度和自选日期生成报告。
 
 ### 离线与备份
 
-**离线阅读**　从首页「离线库」批量保存作品，可选角色、发行版本和封面。离线时仍能搜索已保存的资料、编辑本地收藏，联网后再核对同步。开启自动更新后，应用会在前台连接 Wi-Fi 时检查保存已满 30 天的资料。
+**离线阅读**　从首页「离线库」批量保存作品，可选角色、发行版本和封面。离线时仍能搜索已保存的资料、编辑本地收藏，联网后再核对同步。开启自动更新后，移动端会在前台连接 Wi-Fi 时检查保存已满 30 天的资料。当前 Windows 源码在应用打开且联网时检查，也支持有线网络。
 
 **本地存储**　大份收藏、文件夹和游玩日志自动迁移到 IndexedDB。小记录保留原存储格式。旧客户端无法直接读取迁移后的索引，升级前和回退旧版前请先导出完整备份。不要单独清除站点数据库。
 
@@ -245,7 +245,7 @@ dotnet build desktop/VNDBest.csproj -c Release
 
 需要 Windows x64 安装包时，在仓库根目录运行 `npm run package:windows`。脚本会构建网页，使用本项目目录下的 WiX 和系统自带的 tar.exe，在 `desktop/bin/packages/` 生成 MSI、免安装 ZIP 和 SHA-256 校验文件。首次打包需联网获取工具和运行时。两种包均包含 .NET 运行时，仍需系统具备 WebView2。MSI 安装到 Program Files 并创建桌面和开始菜单快捷方式，需要管理员权限。ZIP 应完整解压后再运行 VNDBest.exe。卸载或删除程序目录不会删除个人资料。
 
-客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。
+客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统默认浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。当前源码提供 Windows 发布页入口，使用原生另存为窗口导出文件，并隐藏依赖内置浏览器的操作。功能差异和代码入口见 [Windows 客户端说明](docs/windows-client.md)。
 
 ### 构建 Android APK
 
@@ -323,11 +323,36 @@ Windows 安装包和免安装版的 SHA-256 可在[校验文件](https://github.
 
 本项目 fork 自 [Cyancat000/vndbest](https://github.com/Cyancat000/vndbest)，由 [isTurn](https://github.com/isTurn/vndbest) 与 [Hatsube01](https://github.com/Hatsube01) 继续维护和发布。作品资料来自 VNDB 及其贡献者。使用数据前请阅读 [VNDB 数据许可](https://vndb.org/d17#4)。
 
-| 第三方资源 | 用途 |
-| --- | --- |
-| [VNDB优先原文和中文化 v5.0.1](https://greasyfork.org/zh-CN/scripts/442355) | 内置浏览器中的 VNDB 中文界面 |
-| [VNDBTranslatorLib v5.0.0](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 中文化脚本使用的翻译词典 |
-| [VNDB跨站搜索 v2.8.0](https://sleazyfork.org/zh-CN/scripts/600569) | 跨站搜索的站点与搜索规则来源 |
+### 第三方脚本与数据
+
+下表区分仓库集成版本与本次核对的上游版本。脚本副本保存在 [scripts/vendor](scripts/vendor)，集成版本对应当前源码。
+
+| 第三方资源 | 仓库集成版本 | 上游当前版本 | 用途及适用范围 | 上游许可 |
+| --- | --- | --- | --- | --- |
+| [VNDB优先原文和中文化](https://greasyfork.org/zh-CN/scripts/442355) | 5.0.1 | 5.0.2 | Android 内置浏览器中的 VNDB 网页中文化，Windows 不注入该脚本 | GPL-3.0 |
+| [VNDBTranslatorLib](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 5.0.0 | 5.0.1 | 上述网页中文化脚本使用的词典 | MIT |
+| [VNDB跨站搜索](https://sleazyfork.org/zh-CN/scripts/600569) | 2.8.0 | 2.9.0 | 跨站搜索站点和规则来源。Windows 保留搜索链接，Android 另有内置网页脚本适配 | MIT |
+
+网页中文化与应用内的简介、摘录翻译分别实现。Windows 保留应用内翻译能力。脚本的上游更新不会自动进入应用，升级时需核对规则、重新生成打包脚本并验证兼容性。
+
+### 框架与插件
+
+版本以 [package-lock.json](package-lock.json) 和 [Windows 工程](desktop/VNDBest.csproj) 的锁定依赖为准。
+
+| 组件 | 当前版本 | 用途及适用范围 |
+| --- | --- | --- |
+| [Vue](https://github.com/vuejs/core) / [Ionic Vue](https://github.com/ionic-team/ionic-framework) | 3.5.35 / 8.8.10 | 共用界面和页面导航 |
+| [Capacitor](https://github.com/ionic-team/capacitor) | 8.4.0 | 移动客户端原生桥接，Windows 使用独立的 .NET 宿主 |
+| [Capgo InAppBrowser](https://github.com/Cap-go/capacitor-inappbrowser) | 8.6.13 | Android 内置浏览器、工具栏和页面注入，Windows 不启用。仓库维护配套 Android 补丁 |
+| [Capacitor App](https://github.com/ionic-team/capacitor-plugins/tree/main/app) | 8.1.0 | 移动端应用生命周期监听 |
+| [Capacitor Network](https://github.com/ionic-team/capacitor-plugins/tree/main/network) | 8.0.2 | 网络状态监听，网页实现用于 Windows，移动端 Wi-Fi 限制独立处理 |
+| [Capacitor Local Notifications](https://github.com/ionic-team/capacitor-plugins/tree/main/local-notifications) / [Status Bar](https://github.com/ionic-team/capacitor-plugins/tree/main/status-bar) | 8.3.2 / 8.0.2 | Android 通知与状态栏适配，Windows 不启用对应原生功能 |
+| [Microsoft WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) | SDK 1.0.3537.50 | Windows 本地应用界面的渲染和宿主集成。运行时由系统提供，外部网页使用默认浏览器 |
+| [OpenCC JavaScript](https://github.com/nk2028/opencc-js) | 1.4.2 | 简繁界面转换 |
+| [Iconify Vue](https://github.com/iconify/iconify) | 5.0.1 | 界面图标，图标数据随应用打包 |
+| [idb](https://github.com/jakearchibald/idb) / [Fuse.js](https://github.com/krisk/Fuse) | 8.0.4 / 7.5.0 | IndexedDB 存储与本地模糊搜索 |
+
+文件保存、图片相册、外部浏览器选择、Cookie 持久化、分享接收及 Android 设备设置还使用项目自行维护的原生插件，源码位于 [android/app/src/main/java](android/app/src/main/java)。Windows 的文件保存由桌面宿主实现，其他端差异见 [Windows 客户端说明](docs/windows-client.md)。
 
 ## 许可证
 

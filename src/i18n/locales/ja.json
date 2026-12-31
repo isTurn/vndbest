@@ -1,4 +1,19 @@
 {
+  "windows": {
+    "search_note": "既定のブラウザーで開きます。一部のサイトではキーワードを貼り付けて検索してください。",
+    "copy_keyword": "キーワードをコピー",
+    "save_prompt": "保存ダイアログで保存先を選択してください",
+    "about": "Windows 版の情報、ダウンロード、プロジェクト",
+    "releases": "Windows 版のリリース",
+    "background": "PC の画像をウィンドウ全体の背景に設定します。",
+    "length_hint": "この PC にプレイ時間を記録",
+    "length_note": "保存先はこの PC です。VNDB への投票はブラウザーで別途入力してください。",
+    "vote": "VNDB で時間を投票",
+    "votes": "公開プレイ時間を見る",
+    "relations": "VNDB で関連会社を見る",
+    "stats": "VNDB で評価分布を見る",
+    "external": "既定のブラウザーで開く"
+  },
   "common": {
     "reveal_image": "画像を表示",
     "reveal_card": "カードを表示",

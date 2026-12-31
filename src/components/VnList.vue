@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -486,7 +487,7 @@ watch(
     const ids = list.filter(it => !Array.isArray(it?.labels)).map(it => it?.id || it?.vn?.id).filter(Boolean)
     if (ids.length) preloadStatuses(ids)
     // 游玩时长存在本地缓存里，登录后后台批量拉一次（6 小时冷却），拉完自动重渲染
-    if (localStorage.getItem('vndb_api_token')) ensureAllMyLengthVotes().catch(() => {})
+    if (!isWindowsClient && localStorage.getItem('vndb_api_token')) ensureAllMyLengthVotes().catch(() => {})
   },
   { immediate: true }
 )

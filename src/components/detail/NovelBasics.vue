@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import LanguageFlag from '@/components/LanguageFlag.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
@@ -58,7 +59,7 @@ defineProps([
     type="button"
     @click="openLengthVote"
     class="inline-flex w-fit flex-col items-start gap-0.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-left text-neutral-800 dark:text-neutral-200 transition hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-    :title="t('vn.length_vote_hint')"
+    :title="t(isWindowsClient ? 'windows.length_hint' : 'vn.length_vote_hint')"
   >
     <span class="inline-flex items-center gap-1">
       <span>{{ lengthDisplay }}</span>

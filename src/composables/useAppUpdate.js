@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../utils/windowsClient.js'
 import { ref, computed } from 'vue'
 
 export const APP_VERSION = '1.3.0'
@@ -73,7 +74,7 @@ export function useAppUpdate() {
   })
 
   function checkForUpdate() {
-    if (globalThis.location?.hostname === 'vndbest.localhost') return Promise.resolve({ hasUpdate: false })
+    if (isWindowsClient) return Promise.resolve({ hasUpdate: false })
     if (pendingUpdate) return pendingUpdate
     updateState.value = 'checking'
     const controller = new AbortController()

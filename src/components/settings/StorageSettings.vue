@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import StorageOverview from '@/components/StorageOverview.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
@@ -21,7 +22,7 @@ defineProps([
           {{ w('管理备份','Manage backups','バックアップを管理') }}<Icon icon="lucide:chevron-right" />
         </router-link>
       </section>
-      <section class="settings-card" data-setting="settings.storage.refresh_playtime">
+      <section v-if="!isWindowsClient" class="settings-card" data-setting="settings.storage.refresh_playtime">
         <h2 class="settings-title"><Icon icon="lucide:clock" />{{ t('settings.storage.refresh_playtime') }}</h2>
         <p class="settings-note">{{ t('settings.storage.refresh_playtime_desc') }}</p>
         <button type="button" class="settings-action" :disabled="isRefreshingPlaytime" @click="handleRefreshPlaytime">

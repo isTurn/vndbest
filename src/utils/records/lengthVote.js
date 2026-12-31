@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../windowsClient.js'
 /**
  * 游戏时长（length vote）的填写与同步。
  *
@@ -92,7 +93,7 @@ export function getLengthVote(vnId) {
 
 // The sync center only needs the pending summary, not notes or remote records.
 export function listLengthDrafts(scope = captureAccountScope()) {
-  if (!isCurrentAccountScope(scope)) return []
+  if (isWindowsClient || !isCurrentAccountScope(scope)) return []
   return Object.entries(readAll(scope))
     .filter(([id, entry]) => /^v[1-9]\d*$/.test(id) && isLengthVoteDirty(entry))
     .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)

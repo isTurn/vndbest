@@ -1,8 +1,9 @@
+import { isWindowsClient } from '../utils/windowsClient.js'
 /**
  * VNDB API v2 (Kana) 客户端封装
  * 接口文档请参考 `docs/vndb-api-kana.md`
  */
- 
+
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { cacheManager, CACHE_TTL } from '@/utils/storage/cacheManager'
 import { similarWorks } from '@/utils/recommend'
@@ -28,7 +29,7 @@ const DEV_SANDBOX_PROXY = '/api/vndb-sandbox'
 function getEndpoint() {
   const useSandbox = requireApiEnvironment()
   const isDev = import.meta.env.DEV
-  if (isDev || globalThis.location?.hostname === 'vndbest.localhost') {
+  if (isDev || isWindowsClient) {
     return useSandbox ? DEV_SANDBOX_PROXY : DEV_PROXY
   }
   return useSandbox ? SANDBOX_URL : BASE_URL

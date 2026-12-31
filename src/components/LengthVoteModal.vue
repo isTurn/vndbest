@@ -1,7 +1,7 @@
 <template>
   <AppSheet :open="show" :title="t('vn.length_vote.title')" @close="close">
 <!-- 两个 Tab：我的填写 / 大家的投票 -->
-          <div class="px-4 pb-2">
+          <div v-if="!localOnly" class="px-4 pb-2">
             <div class="flex items-center gap-1 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
               <button
                 v-for="tab in tabs"
@@ -46,7 +46,7 @@
 
             <button v-if="needsWebLogin" type="button" :disabled="loginOpening || syncing || mineLoading" @click="openWebLogin" class="text-xs text-blue-600 dark:text-blue-400 underline disabled:opacity-50">{{ t('vn.length_vote.web_login') }}</button>
 
-            <div v-if="pending || conflict || formEdited" role="status" class="rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            <div v-if="!localOnly && (pending || conflict || formEdited)" role="status" class="rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
               {{ conflict ? '服务器记录与草稿不同，已保留你的修改。同步会提交当前草稿。' : (formEdited ? '有未保存的修改；远程刷新不会覆盖当前填写。' : '本地草稿待同步，远程刷新不会覆盖。') }}
             </div>
 
@@ -86,7 +86,7 @@
             </div>
 
             <!-- 投票类型：标题在左，分段切换按钮在右（与阅读速度同一套样式） -->
-            <div class="space-y-1">
+            <div v-if="!localOnly" class="space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <label class="shrink-0 text-xs font-medium text-neutral-500 dark:text-neutral-400">{{ t('vn.length_vote.vote_type') }}</label>
                 <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-700/60 p-0.5">
@@ -229,7 +229,17 @@
             <p v-if="feedback" class="text-[11px] leading-relaxed" :class="feedbackType === 'error' ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'">
               {{ feedback }}
             </p>
-            <p class="text-[10px] leading-relaxed text-neutral-400 dark:text-neutral-500">{{ t('vn.length_vote.sync_hint') }}</p>
+            <div v-if="localOnly" class="space-y-2 text-xs text-[var(--muted)]">
+              <p>{{ t('windows.length_note') }}</p>
+              <div class="flex flex-wrap gap-3 text-[var(--accent-ink)]">
+                <a v-for="[path, label] in [['lengthvote', 'vote'], ['lengthvotes', 'votes']]" :key="path"
+                  :href="'https://vndb.org/' + vnId + '/' + path" target="_blank" rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1">
+                  {{ t('windows.' + label) }} <Icon icon="lucide:external-link" />
+                </a>
+              </div>
+            </div>
+            <p v-else class="text-[10px] leading-relaxed text-neutral-400 dark:text-neutral-500">{{ t('vn.length_vote.sync_hint') }}</p>
           </div>
 
           <!-- ========== Tab 2：大家的投票 ========== -->
@@ -319,6 +329,7 @@
               class="px-3 py-2 text-sm font-medium rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition disabled:opacity-50 cursor-pointer"
             >{{ t('vn.length_vote.save') }}</button>
             <button
+              v-if="!localOnly"
               @click="sync"
               :disabled="syncing || saving"
               class="px-3 py-2 text-sm font-medium text-white dark:text-neutral-900 bg-neutral-900 dark:bg-neutral-100 hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-lg transition disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
@@ -356,6 +367,7 @@ const props = defineProps({
   vnId: { type: String, default: '' },
   releases: { type: Array, default: () => [] },
   communityText: { type: String, default: '' },
+  localOnly: Boolean,
   beforeSync: { type: Function, default: null }
 })
 
@@ -680,7 +692,7 @@ watch(
     mineErrorCode.value = syncErrorCode.value = ''
     remoteReleases.value = []
     resetForm(true)
-    loadMine()
+    if (!props.localOnly) loadMine()
   },
   { immediate: true }
 )
@@ -749,6 +761,7 @@ function validate() {
     feedbackType.value = 'error'
     return false
   }
+  if (props.localOnly) return true
   if (!form.value.rid.length) {
     feedback.value = t('vn.length_vote.releases_required')
     feedbackType.value = 'error'

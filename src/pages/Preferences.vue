@@ -1,10 +1,11 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { computed, ref } from 'vue'
 import { IonContent, IonPage, onIonViewWillEnter } from '@ionic/vue'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Icon } from '@iconify/vue'
 import { useRoute } from 'vue-router'
-import { preferenceGroups } from '@/utils/preferenceGroups'
+import { preferenceGroups, preferenceAvailable } from '@/utils/preferenceGroups'
 import { Capacitor } from '@capacitor/core'
 import AndroidPreferences from '@/components/AndroidPreferences.vue'
 import AppearanceSample from '@/components/AppearanceSample.vue'
@@ -31,7 +32,7 @@ const { themeMode } = useTheme()
 const size = ref(null)
 const query = ref('')
 const changedOnly = ref(false)
-const modified = computed(() => Object.keys(defaults).filter(key => options[key] !== defaults[key]))
+const modified = computed(() => Object.keys(defaults).filter(key => preferenceAvailable(key) && options[key] !== defaults[key]))
 const keyword = computed(() => simplifiedQuery(query.value.trim()).toLowerCase())
 const matches = text => !keyword.value || simplifiedQuery(text).toLowerCase().includes(keyword.value)
 const tools = computed(() => {
@@ -62,7 +63,10 @@ const hints = computed(() => ({
   shade: w('调暗自定义背景，让前景文字更清晰。','Dims the custom background to keep text readable.','カスタム背景を暗くして文字を読みやすくします。'),
   coverTint: w('从作品封面提取柔和的详情页背景色。','Uses a subtle color from the cover on the details page.','表紙の色を作品詳細の背景に反映します。'),
   journalPrivate: w('默认日志由本机账号共享。切换只改变显示范围，不会搬移已有记录。','Journals are shared on this device by default. Switching changes the visible scope without moving records.','通常は端末内で記録を共有します。切替時に既存データは移動しません。'),
-  offlineAuto: w('连接 Wi-Fi 时检查超过 30 天的离线资料。Android 可另行开启后台更新。','Checks copies older than 30 days on Wi-Fi. Android background refresh is optional.','Wi-Fi 接続時に30日以上前の資料を確認します。Android ではバックグラウンド更新も設定できます。'),
+  offlineAuto: isWindowsClient
+    ? w('应用打开且已联网时，检查超过 30 天的离线资料。关闭应用后停止。','Checks copies older than 30 days while the app is open and online. Stops when the app closes.','起動中かつオンラインの間、30日以上前の資料を確認します。終了後は停止します。')
+    : w('连接 Wi-Fi 时检查超过 30 天的离线资料。Android 可另行开启后台更新。','Checks copies older than 30 days on Wi-Fi. Android background refresh is optional.','Wi-Fi 接続時に30日以上前の資料を確認します。Android ではバックグラウンド更新も設定できます。'),
+  alerts: isWindowsClient ? w('更新结果显示在应用内消息中，关闭应用后停止检查。','Updates appear in app messages. Checks stop when the app closes.','結果はアプリ内メッセージに表示され、終了後は確認を停止します。') : '',
   cache: w('只清理可重新下载的图片，不删除收藏和游玩记录。','Only removes downloadable images. Collections and play logs are kept.','再取得できる画像のみを削除します。お気に入りとプレイ記録は保持されます。')
 }))
 const units = { radius:' px', blur:' px', size: ' px', coverSize: '%', opacity: '%', shade: '%', cache: ' MB' }

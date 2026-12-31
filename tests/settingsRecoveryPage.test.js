@@ -61,6 +61,7 @@ async function mount(t, { values = {}, language = 'en', section = 'appearance', 
   const passthrough = { setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) }
   const hidden = { render: () => null }
   const env = {
+    isWindowsClient: false,
     useTitlePriority, useBackgroundPicker, loadLocale: async () => {},
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onMounted: Vue.onMounted,
     useRoute: () => route, useRouter: () => ({ push: path => navigation.push(path), back: () => {} }),

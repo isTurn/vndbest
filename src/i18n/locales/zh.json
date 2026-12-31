@@ -1,4 +1,19 @@
 {
+  "windows": {
+    "search_note": "站点由默认浏览器打开，部分站点需要粘贴关键词后搜索。",
+    "copy_keyword": "复制关键词",
+    "save_prompt": "请在保存窗口中选择文件位置",
+    "about": "Windows 版本、下载与项目链接",
+    "releases": "查看 Windows 版本",
+    "background": "选择电脑上的图片作为背景，图片将铺满窗口。",
+    "length_hint": "在本机记录通关时长",
+    "length_note": "保存只会更新本机记录。向 VNDB 投票时，请在浏览器中另行填写。",
+    "vote": "在 VNDB 填写时长",
+    "votes": "查看公开时长",
+    "relations": "在 VNDB 查看关联会社",
+    "stats": "在 VNDB 查看评分分布",
+    "external": "用默认浏览器打开"
+  },
   "common": {
     "reveal_image": "显示图片",
     "reveal_card": "显示卡片内容",

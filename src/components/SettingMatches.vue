@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWords } from '@/composables/useWords'
@@ -30,6 +31,13 @@ const results = computed(() => {
     navigation: ['cross_search_browser','release_link_browser','browser_custom','touchgal_inapp'],
     privacy: ['privacy.detail_page','privacy.card_list','privacy.screenshots','privacy.label_sexual_vn','privacy.label_nsfw_cover_vn','privacy.label_sexual_release','privacy.label_nsfw_cover_release','privacy.label_sexual_screenshot','privacy.label_nsfw_screenshot'],
     about: ['about.version','about.check_update','about.github','about.upstream','about.credits']
+  }
+  if (isWindowsClient) {
+    delete categories.navigation
+    categories.appearance = categories.appearance.filter(key => key !== 'vndb_translator')
+    categories.storage = categories.storage.filter(key => key !== 'storage.refresh_playtime')
+    categories.about = categories.about.filter(key => key !== 'about.check_update')
+    add('/settings/about', 'windows.releases', t('windows.releases'), t('settings.sections.about.title'), t('settings.about.check_update'))
   }
   for (const [section, keys] of Object.entries(categories)) {
     for (const field of keys) {

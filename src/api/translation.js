@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../utils/windowsClient.js'
 const languages = { zh: 'chinese_simplified', ja: 'japanese', en: 'english' }
 const endpoints = ['https://api-translate.zvo.cn/translate.json', 'https://america.api.translate.zvo.cn/translate.json']
 
@@ -49,9 +50,8 @@ async function post(http, node, data, signal) {
     timer = setTimeout(abort, 16000)
   })
   try {
-    const desktop = globalThis.location?.hostname === 'vndbest.localhost'
     const response = await Promise.race([deadline, http.post({
-      url: desktop ? ['/api/translate', '/api/translate-backup'][node] : endpoints[node],
+      url: isWindowsClient ? ['/api/translate', '/api/translate-backup'][node] : endpoints[node],
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       data, disableRedirects: true, connectTimeout: 6000, readTimeout: 10000,
       webFetchExtra: { signal: controller.signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }

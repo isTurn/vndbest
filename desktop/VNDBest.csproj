@@ -10,7 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
-    <Content Include="../dist/**/*" Link="app/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../dist/**/*" Exclude="../dist/vndb-translator.js;../dist/maintenance.html"
+             Link="app/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="RemoveWpfReference" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

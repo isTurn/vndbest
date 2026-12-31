@@ -1,3 +1,4 @@
+import { coverRequestUrl, isWindowsClient } from '../windowsClient.js'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { options, libraryDb } from './options'
 import { wifi } from '../network'
@@ -34,7 +35,7 @@ async function readCover(url: string, epoch: number, populate: boolean) {
     await index.put({ url, time: Date.now(), size: blob.size }, url)
     return blob
   }
-  if (!populate || (options.hdWifi && !wifi.value && !url.includes('/cv.t/') && !url.includes('/ch.t/'))) return
+  if (!populate || (!isWindowsClient && options.hdWifi && !wifi.value && !url.includes('/cv.t/') && !url.includes('/ch.t/'))) return
   const image = await fetchCover(url)
   if (epoch !== generation || !options.cache || !image) return
   const write = db.transaction(['covers', 'index'], 'readwrite')
@@ -52,7 +53,7 @@ export async function fetchCover(url: string) {
     if (response.status !== 200 || response.data.length > 7000000) return
     image = new Blob([Uint8Array.from(atob(response.data), c => c.charCodeAt(0))], { type: response.headers['Content-Type'] || response.headers['content-type'] })
   } else {
-    const source = location.hostname === 'vndbest.localhost' ? url.replace('https://t.vndb.org/', '/api/cover/') : url
+    const source = coverRequestUrl(url)
     const response = await fetch(source, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000) })
     if (!response.ok) return
     image = await response.blob()

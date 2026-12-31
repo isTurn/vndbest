@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import StorageSettings from '@/components/settings/StorageSettings.vue'
 import LinkSettings from '@/components/settings/LinkSettings.vue'
 import FavoriteSettings from '@/components/settings/FavoriteSettings.vue'
@@ -203,10 +204,10 @@ const settingsSections = computed(() => [
   {
     key: 'about',
     title: t('settings.sections.about.title'),
-    description: t('settings.sections.about.description'),
+    description: t(isWindowsClient ? 'windows.about' : 'settings.sections.about.description'),
     icon: SETTINGS_SECTION_ICONS.about
   }
-])
+].filter(row => !isWindowsClient || row.key !== 'navigation'))
 const filteredSections = computed(() => settingsSections.value.filter(row => matchesQuery(row.title + row.description)))
 
 const activeSectionMeta = computed(() => {
@@ -307,7 +308,7 @@ const linkBrowserOptions = [
 ]
 
 function savedPreference(read, write) {
-  const current = ref(read())
+  const current = ref(isWindowsClient ? undefined : read())
   return computed({
     get: () => current.value,
     set: value => {
@@ -372,7 +373,7 @@ const {
 })
 
 const switches = [
-  { key: 'vndb_translator', option: translatorEnabled },
+  ...(isWindowsClient ? [] : [{ key: 'vndb_translator', option: translatorEnabled }]),
   { key: 'recent_views', option: recentViewsEnabled },
   { key: 'latest_chinese_card', option: latestChineseCard }
 ]
@@ -560,7 +561,7 @@ const themeOptions = [
                   </button>
                 </div>
                 <p class="settings-note">
-                  {{ t('settings.background.hint') }}
+                  {{ t(isWindowsClient ? 'windows.background' : 'settings.background.hint') }}
                 </p>
                 <p v-if="bgError" class="text-[10px] text-red-500 dark:text-red-400">
                   {{ bgError }}
@@ -704,7 +705,7 @@ const themeOptions = [
           :favoriteImage="favoriteImage" :revealFavorite="revealFavorite" :favoriteAction="favoriteAction"
           :revealedFavorites="revealedFavorites" :handleRemoveFavorite="handleRemoveFavorite"
           v-model:favActiveType="favActiveType" />
-        <LinkSettings v-else-if="activeSection === 'navigation'"
+        <LinkSettings v-else-if="!isWindowsClient && activeSection === 'navigation'"
           :linkBrowserOptions="linkBrowserOptions" v-model:showBrowserPicker="showBrowserPicker"
           v-model:crossSearchBrowserMode="crossSearchBrowserMode"
           v-model:releaseLinkBrowserMode="releaseLinkBrowserMode" v-model:touchGalInApp="touchGalInApp" />
@@ -716,7 +717,7 @@ const themeOptions = [
           :latestVersion="latestVersion" :latestReleaseUrl="latestReleaseUrl" :latestReleaseDate="latestReleaseDate"
           :MAINTAINERS="MAINTAINERS" :REPO_URL="REPO_URL" :REPO_LABEL="REPO_LABEL"
           :UPSTREAM_REPO_URL="UPSTREAM_REPO_URL" :UPSTREAM_REPO_LABEL="UPSTREAM_REPO_LABEL"
-          :THIRD_PARTY_CREDITS="THIRD_PARTY_CREDITS" />
+          :THIRD_PARTY_CREDITS="isWindowsClient ? THIRD_PARTY_CREDITS.filter(item => item.desc === 'settings.about.credits_cross') : THIRD_PARTY_CREDITS" />
       </div>
       </div>
     </ion-content>

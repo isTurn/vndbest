@@ -14,6 +14,7 @@
 import { buildExternalButtonOption, noteBrowserUrl } from './inAppBrowserTools.js'
 import { noteInAppBrowserUrl } from './vndbTranslator.js'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { isWindowsClient } from '../windowsClient.js'
 
 const ExternalBrowser = registerPlugin('ExternalBrowser')
 
@@ -49,6 +50,7 @@ function isNative() {
 
 /** TouchGal 是否固定用内置浏览器打开（默认开：只有显式存过 '0' 才关） */
 export function getTouchGalInAppEnabled() {
+  if (isWindowsClient) return false
   try {
     const saved = localStorage.getItem(TOUCHGAL_INAPP_KEY)
     if (saved === null) return true
@@ -69,6 +71,7 @@ export function setTouchGalInAppEnabled(on) {
 
 /** 读取自选浏览器包名，未设置时返回空串 */
 export function getCustomBrowserPackage() {
+  if (isWindowsClient) return ''
   try {
     return localStorage.getItem(CUSTOM_BROWSER_KEY) || ''
   } catch (e) {
@@ -100,6 +103,7 @@ export async function listInstalledBrowsers() {
 }
 
 function readMode(key) {
+  if (isWindowsClient) return LINK_BROWSER_SYSTEM
   try {
     const v = localStorage.getItem(key)
     if (v === LINK_BROWSER_SYSTEM) return LINK_BROWSER_SYSTEM
@@ -162,6 +166,13 @@ export function setReleaseLinkBrowserMode(mode) {
  * —— 表现就是「切到系统浏览器还是用内置浏览器」。
  */
 export async function openWithSystemBrowser(url) {
+  if (isWindowsClient) {
+    try {
+      const parsed = new URL(url)
+      if (!['https:', 'http:'].includes(parsed.protocol)) return
+      url = parsed.href
+    } catch { return }
+  }
   const customPkg = getCustomBrowserPackage()
   if (customPkg && isNative()) {
     try {
@@ -262,6 +273,7 @@ async function openWithInAppBrowserRetry(url, attempts = 2, opts = {}) {
 export async function openExternalUrl(url, opts = {}) {
   const href = String(url || '').trim()
   if (!href) return
+  if (isWindowsClient) return openWithSystemBrowser(href)
   const native = Capacitor.isNativePlatform()
   const mode = opts.mode || getLinkBrowserMode()
   const wantInApp = opts.forceInApp || mode === LINK_BROWSER_INAPP

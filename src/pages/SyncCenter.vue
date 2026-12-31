@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
@@ -183,7 +184,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
         <strong>{{ w('待处理','Pending','保留') }} · {{ pendingCount }}</strong>
         </div>
         <TaskStatus class="settings-span" />
-        <section class="settings-card">
+        <section v-if="!isWindowsClient" class="settings-card">
           <h2 class="settings-title"><Icon icon="lucide:clock" />{{ w('游玩时长草稿', 'Play-length drafts', 'プレイ時間の下書き') }} ({{ drafts.length }})</h2>
           <p v-if="!drafts.length" class="mt-2 text-xs text-neutral-500">{{ w('没有待同步的时长草稿。', 'No unsynced length drafts.', '未同期の下書きはありません。') }}</p>
           <div v-for="draft in drafts" :key="draft.id" class="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-700">
@@ -192,7 +193,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
           </div>
         </section>
 
-        <section class="settings-card">
+        <section class="settings-card" :class="{ 'settings-span': isWindowsClient }">
           <h2 class="settings-title"><Icon icon="lucide:bookmark" />{{ w('未完成的云端收藏操作', 'Pending cloud list operations', '未完了のクラウド操作') }} ({{ listTasks.length }})</h2>
           <p class="mt-1 text-xs text-neutral-500">{{ w('批量操作和单条编辑失败都会保留，最多保留最近 ', 'Batch and single-edit failures are kept, up to the latest ', '一括操作と単一編集の失敗を保存します（最新 ') }}{{ MAX_LIST_TASKS }}{{ w(' 条；重试前会重新核对云端内容。', ' tasks; cloud data is checked again before retry.', ' 件まで。再試行前にクラウド内容を再確認します。') }}</p>
           <p v-if="listError" role="alert" class="mt-2 text-xs text-red-600">{{ w('部分同步任务数据损坏，已忽略损坏条目；其余任务仍可重试。', 'Some stored sync tasks are damaged and were skipped; valid tasks can still be retried.', '一部のタスクが破損しているため無視しました。有効なタスクは再試行できます。') }}</p>

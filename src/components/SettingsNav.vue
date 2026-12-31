@@ -1,4 +1,5 @@
 <script setup>
+import { isWindowsClient } from '@/utils/windowsClient.js'
 import { Icon } from '@iconify/vue'
 import { SETTINGS_SECTION_ICONS } from '@/icons/icon-names'
 import { useRoute } from 'vue-router'
@@ -7,7 +8,7 @@ import { ref, watch } from 'vue'
 const route = useRoute()
 const { t } = useI18n()
 const nav = ref(null)
-const sections = ['appearance', 'privacy', 'favorites', 'navigation', 'storage', 'about']
+const sections = ['appearance', 'privacy', 'favorites', 'navigation', 'storage', 'about'].filter(key => !isWindowsClient || key !== 'navigation')
 watch([nav, () => route.fullPath], (_, __, cleanup) => {
   // Wait until the Ionic transition and the router's scroll restoration finish.
   const timer = setTimeout(highlight, 400)

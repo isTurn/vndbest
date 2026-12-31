@@ -1,3 +1,4 @@
+import { isWindowsClient } from '../windowsClient.js'
 import { shallowRef, ref } from 'vue'
 import { captureAccountScope, onAccountScopeChange, isCurrentAccountScope } from '../storage/accountScope'
 import { basic, directory, webDavFile, webDavFetch, sendRequest, webDavDebugging } from './webdav'
@@ -92,7 +93,7 @@ export async function resumeConnection() {
   if (config && start === revision && isCurrentAccountScope(owner)) connect(config)
 }
 function guard(s) {
-  if (!s || session !== s || !isCurrentAccountScope(s.owner) || (s.wifi && !wifi.value) || !connected.value) throw new Error('Offline')
+  if (!s || session !== s || !isCurrentAccountScope(s.owner) || (!isWindowsClient && s.wifi && !wifi.value) || !connected.value) throw new Error('Offline')
 }
 async function transfer(s,method,file = '',body) {
   guard(s)
@@ -145,7 +146,7 @@ export async function removeVersion(file) {
 }
 async function uploadBackup(force) {
   const s = session
-  if (!s || uploading.value || syncing.value || (!force && (!s.interval || document.hidden || !connected.value || (s.wifi && !wifi.value)))) return
+  if (!s || uploading.value || syncing.value || (!force && (!s.interval || document.hidden || !connected.value || (!isWindowsClient && s.wifi && !wifi.value)))) return
   uploading.value = true
   try {
     guard(s)
@@ -184,7 +185,7 @@ export async function uploadVersion(force = false) {
   const current = session
   const backup = await uploadBackup(force)
   if (force || !current?.twoWay || current !== session || document.hidden || syncPaused.value ||
-    !connected.value || (current.wifi && !wifi.value) || syncState.value.conflicts?.length) return backup
+    !connected.value || (!isWindowsClient && current.wifi && !wifi.value) || syncState.value.conflicts?.length) return backup
   const sync = await syncDav()
   return sync === false ? false : backup ?? sync
 }

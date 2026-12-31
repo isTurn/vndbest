@@ -318,7 +318,7 @@ test('sync center confirms the original download across progress changes and dis
     captureAccountScope: () => owner, isCurrentAccountScope: scope => current && scope === owner,
     onAccountScopeChange: () => () => {}, onIonViewWillEnter() {}, onIonViewWillLeave: fn => { leave = fn },
     accountStorageKey: key => key, localStorage: { getItem: () => null },
-    lengthVoteRevision: Vue.ref(0), listLengthDrafts: () => [], MAX_LIST_TASKS: 10,
+    isWindowsClient: false, lengthVoteRevision: Vue.ref(0), listLengthDrafts: () => [], MAX_LIST_TASKS: 10,
     readListTasksReport: () => ({ tasks: [] }), useOfflineQueue: () => ({ jobs, cancel: (...args) => cancellations.push(args) })
   })
   const cancel = () => {

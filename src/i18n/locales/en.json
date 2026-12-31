@@ -1,4 +1,19 @@
 {
+  "windows": {
+    "search_note": "Sites open in your default browser. Some sites require pasting the keyword to search.",
+    "copy_keyword": "Copy keyword",
+    "save_prompt": "Choose a file location in the save dialog",
+    "about": "Windows version, downloads and project links",
+    "releases": "Windows releases",
+    "background": "Choose an image on this PC to fill the window.",
+    "length_hint": "Record play time on this PC",
+    "length_note": "Saving updates this PC only. To vote on VNDB, enter your time separately in the browser.",
+    "vote": "Vote on VNDB",
+    "votes": "View public times",
+    "relations": "View related producers on VNDB",
+    "stats": "View the vote distribution on VNDB",
+    "external": "Open in default browser"
+  },
   "common": {
     "reveal_image": "Reveal image",
     "reveal_card": "Reveal card",
