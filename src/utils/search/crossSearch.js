@@ -2,7 +2,7 @@ import { isWindowsClient } from '../windowsClient.js'
 import { getCrossSearchBrowserMode, getTouchGalInAppEnabled, LINK_BROWSER_INAPP, openExternalUrl } from '../browser/linkOpener.js'
 
 /**
- * 跨站搜索站点表（移植自 VNDB 跨站搜索用户脚本 v2.8.0）
+ * 跨站搜索站点表（移植自 VNDB 跨站搜索用户脚本 v2.9.0）
  *
  * 域名使用 base64 编码，避免完整域名出现在打包产物中触发静态扫描。
  * 每组 { key, labelKey, sites: [{ name, url(kw) }] }

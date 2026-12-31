@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VNDB跨站搜索
 // @namespace    http://tampermonkey.net/
-// @version      2.8.0
+// @version      2.9.0
 // @description  VNDB跨站搜索，可自选标题或id；TouchGal 外链跳转自动跳过等待
 // @author       Hatsube
 // @match        https://vndb.org/*
@@ -21,8 +21,8 @@
 // @run-at       document-start
 // @noframes
 // @license      MIT
-// @downloadURL  https://update.sleazyfork.org/scripts/600569/VNDB%E8%B7%A8%E7%AB%99%E6%90%9C%E7%B4%A2.user.js
-// @updateURL    https://update.sleazyfork.org/scripts/600569/VNDB%E8%B7%A8%E7%AB%99%E6%90%9C%E7%B4%A2.meta.js
+// @downloadURL https://update.sleazyfork.org/scripts/600569/VNDB%E8%B7%A8%E7%AB%99%E6%90%9C%E7%B4%A2.user.js
+// @updateURL https://update.sleazyfork.org/scripts/600569/VNDB%E8%B7%A8%E7%AB%99%E6%90%9C%E7%B4%A2.meta.js
 // ==/UserScript==
 
 (function () {

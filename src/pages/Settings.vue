@@ -36,21 +36,21 @@ const UPSTREAM_REPO_LABEL = 'Cyancat000/vndbest'
 const THIRD_PARTY_CREDITS = [
   {
     name: 'VNDB优先原文和中文化',
-    version: 'v5.0.1',
+    version: 'v5.0.2',
     desc: 'settings.about.credits_translator',
     url: 'https://greasyfork.org/zh-CN/scripts/442355'
   },
   {
     name: 'VNDBTranslatorLib',
-    version: 'v5.0.0',
+    version: 'v5.0.1',
     desc: 'settings.about.credits_lib',
     url: 'https://greasyfork.org/scripts/445990'
   },
   {
     name: 'VNDB跨站搜索',
-    version: 'v2.8.0',
+    version: 'v2.9.0',
     desc: 'settings.about.credits_cross',
-    url: 'https://greasyfork.org/zh-CN/scripts/600569'
+    url: 'https://sleazyfork.org/zh-CN/scripts/600569'
   }
 ]
 

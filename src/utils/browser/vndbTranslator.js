@@ -2,9 +2,9 @@
  * 内置浏览器里的 VNDB 中文化（把「VNDB优先原文和中文化」用户脚本内置进来）
  *
  * 脚本本体在 `public/vndb-translator.js`，由 `scripts/build-vndb-translator.cjs`
- * 从 `scripts/vendor/VNDBTranslatorLib.user.js` + 根目录的
- * `VNDB优先原文和中文化.js` 拼出来。不在 JS bundle 里内联，避免每次启动都
- * 背 340KB 的字符串解析开销，也方便单独更新字典。
+ * 从 `scripts/vendor/VNDBTranslatorLib.user.js` 与同目录下的
+ * `VNDB优先原文和中文化.js` 拼出来。单独加载可避免每次启动都解析整份脚本，
+ * 也方便单独更新字典。
  *
  * 生效范围：只对内置浏览器里打开的 vndb.org 页面注入。
  */

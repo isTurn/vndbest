@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VNDB优先原文和中文化
 // @namespace    http://tampermonkey.net/
-// @version      5.0.1
+// @version      5.0.2
 // @description  优先显示原文(title->value),以及中文化(mainMap[value]->value)
 // @author       aotmd
 // @match        https://vndb.org/*
@@ -12,7 +12,7 @@
 // @grant        GM_getValue
 // @grant        GM_deleteValue
 // @compatible   chrome Tampermonkey
-// @require      https://greasyfork.org/scripts/445990-vndbtranslatorlib/code/VNDBTranslatorLib_.js?version=1315038
+// @require      https://greasyfork.org/scripts/445990-vndbtranslatorlib/code/VNDBTranslatorLib_.js?version=1973068
 // @downloadURL https://update.greasyfork.org/scripts/442355/VNDB%E4%BC%98%E5%85%88%E5%8E%9F%E6%96%87%E5%92%8C%E4%B8%AD%E6%96%87%E5%8C%96.user.js
 // @updateURL https://update.greasyfork.org/scripts/442355/VNDB%E4%BC%98%E5%85%88%E5%8E%9F%E6%96%87%E5%92%8C%E4%B8%AD%E6%96%87%E5%8C%96.meta.js
 // ==/UserScript==

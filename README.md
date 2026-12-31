@@ -325,13 +325,13 @@ Windows 安装包和免安装版的 SHA-256 可在[校验文件](https://github.
 
 ### 第三方脚本与数据
 
-下表区分仓库集成版本与本次核对的上游版本。脚本副本保存在 [scripts/vendor](scripts/vendor)，集成版本对应当前源码。
+下表列出当前源码集成的第三方脚本版本。脚本副本保存在 [scripts/vendor](scripts/vendor)。
 
-| 第三方资源 | 仓库集成版本 | 上游当前版本 | 用途及适用范围 | 上游许可 |
-| --- | --- | --- | --- | --- |
-| [VNDB优先原文和中文化](https://greasyfork.org/zh-CN/scripts/442355) | 5.0.1 | 5.0.2 | Android 内置浏览器中的 VNDB 网页中文化，Windows 不注入该脚本 | GPL-3.0 |
-| [VNDBTranslatorLib](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 5.0.0 | 5.0.1 | 上述网页中文化脚本使用的词典 | MIT |
-| [VNDB跨站搜索](https://sleazyfork.org/zh-CN/scripts/600569) | 2.8.0 | 2.9.0 | 跨站搜索站点和规则来源。Windows 保留搜索链接，Android 另有内置网页脚本适配 | MIT |
+| 第三方资源 | 仓库集成版本 | 用途及适用范围 | 上游许可 |
+| --- | --- | --- | --- |
+| [VNDB优先原文和中文化](https://greasyfork.org/zh-CN/scripts/442355) | 5.0.2 | Android 内置浏览器中的 VNDB 网页中文化，Windows 不注入该脚本 | GPL-3.0 |
+| [VNDBTranslatorLib](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 5.0.1 | 上述网页中文化脚本使用的词典 | MIT |
+| [VNDB跨站搜索](https://sleazyfork.org/zh-CN/scripts/600569) | 2.9.0 | 跨站搜索站点和规则来源。Windows 保留搜索链接，Android 另有内置网页脚本适配 | MIT |
 
 网页中文化与应用内的简介、摘录翻译分别实现。Windows 保留应用内翻译能力。脚本的上游更新不会自动进入应用，升级时需核对规则、重新生成打包脚本并验证兼容性。
 
