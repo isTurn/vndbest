@@ -884,8 +884,11 @@
   }
   function tgApiFallback(keyword) {
     tgToast('自动操作搜索框失败，正在直接查询…');
+    const tokens = keyword.trim().split(/\s+/).filter(Boolean);
     const body = {
-      queryString: JSON.stringify([{ type: 'keyword', mode: 'include', name: keyword }]),
+      queryString: JSON.stringify(tokens.map(function (token) {
+        return { type: 'keyword', mode: 'include', name: token };
+      })),
       limit: 24,
       searchOption: { searchInIntroduction: false, searchInAlias: false, searchInTag: false },
       page: 1,

@@ -197,9 +197,15 @@ function buildInjectCode(keyword) {
   var PREFETCH = { started: false, done: false, games: null, error: false };
   var panelWanted = false;
 
+  /* TouchGal 把输入框按空白拆成多个关键词 chip 再搜（每个 chip 独立匹配标题/别名），
+     预取必须用同样语义，否则整串当成一个 chip 只会命中带副标题的个别版本 */
+  var KEYWORD_TOKENS = KEYWORD.trim().split(/\\s+/).filter(Boolean);
+
   function searchBody() {
     return {
-      queryString: JSON.stringify([{ type: 'keyword', mode: 'include', name: KEYWORD }]),
+      queryString: JSON.stringify(KEYWORD_TOKENS.map(function (token) {
+        return { type: 'keyword', mode: 'include', name: token };
+      })),
       limit: 24,
       searchOption: { searchInIntroduction: false, searchInAlias: false, searchInTag: false },
       page: 1,
@@ -456,16 +462,18 @@ function buildInjectCode(keyword) {
     }, 12000);
   }
 
-  /* 硬超时：无论输入路径卡在哪，预取结果先铺出来，用户不用干等 */
+  /* 兜底浮层只在自动提交确实失败后才展示，避免抢在站点正常结果前面
+     先弹出单条不准结果；站点搜索一旦成功就隐藏浮层并走真实结果列表 */
   setTimeout(function () {
     if (stale()) return;
     if (searchStarted()) {
+      hideFallback();
       finish(true);
       fixImages();
       return;
     }
-    showPrefetched();
-  }, 2600);
+    apiFallback();
+  }, 7000);
 
   /* 结果卡渲染完成后修一次图片（懒加载改 eager + 失败重试），
      之后每 1.2s 复查一次，最多 12 次，覆盖图片晚到的情况 */

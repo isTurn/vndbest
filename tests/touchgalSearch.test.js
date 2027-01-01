@@ -247,6 +247,39 @@ test('TouchGal retries Enter when React swallows the first submission and ignore
   assert.ok(!page.toasts().some(t => t.includes('自动搜索失败')), 'must not report failure')
 })
 
+test('TouchGal splits multi-word keywords into chips for prefetch and waits for real search results', async () => {
+  const keyword = 'Summer Pockets'
+  const page = createPageHarness({
+    keyword,
+    onEnter({ chips, clock, makeElement, enterCount }) {
+      if (enterCount < 2) return
+      const tokens = ['Summer', 'Pockets']
+      for (const token of tokens) {
+        const close = makeElement('span')
+        close.setAttribute('aria-label', '移除')
+        const chip = makeElement('span')
+        chip.textContent = token
+        close.parentElement = chip
+        chips.push(close)
+      }
+      page.emitResource('https://www.touchgal.pro/api/search', clock.now, 'fetch')
+    }
+  })
+  page.run(loadInjectCode()(keyword))
+  await page.advance(3000)
+
+  assert.ok(page.fetchCalls.length >= 1)
+  const queryCalls = page.fetchCalls.filter(c => {
+    const qs = JSON.parse(JSON.parse(c.opts.body).queryString)
+    return qs.length === 2 && qs[0].name === 'Summer' && qs[1].name === 'Pockets'
+  })
+  assert.ok(queryCalls.length >= 1, 'prefetch must split the keyword into one chip per word')
+  assert.ok(page.toasts().some(t => t === '已自动搜索：Summer Pockets'))
+  await page.advance(5000)
+  assert.equal(page.document.getElementById('tg-fallback-panel'), null,
+    'must not show a single-result fallback panel while the site search is still succeeding')
+})
+
 test('TouchGal does not mistake unrelated chips for the requested keyword', async () => {
   const keyword = '测试'
   let enterCount = 0
