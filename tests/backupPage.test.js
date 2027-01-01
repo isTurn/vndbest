@@ -312,7 +312,7 @@ test('sync center confirms the original download across progress changes and dis
   let leave, confirmation, current = true
   const { root } = mountPage(t, compilePage('SyncCenter'), {
     ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, onMounted: Vue.onMounted, onBeforeUnmount: Vue.onBeforeUnmount,
-    IonPage: passthrough, IonContent: passthrough, Icon: hidden, AppHeader: hidden, SettingsNav: hidden, TaskStatus: hidden, LengthVoteModal: hidden,
+    IonPage: passthrough, IonContent: passthrough, Icon: hidden, AppHeader: hidden, SettingsNav: hidden, SyncDestinations: hidden, TaskStatus: hidden, LengthVoteModal: hidden,
     DataConfirm: { methods: { close() {}, ask: () => confirmation.promise }, render: () => null },
     useWords: () => (_, en) => en, useI18n: () => ({}), useToast: () => ({}), scopeLabel: scope => scope.account,
     captureAccountScope: () => owner, isCurrentAccountScope: scope => current && scope === owner,

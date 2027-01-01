@@ -54,6 +54,22 @@ const capture = async promise => {
 }
 
 for (const platform of ['web', 'native']) {
+  test(platform + ': malformed ID-only list pages cannot become a misleading collection total', async () => {
+    for (const body of [{}, { results: [] }, { results: [], more: 'false' },
+      { results: {}, more: false }, { results: [null], more: false },
+      { results: [{ id: 'c1' }], more: false }, { results: [{ id: {} }], more: false },
+      { results: [{ id: 'v1' }, { id: 'v1' }], more: false },
+      { results: Array.from({ length: 101 }, (_, i) => ({ id: 'v' + (i + 1) })), more: false },
+      { results: [{ id: 'v1' }], more: true }]) {
+      const scope = { account: 'u123' }
+      const h = harness(platform, async () => reply(platform, { status: 200, body }), {
+        captureAccountScope: () => scope, isCurrentAccountScope: value => value === scope
+      })
+      assert.equal(await h.getUserListTotal(0, () => true), null)
+      assert.equal(h.calls.length, 1)
+    }
+  })
+
   test(`${platform}: list totals use ID-only pages even when the estimated page is wrong`, async () => {
     const scope = { account: 'u123' }
     let total = 0

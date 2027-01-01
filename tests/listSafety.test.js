@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc'
+import { readDisclosure, writeDisclosure } from '../src/utils/disclosurePreference.js'
 import { useCollectionPages } from '../src/composables/useCollectionPages.js'
 import { applyAction, diffEntry, filterAndSort, matchesCollectionText, systemLabels } from '../src/utils/collection/collection.js'
 
@@ -40,7 +41,9 @@ function component() {
     setup(props, { emit }) { listProps = props; listEmit = emit; return () => Vue.h('div') }
   }
   const bindings = {
-    ref: Vue.ref, computed: Vue.computed,
+    ref: Vue.ref, computed: Vue.computed, useId: Vue.useId,
+    readDisclosure: key => readDisclosure(key, { getItem: name => storage.get(name) }),
+    writeDisclosure: (key, open) => writeDisclosure(key, open, { setItem: (name, value) => storage.set(name, value) }),
     onMounted: fn => mounted.push(fn), onUnmounted: fn => unmounted.push(fn),
     onIonViewWillEnter: fn => enters.push(fn), onIonViewWillLeave: fn => leaves.push(fn),
     useRouter: () => ({ push() {} }), useI18n: () => ({ t: key => key }),

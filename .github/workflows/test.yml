@@ -183,3 +183,5 @@ jobs:
           path: |
             .shots/ci-browser/output.log
             .shots/ci-browser/failure.png
+            .shots/performance/browser.json
+            .shots/local-checks/windows-failure.png

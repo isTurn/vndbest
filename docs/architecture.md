@@ -4,6 +4,8 @@
 
 `src/main.js` 初始化语言、网络调度和路由。`src/App.vue` 负责应用级监听和双栏预览。Ionic 会缓存离开的页面，同一页面的多个实例可能同时挂载。页面离开时需要清理弹层、监听器和过期请求，不能只依赖组件卸载。
 
+`src/router/transitionGate.js` 在下一次导航提交前等待前一次 Ionic 页面转场完成，并确认旧页已隐藏。首屏通过页面就绪状态释放等待，同路径查询参数更新与失败导航不创建新等待。快速返回回归会主动暂停真实 outlet commit，分别验证新建详情与缓存页面在默认和减少动画模式下的行为。
+
 | 场景 | 主要文件 | 需要保持的行为 |
 | --- | --- | --- |
 | 作品详情 | `src/pages/VnDetail.vue`、`src/utils/detailRequests.js` | 同一 ID 返回时保留已完成的数据，旧访问的结果不能覆盖当前页面 |
@@ -39,6 +41,10 @@
 
 账号范围和恢复提交的基础类型位于 `src/types/storage.ts`。恢复决策和诊断分类模块启用 `@ts-check`，其余 JavaScript 逐步增加类型。
 
+`storage/integrity.js` 提供纯只读收藏与文件夹检查，按旧资料、账号与环境分组，不读取凭据，不返回标题、账号或原始键名。存储设置仅在用户主动操作时调用，不自动修复，不检查日志或远端文件。`collection/externalResponse.js` 对关联站点的未知响应进行字段类型检查，缺失可选字段时降级，必要资料缺失时明确失败。
+
+`settingsSearch.js` 维护搜索入口，`settingsFocus.js` 处理深链的父级展开、焦点与高亮清理，避免隐藏的 Ionic 缓存页面抢焦点。`disclosurePreference.js` 只保存白名单内的布尔展开偏好。
+
 `src/composables/useCharacterTraits.js` 管理角色特征的搜索、分组、展开和多选。剧透等级继续由角色页统一控制，策略变化时立即移除隐藏特征的选中状态。
 
 - `src/utils/title.js` 负责主副标题选择和旧收藏转换。`src/utils/storage/persistedSettings.js` 读取设备上的语言优先级。最近浏览仅保留标题显示需要的多语言字段。旧记录没有这些字段时沿用原先的显示标题。
@@ -60,12 +66,12 @@
 
 `npm run test:browser` 运行 Chromium。`navigation`、`backup`、`records`、`ui`、`library` 使用新构建的生产文件。`windows` 使用生产资源与 Windows 宿主源地址，验证桌面专属设置、本地时长与外部网页入口。`sync` 通过开发服务器导入真实的存储与同步模块，使用模拟的 VNDB 和 WebDAV 响应，无需配置账号。测试覆盖手机返回、平板预览、筛选翻页重试、回滚快照、三种语言与五种屏幕宽度、账号隔离和同步重连。UI 场景还验证资料弹层、嵌套焦点、原文与译文切换、拖动关闭、浏览器返回、深色模式，以及筛选草稿确认。维护场景还会对打包后的后台入口测试授权、Wi-Fi、上传间隔和资料过期处理。同步场景通过不同浏览器上下文模拟两台设备，测试增量和冲突，还会验证 IndexedDB 迁移、写入失败及 6 MiB 恢复。
 
-`library` 覆盖消息已读、CSV 冲突预览、待玩排序、提醒规则、手动和自动记录筛选、外观和离线预设。失败时 CI 保留日志和可用的故障截图 7 天。文档、截图脚本或模板独立变更跳过常规测试，手动运行与发布标签运行全量检查。Windows 工程改动在 `test` 中交叉编译。
+`library` 覆盖消息已读、CSV 冲突预览、待玩排序、提醒规则、手动和自动记录筛选、外观和离线预设，并验证设置定位、键盘操作及大字号布局。新增 `performance` 场景记录三次搜索页冷启动、二十轮详情进入与返回、长任务及垃圾回收后的内存指标，只对行为和页面数量设置断言，详见[性能检查](performance.md)。失败时 CI 保留日志、性能报告和可用的故障截图 7 天。文档、截图脚本或模板独立变更跳过常规测试，手动运行与发布标签运行全量检查。Windows 工程改动在 `test` 中交叉编译，`windows-host` 在 Windows runner 执行原生检查。
 
 ## Android 和发布
 
 `@capgo/inappbrowser` 固定为 8.6.13。`npm ci` 会预检两份 Java 文件和四处修改，再应用工具栏与下载补丁。升级插件时需同步检查补丁锚点、更新支持版本和运行 `npm run patch:inappbrowser` 验证幂等性。Android 同步、插件检查和调试包命令见[贡献指南](../CONTRIBUTING.md)。浏览器测试无法验证设备上的下载分发、相册写入和系统应用选择器。
 
-[发布工作流](../.github/workflows/release.yml) 先以只读权限复用[测试工作流](../.github/workflows/test.yml)，通过后才运行签名和发布任务。`scripts/check-version.mjs` 核对包版本、锁文件、更新提示、Gradle 默认版本、发布说明和标签，并输出 Android 版本编码。
+[发布工作流](../.github/workflows/release.yml) 先以只读权限复用[测试工作流](../.github/workflows/test.yml)，通过后从同一提交构建 Android 与 Windows，沿用原有签名机制。`scripts/check-version.mjs` 核对包版本、锁文件、更新提示、Gradle 默认版本、发布说明和标签，并输出 Android 版本编码。发布脚本验证内嵌构建信息、附件清单与摘要，草稿下载回读成功后公开，已公开附件不自动替换。详见[双平台发布](releasing.md)。
 
 [主分支规则模板](../.github/main-checks.ruleset.json) 只匹配 `main`，默认禁用。工作流合入并成功运行后，在仓库 Settings → Rules → Rulesets 导入模板，核对 `test`、`android-debug`、`browser-smoke` 三个检查名称和现有规则，再将规则设为 Active。模板文件本身不会修改 GitHub 配置。启用前需处理路径过滤与必需检查的冲突，否则跳过工作流的文档提交可能无法合入。

@@ -1,6 +1,7 @@
 <script setup>
 defineOptions({ name: 'List' })
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
+import { readDisclosure, writeDisclosure } from '@/utils/disclosurePreference'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { IonPage, IonContent, onIonViewWillEnter, onIonViewWillLeave } from '@ionic/vue'
@@ -46,7 +47,12 @@ function trackSelected() {
   } catch { showToast(c('storageError'),'error') }
 }
 const smartRule = ref(null)
-const toolsOpen = ref(false)
+const toolsOpen = ref(readDisclosure('vndbest_collection_tools_open'))
+const toolsId = useId()
+function toggleTools() {
+  toolsOpen.value = !toolsOpen.value
+  writeDisclosure('vndbest_collection_tools_open', toolsOpen.value)
+}
 const panelKey = ref(0)
 const { setStatusLabels, clearStatusCache } = useUlistStatus()
 const { localItems, folders, saveFolder, deleteFolder, changeLocalItems, undoLocal, moveFolder } = useLocalCollection()
@@ -137,7 +143,7 @@ const displayedCount = computed(() => {
   if (activeLabel.value == null) return remoteTotal.value ?? resultCount.value
   return remoteLabels.value.find(label => label.id === activeLabel.value)?.count ?? resultCount.value
 })
-const toolsLabel = computed(() => w('智能收藏夹与随机抽取', 'Smart folders and random pick', 'スマートフォルダーとランダム抽選'))
+const toolsLabel = computed(() => w('排序、智能收藏夹与随机抽取', 'Sort, smart folders and random pick', '並び順・スマートフォルダー・ランダム抽選'))
 const resetLabel = computed(() => w('清除筛选', 'Clear filters', '絞り込みを解除'))
 function resetFilters() {
   if (busy.value) return
@@ -232,7 +238,7 @@ async function refresh() {
 }
 function switchSource(useCloud, keepTotal = true) {
   canUndo.value = false
-  toolsOpen.value = false
+  toolsOpen.value = readDisclosure('vndbest_collection_tools_open')
   panelKey.value++
   smartRule.value = null
   cloud.value = useCloud
@@ -512,18 +518,18 @@ async function perform(action) {
                 <Icon icon="lucide:x-circle" class="size-4" />
               </button>
             </div>
-            <button class="icon-control tools-toggle" :aria-label="toolsLabel" :title="toolsLabel" :aria-expanded="toolsOpen" :disabled="busy"
-              @click="toolsOpen = !toolsOpen">
+            <button class="icon-control tools-toggle" :aria-label="toolsLabel" :title="toolsLabel" :aria-expanded="toolsOpen" :aria-controls="toolsId" :disabled="busy"
+              @click="toggleTools">
               <Icon icon="lucide:sliders-horizontal" class="size-5" />
             </button>
           </div>
-          <div v-if="toolsOpen" class="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+          <div :id="toolsId" v-show="toolsOpen" class="flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
             <select class="control" :value="sortBy" :disabled="busy" :aria-label="w('排序','Sort','並び順')" @change="changeQuery(activeLabel, $event.target.value)">
               <option v-for="key in ['lastmod','added','started','finished','vote','title']" :key="key" :value="key">{{ t('list.sort.' + key) }}</option>
             </select>
             <button class="control" :disabled="busy" @click="changeQuery(activeLabel, sortBy, !reverse)">{{ t(reverse ? 'list.descending' : 'list.ascending') }}</button>
           </div>
-          <WishlistPlan v-if="!cloud && toolsOpen && !selecting" />
+          <WishlistPlan v-if="!cloud && !selecting" />
           <SmartFolders v-show="toolsOpen" :key="panelKey" :cloud="cloud" :partial="more" :disabled="busy || !active || !toolsOpen" :labels="labels"
             :rows="cloud ? remote : localItems" :filtered="items" :active-label="activeLabel" :rule="smartRule"
             :search-text="searchText" @apply="applyRule" />
@@ -541,15 +547,15 @@ async function perform(action) {
             </form>
             <p v-if="folderError" role="alert" class="text-xs text-red-500">{{ folderError }}</p>
             <div v-for="(f,index) in folders" :key="f.id + ':' + folderRevision" class="flex flex-wrap items-center gap-2" draggable="true" @dragstart="dragged = f.id" @dragend="dragged = null" @dragover.prevent @drop.prevent="updateFolder(dragged,{},index)">
-              <button :disabled="!index" @click="updateFolder(f.id,{},index-1)">↑</button>
-              <input type="color" class="w-7" :value="f.color || '#0d9488'" @change="updateFolder(f.id,{ color:$event.target.value })" />
-              <input class="w-12" maxlength="4" :value="f.icon" placeholder="★" @change="updateFolder(f.id,{ icon:$event.target.value })" />
-              <select v-if="folderCovers.has(f.id) || f.cover" class="max-w-28 dark:bg-neutral-800" :value="f.cover || ''" @change="updateFolder(f.id,{ cover:$event.target.value })">
+              <button :disabled="!index" :aria-label="t('settings.move_up') + ' · ' + f.label" @click="updateFolder(f.id,{},index-1)">↑</button>
+              <input type="color" :aria-label="w('文件夹颜色', 'Folder color', 'フォルダーの色') + ' · ' + f.label" class="w-7" :value="f.color || '#0d9488'" @change="updateFolder(f.id,{ color:$event.target.value })" />
+              <input :aria-label="w('文件夹图标', 'Folder icon', 'フォルダーのアイコン') + ' · ' + f.label" class="w-12" maxlength="4" :value="f.icon" placeholder="★" @change="updateFolder(f.id,{ icon:$event.target.value })" />
+              <select :aria-label="w('文件夹封面', 'Folder cover', 'フォルダーの表紙') + ' · ' + f.label" v-if="folderCovers.has(f.id) || f.cover" class="max-w-28 dark:bg-neutral-800" :value="f.cover || ''" @change="updateFolder(f.id,{ cover:$event.target.value })">
                 <option value="">{{ w('选择封面','Choose cover','表紙を選択') }}</option>
                 <option v-for="vn in folderCovers.get(f.id)" :key="vn.id" :value="vn.id">{{ vn.title }}</option>
               </select>
               <span class="min-w-0 flex-1 truncate">{{ f.label }}</span>
-              <select class="max-w-28 dark:bg-neutral-800" :value="f.parent || ''" @change="updateFolder(f.id,{ parent:Number($event.target.value) })"><option value="">/</option><option v-for="p in parentOptions(f)" :key="p.id" :value="p.id">{{ p.label }}</option></select>
+              <select :aria-label="w('上级文件夹', 'Parent folder', '親フォルダー') + ' · ' + f.label" class="max-w-28 dark:bg-neutral-800" :value="f.parent || ''" @change="updateFolder(f.id,{ parent:Number($event.target.value) })"><option value="">/</option><option v-for="p in parentOptions(f)" :key="p.id" :value="p.id">{{ p.label }}</option></select>
               <button class="control" :disabled="busy" :aria-label="w('离线下载', 'Download offline', 'オフライン保存')" @click="downloadFolder(f.id)">↓</button>
               <button class="control" @click="editFolder(f)">{{ c('rename') }}</button>
               <button class="control text-red-500" @click="removeFolder(f.id)">{{ t('common.remove') }}</button>

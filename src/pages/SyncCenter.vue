@@ -9,6 +9,7 @@ import TaskStatus from '@/components/TaskStatus.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import LengthVoteModal from '@/components/LengthVoteModal.vue'
 import SettingsNav from '@/components/SettingsNav.vue'
+import SyncDestinations from '@/components/settings/SyncDestinations.vue'
 import { useWords, scopeLabel } from '@/composables/useWords'
 import { useToast } from '@/composables/useToast'
 import { useOfflineQueue } from '@/composables/useOfflineQueue'
@@ -181,8 +182,9 @@ onBeforeUnmount(() => { leave(); stopScope() })
           <Icon icon="lucide:refresh-cw" />{{ w('双向收藏同步','Compare and sync lists','リストの比較と同期') }}<Icon icon="lucide:chevron-right" />
         </router-link>
         <p class="settings-note">{{ auto ? w('自动同步已开启，已对齐的收藏可自动写入本机或云端。','Auto-sync is on for matched entries on both devices and VNDB.','同期済み項目は端末と VNDB の間で自動同期します。') : w('自动收藏同步已关闭。','Automatic list sync is off.','リストの自動同期はオフです。') }} {{ w('失败的列表写入需要手动重试。','Retry failed writes manually.','失敗した書き込みは手動で再試行します。') }}</p>
-        <strong>{{ w('待处理','Pending','保留') }} · {{ pendingCount }}</strong>
+        <strong role="status">{{ w('待处理','Pending','保留') }} · {{ pendingCount }}</strong>
         </div>
+        <SyncDestinations />
         <TaskStatus class="settings-span" />
         <section v-if="!isWindowsClient" class="settings-card">
           <h2 class="settings-title"><Icon icon="lucide:clock" />{{ w('游玩时长草稿', 'Play-length drafts', 'プレイ時間の下書き') }} ({{ drafts.length }})</h2>
@@ -201,7 +203,7 @@ onBeforeUnmount(() => { leave(); stopScope() })
           <div v-if="listTasks.length > 1 || busy" class="mt-3 flex flex-wrap items-center gap-2">
             <button class="ui-button" :disabled="busy || !active || listError" @click="retryTasks(listTasks)">{{ w('依次核对并重试','Review and retry all','すべて確認して再試行') }}</button>
             <span v-if="batch" role="status">{{ batch.processed }}/{{ batch.total }}</span>
-            <progress v-if="busy && batch" :value="batch.processed" :max="batch.total" />
+            <progress :aria-label="w('同步进度', 'Sync progress', '同期の進行状況')" v-if="busy && batch" :value="batch.processed" :max="batch.total" />
           </div>
           <div v-for="task in listTasks" :key="task.id" class="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-700">
             <div class="flex flex-wrap items-center gap-2">

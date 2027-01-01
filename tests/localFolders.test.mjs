@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { ref, computed } from 'vue'
+import { readDisclosure, writeDisclosure } from '../src/utils/disclosurePreference.js'
 import { createI18n } from 'vue-i18n'
 import * as scope from '../src/utils/storage/accountScope.js'
 import * as collectionUtils from '../src/utils/collection/collection.js'
@@ -45,7 +46,7 @@ async function loadListScript() {
   assert.match(descriptor.template.content, /@submit\.prevent="commitFolder"/)
   const localI18n = createI18n({ legacy: false, locale: 'zh', messages })
   const dependencies = {
-    ref, computed, ...scope, ...collectionUtils, useLocalCollection, messages, usePlayLog: () => ({ books: ref({}) }),
+    ref, computed, readDisclosure, writeDisclosure, useId: () => 'folders-' + pageInstance, ...scope, ...collectionUtils, useLocalCollection, messages, usePlayLog: () => ({ books: ref({}) }),
     useI18n: options => options.useScope === 'global' ? i18n.global : localI18n.global,
     useRouter: () => ({ push() {} }), defineOptions() {},
     onMounted() {}, onUnmounted() {}, onIonViewWillEnter() {}, onIonViewWillLeave() {},

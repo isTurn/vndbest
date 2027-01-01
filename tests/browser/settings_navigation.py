@@ -1,0 +1,68 @@
+"""Exercise discoverable collection tools and settings links without accounts."""
+from playwright.sync_api import expect
+
+
+def check_settings_navigation(browser, base, fixture):
+    page = browser.new_page(viewport={'width': 360, 'height': 740})
+    page.set_default_timeout(12000)
+    page.add_init_script("localStorage.setItem('vndb_lang', 'en')")
+    page.route('**/*', fixture)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(base + '/#/list')
+    plan = page.get_by_role('button', name='Plan & import', exact=False)
+    expect(plan).to_be_visible()
+    expect(page.get_by_role('button', name='Trash', exact=False)).to_be_visible()
+    expect(page.locator('.tools-toggle')).to_have_attribute('aria-expanded', 'false')
+    page.locator('.tools-toggle').click()
+    page.reload()
+    expect(page.locator('.tools-toggle')).to_have_attribute('aria-expanded', 'true')
+    plan.focus()
+    page.keyboard.press('Enter')
+    expect(page.get_by_role('dialog', name='Play queue', exact=True)).to_be_visible()
+    page.wait_for_function('!!history.state?.vndbestOverlay')
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(plan).to_be_focused()
+
+    page.goto(base + '/#/settings')
+    page.get_by_role('searchbox', name='Search settings and preferences', exact=True).fill('translation failed')
+    page.get_by_role('link', name='Diagnostics summary', exact=False).click()
+    diagnostics = page.locator('[data-setting=diagnostics]')
+    expect(diagnostics).to_have_class('settings-card settings-span setting-highlight')
+    page.wait_for_function("document.querySelector('[data-setting=diagnostics]').contains(document.activeElement)")
+
+    page.goto(base + '/#/settings')
+    page.get_by_role('searchbox', name='Search settings and preferences', exact=True).fill('ＷｅｂＤＡＶ')
+    page.get_by_role('link', name='WebDAV history and two-way sync', exact=False).click()
+    archive = page.locator('[data-setting=webdav-archive]')
+    expect(archive).to_have_js_property('open', True)
+    expect(archive.locator(':scope > summary')).to_be_focused()
+
+    page.goto(base + '/#/sync')
+    methods = page.locator('[data-setting=sync-methods]')
+    expect(methods.get_by_role('link')).to_have_count(3)
+    expect(methods).to_contain_text('Remote files are unencrypted')
+    expect(methods).to_contain_text('Shared journals are excluded')
+    methods.get_by_role('link', name='Manual WebDAV backup', exact=False).click()
+    manual = page.locator('[data-setting=webdav-manual]')
+    expect(manual.get_by_role('button').first).to_be_focused()
+    expect(manual.locator('input[type=password]')).to_have_count(0)
+
+    page.goto(base + '/#/sync')
+    page.set_viewport_size({'width': 320, 'height': 740})
+    page.evaluate("document.documentElement.style.fontSize = '23px'; document.documentElement.classList.add('dark')")
+    expect(methods).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'Settings overflow at large font size'
+    page.goto(base + '/#/')
+    guide = page.locator('[data-getting-started]')
+    expect(guide).to_be_visible()
+    expect(guide.get_by_role('link')).to_have_count(3)
+    guide.get_by_role('button', name='Dismiss guide', exact=True).click()
+    expect(guide).to_have_count(0)
+    page.reload()
+    expect(page.locator('.app-tab-bar')).to_be_visible()
+    expect(guide).to_have_count(0)
+    assert not errors, errors
+    page.close()
+    print('Collection shortcuts, disclosure persistence, settings focus and sync choices passed')

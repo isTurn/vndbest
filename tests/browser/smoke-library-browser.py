@@ -2,6 +2,7 @@
 from diagnostics import smoke_browser
 from playwright.sync_api import expect, sync_playwright
 from large_library import check_large_library
+from settings_navigation import check_settings_navigation
 
 BASE = 'http://127.0.0.1:4178'
 
@@ -18,6 +19,7 @@ def fixture(route):
 
 with sync_playwright() as pw, smoke_browser(pw) as browser:
     check_large_library(browser, BASE, fixture)
+    check_settings_navigation(browser, BASE, fixture)
     page = browser.new_page(viewport={'width': 360, 'height': 740})
     page.set_default_timeout(10000)
     page.route('**/*', fixture)

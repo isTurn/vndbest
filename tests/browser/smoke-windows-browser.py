@@ -115,6 +115,10 @@ with sync_playwright() as pw:
         page.get_by_role('searchbox').blur()
         page.keyboard.press('Control+k')
         page.wait_for_url('**#/library')
+        # Search focus is scheduled after navigation. Wait for it before
+        # blurring, otherwise a later animation frame can refocus the input
+        # and intentionally suppress the Alt+Left shortcut under test.
+        expect(page.locator('.ion-page:not(.ion-page-hidden) .search-field').first).to_be_focused()
         page.locator('.ion-page:not(.ion-page-hidden) .search-field').first.blur()
         page.keyboard.press('Alt+ArrowLeft')
         page.wait_for_url('**#/list')

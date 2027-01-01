@@ -94,7 +94,7 @@ async function run(action) {
 </script>
 
 <template>
-  <section class="mt-4 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
+  <section data-setting="webdav-manual" class="mt-4 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-700">
     <h2>
       <button type="button" class="flex w-full items-center justify-between gap-2 font-semibold disabled:opacity-50"
         :aria-expanded="!!file" :disabled="busy && !file" @click="toggle">

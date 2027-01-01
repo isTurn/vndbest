@@ -302,3 +302,39 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     assert prefs.evaluate('localStorage.vndb_lang') == 'zh'
     assert not errors, errors
     print('Traditional UI, custom accents and independent wallpaper and panel blur passed')
+
+    integrity = browser.new_page(viewport={'width': 360, 'height': 800})
+    integrity.on('pageerror', lambda error: errors.append(str(error)))
+    integrity.route('**/*', fixture)
+    integrity.add_init_script("""
+        localStorage.vndb_lang = 'en';
+        localStorage.vndb_theme = 'dark';
+        localStorage.vndbest_display_v1 = JSON.stringify({size:23});
+        localStorage['vndb_local_favorites:scope:production:device'] = JSON.stringify([
+            {id:'v17',type:'vn',title:'Private fixture'},
+            {id:'v17',type:'vn',title:'Private fixture',extra:{collection:{labelIds:[99]}}}
+        ]);
+        localStorage['vndb_local_folders:scope:production:device'] = JSON.stringify([
+            {id:8,label:'Private folder',parent:8},{id:9,label:'Other',parent:99}
+        ]);
+    """)
+    integrity.goto(BASE + '/#/settings/storage', wait_until='domcontentloaded')
+    panel = integrity.locator('[data-setting="storage-integrity"]')
+    expect(panel.locator('.integrity-issues')).to_have_count(0)
+    before = integrity.evaluate("Object.fromEntries(Object.entries(localStorage).filter(([key])=>/^vndb_local_(favorites|folders)/.test(key)))")
+    action = panel.get_by_role('button', name='Run read-only check', exact=True)
+    action.focus()
+    integrity.keyboard.press('Enter')
+    expect(panel).to_contain_text('Duplicate favorites')
+    expect(panel).to_contain_text('Folders have a cyclic hierarchy')
+    expect(panel).to_contain_text('Missing or invalid parent folders')
+    expect(panel).not_to_contain_text('Private fixture')
+    expect(panel).not_to_contain_text('Private folder')
+    assert before == integrity.evaluate("Object.fromEntries(Object.entries(localStorage).filter(([key])=>/^vndb_local_(favorites|folders)/.test(key)))")
+    assert integrity.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    Path('.shots/ui-review').mkdir(parents=True, exist_ok=True)
+    panel.screenshot(path='.shots/ui-review/storage-integrity-narrow-dark.png')
+    panel.get_by_role('link', name='Open backup and restore').click()
+    integrity.wait_for_url('**/#/backup')
+    assert not errors, errors
+    print('Read-only collection integrity checks preserve data, support keyboard use and fit large type')

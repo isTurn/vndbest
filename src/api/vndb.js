@@ -779,7 +779,9 @@ export async function getUserListTotal(hint, valid) {
       method: 'POST', background: true,
       body: JSON.stringify({ user: scope.account, fields: 'id', sort: 'id', results: size, page })
     })
-    if (!Array.isArray(results) || typeof more !== 'boolean' || (more && results.length !== size)) return null
+    if (!Array.isArray(results) || typeof more !== 'boolean' || results.length > size || (more && results.length !== size) ||
+        results.some(row => typeof row?.id !== 'string' || !/^v[1-9]\d*$/.test(row.id)) ||
+        new Set(results.map(row => row.id)).size !== results.length) return null
     if (more) low = page + 1
     else if (!results.length && page > 1) high = page - 1
     else return (page - 1) * size + results.length

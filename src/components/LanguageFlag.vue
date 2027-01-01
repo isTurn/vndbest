@@ -78,10 +78,11 @@ const LANG_TO_FLAG = {
   cy: 'gb'
 }
 
-// 打包时把旗帜 SVG 内联（单文件约 0.5KB，全部走 data URI，不产生额外请求）
+// Keep SVGs as local packaged assets. Only displayed flags are requested, and
+// their bytes no longer inflate JavaScript parsed on every cold start.
 const flagModules = import.meta.glob('../assets/flags/*.svg', {
   eager: true,
-  query: '?url',
+  query: '?url&no-inline',
   import: 'default'
 })
 

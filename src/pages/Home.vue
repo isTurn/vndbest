@@ -10,6 +10,7 @@ import ContinuePlaying from '@/components/ContinuePlaying.vue'
 import Dashboard from '@/components/Dashboard.vue'
 import FeatureNav from '@/components/FeatureNav.vue'
 import HomeLayout from '@/components/HomeLayout.vue'
+import HomeGettingStarted from '@/components/HomeGettingStarted.vue'
 import HomeFeed from '@/components/HomeFeed.vue'
 import UpdateDialog from '@/components/UpdateDialog.vue'
 import LanguageFlag from '@/components/LanguageFlag.vue'
@@ -293,6 +294,7 @@ function closeUpdate(options) {
     <ion-content data-pull @pullrefresh="refreshHome">
       <div class="page-container pb-24 space-y-4">
         <Dashboard />
+        <HomeGettingStarted />
         <section class="shortcut-panel">
         <FeatureNav ref="shortcuts" />
         <div class="home-actions flex flex-wrap items-center justify-between gap-2">

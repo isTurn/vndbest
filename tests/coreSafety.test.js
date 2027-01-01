@@ -312,6 +312,7 @@ test('obsolete scroll callbacks cannot affect a later navigation, including A ->
   const router = { currentRoute: { value: { fullPath: '/a' } }, beforeEach(fn) { before = fn }, afterEach(fn) { after = fn } }
   load('src/router/index.js', [], {
     createRouter: () => router, createWebHashHistory() {}, START_LOCATION: initial, Home: {},
+    installOutletTransitionGate() {},
     document: { querySelector: () => ({ children: [page] }) },
     requestAnimationFrame: fn => frames.push(fn), setTimeout: fn => timers.push(fn),
   })

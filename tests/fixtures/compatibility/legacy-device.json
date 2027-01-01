@@ -1,0 +1,17 @@
+{
+  "format": "vndbest-backup",
+  "version": 1,
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "values": {
+    "vndb_local_favorites": [
+      { "id": "v17", "title": "合成旧收藏", "extra": { "collection": { "labelIds": [2, 20], "notes": "合成备注", "vote": 85 } } },
+      { "id": "c1", "title": "Synthetic character" },
+      { "id": "r1" }, { "id": "s1" }, { "id": "p1" }, { "id": "g1" }, { "id": "i1" }
+    ],
+    "vndb_local_folders": [{ "id": 20, "label": "旧文件夹" }],
+    "vndb_recent_views": [{ "id": "v17", "title": "Saved title", "viewedAt": 1700000000000 }],
+    "vndb_title_lang_priority": ["zh-Hans", "ja", "en"],
+    "vndb_theme": "system",
+    "vndb_play_log": { "books": { "v17": { "title": "合成日志", "routes": [], "days": {} } }, "timer": null }
+  }
+}

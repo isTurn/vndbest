@@ -52,6 +52,8 @@
   color: var(--accent-ink);
 }
 .settings-note { color: var(--muted); font-size: .8rem; line-height: 1.6; }
+.settings-frame :is(a,button,input,select,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-frame :is(.settings-row,.settings-action) { overflow-wrap: anywhere; }
 .settings-title + .settings-note { margin-top: .5rem; }
 .settings-row { display: flex; align-items: center; gap: .75rem; text-align: left; width: 100%; min-height: 2.85rem; padding-block: .72rem; }
 .settings-row + .settings-row { border-top: 1px solid var(--line); }

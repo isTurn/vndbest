@@ -123,7 +123,7 @@ async function decrypt(event) {
 }
 </script>
 <template>
-  <div class="tools mt-4"><details>
+  <div class="tools mt-4"><details data-setting="webdav-archive">
     <summary>{{ w('加密备份、WebDAV 版本与双向同步','Encryption, WebDAV history & sync','暗号化・WebDAV 履歴と同期') }}
       <span v-if="syncState.conflicts?.length" class="description-error"> · {{ w('待处理','To review','要確認') }} {{ syncState.conflicts.length }}</span>
     </summary>

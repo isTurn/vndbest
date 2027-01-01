@@ -24,6 +24,8 @@ async function emptyTrash() {
     w('清空回收站','Empty trash','ごみ箱を空にする'), true) && isCurrentAccountScope(scope)) clearTrash()
 }
 const open = ref(false)
+const section = ref('plan')
+function openPanel(value) { section.value = value; open.value = true }
 const preview = ref(null)
 const importing = ref(false)
 const shown = ref(50)
@@ -117,7 +119,10 @@ onUnmounted(close)
 onUnmounted(onAccountScopeChange(close))
 </script>
 <template>
-  <button class="ui-button" @click="open = true">{{ w('待玩计划与导入','Plan & import','予定・読込') }} · {{ plan.length }}</button>
+  <div class="collection-shortcuts flex flex-wrap items-center gap-2">
+    <button type="button" class="ui-button" aria-haspopup="dialog" @click="openPanel('plan')">{{ w('待玩计划与导入','Plan & import','予定・読込') }} · {{ plan.length }}</button>
+    <button type="button" class="ui-button" aria-haspopup="dialog" :disabled="!trash.length" @click="openPanel('trash')">{{ w('回收站','Trash','ごみ箱') }} · {{ trash.length }}</button>
+  </div>
   <AppSheet :open="open" :title="w('待玩计划','Play queue','プレイ予定')" size="wide" stable @close="close">
     <div class="ui-sheet-scroll tools space-y-3">
       <div class="flex flex-wrap gap-2">
@@ -126,7 +131,7 @@ onUnmounted(onAccountScopeChange(close))
       </div>
       <small>{{ w('使用导出的 CSV 列名。相同 ID 跳过，同名作品请手动勾选。','Use exported CSV headers. Duplicate IDs are skipped. Select matching titles manually.','出力と同じ列名を使用。同じIDは除外、同名は手動選択。') }}</small>
       <div v-if="preview" class="panel">
-        <p>{{ w('重复','Duplicates','重複') }} {{ preview.duplicates }} · {{ w('无效','Invalid','無効') }} {{ preview.invalid }}</p>
+        <p role="status">{{ w('重复','Duplicates','重複') }} {{ preview.duplicates }} · {{ w('无效','Invalid','無効') }} {{ preview.invalid }}</p>
         <small>{{ w('按名称匹配文件夹，缺少的会自动创建。','Folders match by name. Missing folders will be created.','フォルダ名で照合し、なければ作成します。') }}</small>
         <div class="max-h-60 overflow-auto">
           <label v-for="({item,folders:names,sameTitle},index) in preview.entries.slice(0,shown)" :key="item.id" class="flex gap-2 py-2 border-b border-neutral-400/20">
@@ -143,7 +148,7 @@ onUnmounted(onAccountScopeChange(close))
         </div>
         <button :disabled="importing" @click="resetPreview">{{ $t('common.cancel') }}</button><button class="action" :disabled="importing || !selected" @click="apply">{{ $t('common.confirm') }} · {{ selected }}</button>
       </div>
-      <details v-if="trash.length"><summary>{{ w('回收站 · 最近 50 项','Trash · Last 50','ごみ箱 · 過去50件') }}</summary>
+      <details v-if="trash.length" :open="section === 'trash'"><summary :data-autofocus="section === 'trash' ? '' : undefined">{{ w('回收站 · 最近 50 项','Trash · Last 50','ごみ箱 · 過去50件') }}</summary>
         <button v-for="item in trash" :key="item.id" class="block py-2" @click="recover(item.id)">{{ w('恢复','Restore','復元') }} · {{ item.title }}</button>
         <button class="text-rose-500" @click="emptyTrash">{{ w('清空回收站','Empty trash','ごみ箱を空にする') }}</button>
       </details>

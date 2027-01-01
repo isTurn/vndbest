@@ -56,6 +56,14 @@ cd android
 - Windows 原生测试位于 [desktop/tests](desktop/tests)。在 Windows 上先执行 `npm run build`，再运行 `npm run test:desktop`。测试使用隐藏窗口和临时配置，不读写正式资料。
 - `npm test` 还运行 [大收藏计算检查](tests/performance/collections.mjs)。浏览器 `library` 场景检查 5,000 项收藏的渲染数量、搜索与滚动，`sync` 场景覆盖真实 IndexedDB 的中断恢复和竞争提交。
 
+## 日常维护
+
+- `npm run test:performance` 使用生产构建运行冷启动与二十轮详情返回测试，输出 `.shots/performance/browser.json`。测量边界见[性能检查](docs/performance.md)。
+- `npm run dev:storage` 只预览磁盘占用。显式清理的范围、安装包保留行为及缓存环境变量见[本地构建空间管理](docs/development-storage.md)。
+- `npm run licenses:report -- --output .shots/local-checks/npm-licenses.json` 从现有锁文件生成 npm 许可证声明清单，不联网，不替代完整授权审核。
+- 标签发布统一构建 Android 和 Windows，校验完成后公开草稿。签名配置沿用原方式，操作及重试规则见[双平台发布](docs/releasing.md)。
+- 数据兼容样本位于 `tests/fixtures/compatibility`，使用合成数据覆盖旧格式及账号隔离，不包含真实账号数据。新增数据格式时补充恢复、导出与往返验证。
+
 ## 构建与诊断信息
 
 Vite 在每次启动或构建时读取项目版本、Git 提交和工作区修改状态，注入应用，生产构建还生成 `dist/build-info.json`。未提交的修改或未跟踪文件会标记为含本地修改。源码压缩包没有 Git 信息时显示未知状态，可通过 `GITHUB_SHA` 提供完整提交。设置 `SOURCE_DATE_EPOCH` 可固定构建时间，值为非负整数秒。构建信息不包含机器名、用户名或工作区路径。构建体积检查核对元数据格式与版本，Android 检查确认已同步同一份元数据，Windows 打包前核对网页版本。

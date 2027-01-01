@@ -1,0 +1,14 @@
+{
+  "format": "vndbest-backup",
+  "version": 1,
+  "createdAt": "2026-12-01T00:00:00.000Z",
+  "values": {
+    "vndb_local_favorites:scope:production:u1": [{ "id": "v17", "type": "vn", "title": "生产账号作品", "extra": { "collection": { "labelIds": [20], "started": "2026-02-28", "finished": "", "vote": 0, "notes": "" } } }],
+    "vndb_local_folders:scope:production:u1": [{ "id": 20, "label": "Parent", "parent": 0 }, { "id": 21, "label": "Child", "parent": 20, "color": "#112233", "icon": "★", "cover": "v17" }],
+    "vndb_local_favorites:scope:sandbox:u1": [{ "id": "v17", "title": "沙盒独立作品" }],
+    "vndb_local_favorites:scope:production:device": [{ "id": "v18", "title": "游客作品" }],
+    "vndbest_journal:scope:production:u1": { "books": { "v17": { "title": "独立日志", "routes": [], "days": {} } }, "timer": null },
+    "vndbest_display_v1": { "density": "comfortable", "coverSize": 100, "columns": 0, "tabletColumns": 4 },
+    "vndb_lang": "zh"
+  }
+}

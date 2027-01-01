@@ -1,5 +1,6 @@
 import { isWindowsClient } from '@/utils/windowsClient.js'
 import { createRouter } from '@ionic/vue-router'
+import { installOutletTransitionGate } from './transitionGate.js'
 import { createWebHashHistory, START_LOCATION } from 'vue-router'
 // 首页保持同步导入（首屏立即可用，避免多一次网络往返）
 import Home from '@/pages/Home.vue'
@@ -215,6 +216,8 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes
 })
+
+installOutletTransitionGate(router)
 
 // ========== 滚动位置管理 ==========
 // Ionic 的 ion-router-outlet 在路由切换时会重置隐藏页面的 scrollTop

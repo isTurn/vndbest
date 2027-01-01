@@ -2,6 +2,7 @@
 import { isWindowsClient } from '@/utils/windowsClient.js'
 import StorageOverview from '@/components/StorageOverview.vue'
 import StorageRecoveryNotice from './StorageRecoveryNotice.vue'
+import StorageIntegritySettings from './StorageIntegritySettings.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useWords } from '@/composables/useWords'
@@ -16,6 +17,7 @@ defineProps([
   <div class="settings-pair">
     <StorageRecoveryNotice />
     <StorageOverview />
+    <StorageIntegritySettings />
     <div class="settings-stack">
       <section class="settings-card" data-setting="backup">
         <h2 class="settings-title"><Icon icon="lucide:history" />{{ w('数据备份与恢复','Backup and restore','バックアップと復元') }}</h2>
