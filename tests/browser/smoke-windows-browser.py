@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = 'https://vndbest.localhost'
 DIST = Path('dist').resolve()
+APP_VERSION = json.loads((DIST.parent / 'package.json').read_text(encoding='utf-8'))['version']
 OUTPUT = Path('.shots/local-checks')
 CDP = os.environ.get('VNDBEST_WINDOWS_CDP')
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLVkAAAAASUVORK5CYII=')
@@ -84,7 +85,7 @@ with sync_playwright() as pw:
         summary=page.get_by_role('dialog',name='Diagnostic summary',exact=True)
         report=json.loads(summary.locator('pre').inner_text())
         assert report['runtime']['platform'] == 'windows'
-        assert report['build']['version'] == '1.3.0'
+        assert report['build']['version'] == APP_VERSION
         assert 'private-password-must-not-export' not in json.dumps(report)
         page.keyboard.press('Control+k')
         assert page.url.endswith('#/settings/about')

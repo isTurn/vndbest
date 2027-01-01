@@ -1,6 +1,6 @@
 # VNDBest
 
-[![版本 1.3.1](https://img.shields.io/badge/version-1.3.1-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.3.1)
+[![版本 1.3.2](https://img.shields.io/badge/version-1.3.2-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.3.2)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)](#安装与升级)
 [![main 分支检查](https://github.com/isTurn/vndbest/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/isTurn/vndbest/actions/workflows/test.yml)
 [![Vue 3.5](https://img.shields.io/badge/Vue-3.5-42b883.svg)](https://vuejs.org/)
@@ -8,11 +8,11 @@
 
 VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端，支持中文、英文和日文界面。你可以用中文译名查找视觉小说，追踪汉化和发售日期，整理收藏，记录每条路线的进度。**无需登录即可使用本地收藏和游玩记录。**
 
-**下载 1.3.1**　[Android APK](https://github.com/isTurn/vndbest/releases/download/v1.3.1/vndb-1.3.1.apk) · [Windows x64 安装包](https://github.com/isTurn/vndbest/releases/download/v1.3.1/VNDBest-1.3.1-win-x64.msi) · [Windows x64 免安装版](https://github.com/isTurn/vndbest/releases/download/v1.3.1/VNDBest-1.3.1-win-x64.zip)
+**下载 1.3.2**　[Android APK](https://github.com/isTurn/vndbest/releases/download/v1.3.2/vndb-1.3.2.apk) · [Windows x64 安装包](https://github.com/isTurn/vndbest/releases/download/v1.3.2/VNDBest-1.3.2-win-x64.msi) · [Windows x64 免安装版](https://github.com/isTurn/vndbest/releases/download/v1.3.2/VNDBest-1.3.2-win-x64.zip)
 
-[发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.3.1) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
+[发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.3.2) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
 
-> **源码与安装包**　1.3.1 包含 Windows 桌面适配、数据恢复与检查、快速返回修复等更新，见[更新日志](CHANGELOG.md)。安装包在「设置 → 关于」显示源码提交、构建时间和本地修改标记。后续 `main` 改动以尚未发布的记录为准。
+> **源码与安装包**　1.3.2 修复 TouchGal 跳转搜索与详情页按钮、版本栏布局，见[更新日志](CHANGELOG.md)。安装包在「设置 → 关于」显示源码提交、构建时间和本地修改标记。后续 `main` 改动以尚未发布的记录为准。
 
 [安装与升级](#安装与升级) · [新版功能](#新版功能) · [使用指南](#使用指南) · [收藏同步](#账号与收藏同步) · [备份与恢复](#离线与备份) · [隐私](#隐私与网络请求) · [截图](#截图) · [开发与构建](#开发与构建) · [许可证](#许可证)
 
@@ -20,9 +20,9 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 **Android**　最低系统版本为 Android 7.0（API 24），包名为 `com.vndb`。下载 APK 后，在 Android 文件管理器中打开安装包。若系统提示，请仅为打开该文件的应用授予安装权限。
 
-| 当前安装情况 | 升级到本仓库 1.3.1 的方式 |
+| 当前安装情况 | 升级到本仓库 1.3.2 的方式 |
 | --- | --- |
-| 本仓库发布的 1.1.4、1.2.0、1.2.1 或 1.3.0 | 包名和签名证书一致，可直接覆盖安装。 |
+| 本仓库发布的 1.1.4、1.2.0、1.2.1、1.3.0 或 1.3.1 | 包名和签名证书一致，可直接覆盖安装。 |
 | 旧包名为 `com.cyancat.vndbest` | Android 会将它们视为两个应用。保留旧版，先导出可备份的数据，在新版导入并核对后再决定是否卸载旧版。 |
 | 包名相同但签名不同 | Android 会拒绝覆盖安装。先把备份保存到应用目录之外，确认文件可读后再卸载旧版。卸载会清除应用内数据。 |
 
@@ -30,11 +30,11 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 > **升级前请先[导出完整备份](#离线与备份)。** 自 1.3.0 起会自动迁移较大的收藏和游玩日志，旧版无法直接读取迁移后的数据。
 
-> **下载安全**　1.3.1 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
+> **下载安全**　1.3.2 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
 
 ## 新版功能
 
-1.3.1 重点完善 Windows 桌面操作、数据恢复与只读检查、设置定位和快速返回。下表概览当前版本功能，完整改动见[更新日志](CHANGELOG.md)。
+1.3.2 重点修复 TouchGal 跨站跳转搜索与作品详情页布局。下表概览当前版本功能，完整改动见[更新日志](CHANGELOG.md)。
 
 | 想做什么 | 入口和操作 |
 | --- | --- |
@@ -212,7 +212,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 ## 开发与构建
 
-以下步骤针对 `main` 分支。要查看与双端发布包对应的源码，请切换到 [v1.3.1 标签](https://github.com/isTurn/vndbest/tree/v1.3.1)。
+以下步骤针对 `main` 分支。要查看与双端发布包对应的源码，请切换到 [v1.3.2 标签](https://github.com/isTurn/vndbest/tree/v1.3.2)。
 
 ### 本地运行与测试
 
@@ -305,24 +305,24 @@ npx cap open ios
 
 ## 发布与签名
 
-Android 1.3.1 沿用 1.2.1 的历史兼容签名。仓库中的 `android/app/debug.keystore` 包含公开可用的签名私钥，其他人也能用它签名。核验下载文件时，请将计算结果与 [GitHub 发布附件](https://github.com/isTurn/vndbest/releases/tag/v1.3.1)的 **APK 文件摘要** 对照。文件摘要和签名证书指纹是两个不同的值。
+Android 1.3.2 沿用 1.2.1 的历史兼容签名。仓库中的 `android/app/debug.keystore` 包含公开可用的签名私钥，其他人也能用它签名。核验下载文件时，请将计算结果与 [GitHub 发布附件](https://github.com/isTurn/vndbest/releases/tag/v1.3.2)的 **APK 文件摘要** 对照。文件摘要和签名证书指纹是两个不同的值。
 
-Android 和 Windows 安装包的 SHA-256 可在[校验文件](https://github.com/isTurn/vndbest/releases/download/v1.3.1/SHA256SUMS)中查看。核验时将下表中的文件名换成下载的 MSI 或 ZIP 文件名。
+Android 和 Windows 安装包的 SHA-256 可在[校验文件](https://github.com/isTurn/vndbest/releases/download/v1.3.2/SHA256SUMS)中查看。核验时将下表中的文件名换成下载的 MSI 或 ZIP 文件名。
 
 在下载目录中执行对应命令。若摘要不一致，请停止安装并重新核对下载来源和版本。
 
 | 系统 | 计算 SHA-256 |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\vndb-1.3.1.apk` |
-| macOS | `shasum -a 256 vndb-1.3.1.apk` |
-| Linux | `sha256sum vndb-1.3.1.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\vndb-1.3.2.apk` |
+| macOS | `shasum -a 256 vndb-1.3.2.apk` |
+| Linux | `sha256sum vndb-1.3.2.apk` |
 
 <details>
 <summary>维护者构建与发布说明</summary>
 
-1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.3.1 对应 `1030100`。
+1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.3.2 对应 `1030200`。
 2. **配置签名。** 本地发布构建使用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。如需复现历史兼容构建，可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`。该开关仅在 CI 之外且未配置独立签名变量时生效。更换证书前应考虑现有用户的升级路径。
-3. **区分测试与发布。** 推送代码或向主分支提交代码拉取请求会按改动范围运行[测试工作流](.github/workflows/test.yml)。只改文档、截图脚本或模板会跳过此测试工作流。推送 `v*` 标签才会触发[双平台发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.3.1`。当前源码会从同一提交构建 APK、Windows MSI 和 ZIP，核对构建信息并汇总 `SHA256SUMS`，先上传草稿并下载验证，全部成功后公开。流程不追补旧标签的附件。本地仍可运行 `npm run package:windows`。详见[发布流程与失败重试](docs/releasing.md)。
+3. **区分测试与发布。** 推送代码或向主分支提交代码拉取请求会按改动范围运行[测试工作流](.github/workflows/test.yml)。只改文档、截图脚本或模板会跳过此测试工作流。推送 `v*` 标签才会触发[双平台发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.3.2`。当前源码会从同一提交构建 APK、Windows MSI 和 ZIP，核对构建信息并汇总 `SHA256SUMS`，先上传草稿并下载验证，全部成功后公开。流程不追补旧标签的附件。本地仍可运行 `npm run package:windows`。详见[发布流程与失败重试](docs/releasing.md)。
 4. **配置发布工作流的 Secrets。** 需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256`。最后一项是签名证书指纹。普通测试无需配置发布签名。发布后请同步核对 README 的版本、下载链接和文件摘要。
 5. **仅更正发布说明。** 修改对应的 `docs/release-notes/<版本>.md` 并推送到 `main`，[说明同步工作流](.github/workflows/sync-release-notes.yml)会更新已有 Release 的正文，保留全部安装包附件。
 

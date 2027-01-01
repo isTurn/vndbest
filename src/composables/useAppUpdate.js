@@ -1,7 +1,7 @@
 import { isWindowsClient } from '../utils/windowsClient.js'
 import { ref, computed } from 'vue'
 
-export const APP_VERSION = '1.3.1'
+export const APP_VERSION = '1.3.2'
 // 更新源：本仓库（完善者 isTurn 的 fork）。上游原仓库 Cyancat000/vndbest 不再发布新版。
 const RELEASE_REPO = 'isTurn/vndbest'
 const IGNORED_UPDATE_VERSION_KEY = 'vndb_ignored_update_version'
