@@ -62,24 +62,25 @@ function bind(release) {
 
 <template>
   <div class="space-y-3">
-    <div class="release-toolbar flex flex-wrap items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
-      <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-2.5 py-1.5 shrink-0"
+    <div class="release-toolbar flex flex-wrap items-center gap-1 text-xs text-neutral-500 dark:text-neutral-400">
+      <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-2 py-1.5 shrink-0"
         :class="chineseOnly ? 'bg-teal-700 text-white border-teal-700' : 'border-neutral-200 dark:border-neutral-700'">{{ detailText('chinese') }}</button>
       <template v-if="visibleReleases.length">
-        <select class="toolbar-select" v-model="platform" @change="savePlatform" :aria-label="t('vn.releases.platform')">
-          <option value="">{{ w('全部平台','All platforms','全機種') }}</option>
+        <select class="toolbar-select" :class="{ 'is-filtered': platform }" v-model="platform" @change="savePlatform" :aria-label="t('vn.releases.platform')">
+          <option value="">{{ w('平台','Platform','機種') }}</option>
           <option v-for="code in platforms" :key="code" :value="code">{{ code === savedPlatform ? '★ ' : '' }}{{ t('metadata.platform.' + code, code) }}</option>
         </select>
-        <select class="toolbar-select" v-model="kind" :aria-label="w('版本类型','Edition','種類')">
-          <option value="">{{ w('全部版本','All editions','全バージョン') }}</option>
+        <select class="toolbar-select" :class="{ 'is-filtered': kind }" v-model="kind" :aria-label="w('版本类型','Edition','種類')">
+          <option value="">{{ w('类型','Edition','種類') }}</option>
           <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
         </select>
-        <select class="toolbar-select" v-model="origin" :aria-label="w('来源','Source','提供元')">
-          <option value="">{{ w('全部来源','All sources','全提供元') }}</option>
+        <select class="toolbar-select" :class="{ 'is-filtered': origin }" v-model="origin" :aria-label="w('来源','Source','提供元')">
+          <option value="">{{ w('来源','Source','提供元') }}</option>
           <option value="official">{{ t('vn.releases.official') }}</option>
           <option value="fan">{{ t('vn.releases.unofficial') }}</option>
           <option value="patch">{{ t('release.patch') }}</option>
         </select>
+        <button v-if="origin || platform || kind" type="button" class="px-1 text-neutral-400" :aria-label="t('common.clear')" @click="origin = platform = kind = ''">×</button>
       </template>
       <ReleaseCompare v-if="visibleReleases.length || compared.length" class="toolbar-compare"
         :selected="compared" @remove="toggleCompare" @clear="compared = []" />
@@ -205,13 +206,15 @@ function bind(release) {
 .toolbar-select {
   min-width: 0;
   max-width: 100%;
-  flex: 0 1 7rem;
-  min-height: 2.125rem;
-  padding: .25rem .5rem;
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 2rem;
+  padding: .25rem .25rem .25rem .5rem;
   border-radius: .5rem;
   border: 1px solid var(--line);
   background: var(--panel);
   color: inherit;
   font-size: .75rem;
 }
+.toolbar-select.is-filtered { border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 </style>
