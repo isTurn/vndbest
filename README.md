@@ -340,7 +340,7 @@ Android 和 Windows 安装包的 SHA-256 可在[校验文件](https://github.com
 | --- | --- | --- | --- |
 | [VNDB优先原文和中文化](https://greasyfork.org/zh-CN/scripts/442355) | 5.0.2 | Android 内置浏览器中的 VNDB 网页中文化，Windows 不注入该脚本 | GPL-3.0 |
 | [VNDBTranslatorLib](https://greasyfork.org/scripts/445990-vndbtranslatorlib) | 5.0.1 | 上述网页中文化脚本使用的词典 | MIT |
-| [VNDB跨站搜索](https://sleazyfork.org/zh-CN/scripts/600569) | 2.9.0 | 跨站搜索站点和规则来源。Windows 保留搜索链接，Android 另有内置网页脚本适配 | MIT |
+| [VNDB跨站搜索](https://sleazyfork.org/zh-CN/scripts/600569) | 2.9.1 | 跨站搜索站点和规则来源。Windows 保留搜索链接，Android 另有内置网页脚本适配 | MIT |
 
 网页中文化与应用内的简介、摘录翻译分别实现。Windows 保留应用内翻译能力。脚本的上游更新不会自动进入应用，升级时需核对规则、重新生成打包脚本并验证兼容性。
 

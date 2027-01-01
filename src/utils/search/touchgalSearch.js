@@ -6,7 +6,7 @@
  * 跳到系统浏览器后无法注入脚本，所以这里改用 @capgo/inappbrowser 的内嵌 WebView，
  * WebView 打开后尽早通过 executeScript 注入，脚本自行等待 DOM 和 React 就绪。
  *
- * 注入脚本与用户脚本 v2.9.0 的 TouchGal 分支保持一致：
+ * 注入脚本与用户脚本 v2.9.1 的 TouchGal 分支保持一致：
  * tgOnInputReady（等 React hydrate）→ tgFillAndSubmit（填入 + 校验 + 回车 + 观察）
  * → 失败重试 → tgApiFallback（调站内搜索 API 渲染浮层）。
  */
@@ -29,7 +29,9 @@ function buildInjectCode(keyword) {
   var HOST = location.hostname.replace(/^www\\./, '');
   var ORIGIN = location.origin;
   if (HOST !== 'touchgal.pro' || !document.body || !document.documentElement) return;
-  var SEARCH_PATH = '/search';
+  /* 站内搜索接口在 /api 下（页面地址是 /search），且必须带 X-Requested-With 头，
+     否则站点按 CSRF 拒绝（403），拿到 HTML 解析失败 */
+  var API_PATH = '/api/search';
   var INPUT_SEL = 'input[role="combobox"][aria-label="搜索 Galgame"]';
   var REACT_READY_TIMEOUT = 4000;
   var INPUT_SETTLE_MS = 120;
@@ -122,7 +124,7 @@ function buildInjectCode(keyword) {
   } catch (e) {}
 
   function hasChip() {
-    return !!document.querySelector('[aria-label="close chip"]');
+    return !!document.querySelector('[aria-label="移除"]');
   }
 
   /* 结果卡里的封面图有时不加载：多为上一次搜索被打断、或 next/image 懒加载
@@ -180,14 +182,16 @@ function buildInjectCode(keyword) {
   function prefetch() {
     if (PREFETCH.started) return;
     PREFETCH.started = true;
-    fetch(ORIGIN + SEARCH_PATH, {
+    fetch(ORIGIN + API_PATH, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kun-fetch' },
       body: JSON.stringify(searchBody()),
       credentials: 'include'
     }).then(function (res) {
       return res.json();
     }).then(function (data) {
+      /* 站点的 kunFetch 失败时返回字符串（业务失败 / HTTP 失败），也按失败处理 */
+      if (typeof data === 'string') throw new Error(data);
       PREFETCH.games = (data && Array.isArray(data.galgames)) ? data.galgames : [];
       PREFETCH.done = true;
       if (panelWanted) showPrefetched();
@@ -229,6 +233,30 @@ function buildInjectCode(keyword) {
     input.dispatchEvent(new KeyboardEvent('keyup', init));
   }
 
+  /* 兜底触发：回车没被消费时（例如建议弹层抢走了回车），直接点站点自己的「搜索」按钮 */
+  function clickSearchButton() {
+    try {
+      var buttons = document.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) {
+        var b = buttons[i];
+        if (b.textContent && b.textContent.trim() === '搜索') {
+          var opts = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+          if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerdown', opts));
+          if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerup', opts));
+          b.click();
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function markStarted() {
+    hideFallback();
+    toast('已自动搜索：' + KEYWORD);
+    finish(true);
+  }
+
   function fillAndSubmit(input, attempt) {
     attempt = attempt || 1;
     input.focus();
@@ -247,12 +275,22 @@ function buildInjectCode(keyword) {
       setTimeout(function () {
         if (stale()) return;
         if (started.ok || hasChip()) {
-          hideFallback();
-          toast('已自动搜索：' + KEYWORD);
-          finish(true);
+          markStarted();
           return;
         }
-        /* 回车已发出，就不再打断它：直接用预取结果补位，让用户马上看到东西 */
+        /* 回车可能被建议弹层吃掉（activate 返回 true 就 preventDefault 不搜索），
+           此时点站点自己的「搜索」按钮再等一轮，仍不行才用预取结果补位 */
+        if (clickSearchButton()) {
+          setTimeout(function () {
+            if (stale()) return;
+            if (started.ok || hasChip()) {
+              markStarted();
+              return;
+            }
+            apiFallback();
+          }, SEARCH_WATCH_MS);
+          return;
+        }
         apiFallback();
       }, SEARCH_WATCH_MS);
     }, INPUT_SETTLE_MS);

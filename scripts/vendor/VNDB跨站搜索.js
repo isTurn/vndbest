@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VNDB跨站搜索
 // @namespace    http://tampermonkey.net/
-// @version      2.9.0
+// @version      2.9.1
 // @description  VNDB跨站搜索，可自选标题或id；TouchGal 外链跳转自动跳过等待
 // @author       Hatsube
 // @match        https://vndb.org/*
@@ -725,6 +725,9 @@
   const host = location.hostname.replace(/^www\./, '');
   const TOUCHGAL_ORIGIN = ['touchgal.pro', 'touchgal.ink', 'touchgal.top'].indexOf(host) !== -1 ? location.origin : 'https://www.touchgal.pro';
   const TG_SEARCH_PATH = '/search';
+  /* 站内搜索接口在 /api 下（页面地址是 /search），且必须带 X-Requested-With 头，
+     否则站点按 CSRF 拒绝（403），拿到 HTML 解析失败 */
+  const TG_API_PATH = '/api/search';
   const TG_QUERY_PARAM = 'tgq';
   const REACT_READY_TIMEOUT = 6000;
   const INPUT_SETTLE_MS = 300;
@@ -776,7 +779,7 @@
     } catch (e) { }
   }
   function tgHasChip() {
-    return !!document.querySelector('[aria-label="close chip"]');
+    return !!document.querySelector('[aria-label="移除"]');
   }
   function tgSetInputValue(input, keyword) {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -790,6 +793,24 @@
     const evInit = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
     input.dispatchEvent(new KeyboardEvent('keydown', evInit));
     input.dispatchEvent(new KeyboardEvent('keyup', evInit));
+  }
+  /* 兜底触发：回车被建议弹层吃掉时（activate 返回 true 会 preventDefault 不搜索），
+     直接点站点自己的「搜索」按钮 */
+  function tgClickSearchButton() {
+    try {
+      const buttons = document.querySelectorAll('button');
+      for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        if (b.textContent && b.textContent.trim() === '搜索') {
+          const opts = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+          if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerdown', opts));
+          if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerup', opts));
+          b.click();
+          return true;
+        }
+      }
+    } catch (e) { }
+    return false;
   }
   function tgFillAndSubmit(input, keyword, attempt) {
     attempt = attempt || 1;
@@ -806,6 +827,17 @@
       setTimeout(function () {
         if (started.ok || tgHasChip()) {
           tgToast('已自动搜索：' + keyword);
+          return;
+        }
+        if (tgClickSearchButton()) {
+          setTimeout(function () {
+            if (started.ok || tgHasChip()) {
+              tgToast('已自动搜索：' + keyword);
+              return;
+            }
+            if (attempt < MAX_ATTEMPTS) return tgFillAndSubmit(input, keyword, attempt + 1);
+            tgApiFallback(keyword);
+          }, SEARCH_WATCH_MS);
           return;
         }
         if (attempt < MAX_ATTEMPTS) return tgFillAndSubmit(input, keyword, attempt + 1);
@@ -829,14 +861,16 @@
       selectedMonths: ['all'],
       minRatingCount: 0
     };
-    fetch(TOUCHGAL_ORIGIN + TG_SEARCH_PATH, {
+    fetch(TOUCHGAL_ORIGIN + TG_API_PATH, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kun-fetch' },
       body: JSON.stringify(body),
       credentials: 'include'
     }).then(function (res) {
       return res.json();
     }).then(function (data) {
+      /* 站点的 kunFetch 失败时返回字符串（业务失败 / HTTP 失败），也按失败处理 */
+      if (typeof data === 'string') throw new Error(data);
       const games = (data && Array.isArray(data.galgames)) ? data.galgames : [];
       tgRenderFallback(keyword, games);
     }).catch(function () {
