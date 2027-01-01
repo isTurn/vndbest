@@ -62,30 +62,29 @@ function bind(release) {
 
 <template>
   <div class="space-y-3">
-    <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-      <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-3 py-2"
+    <div class="release-toolbar flex flex-wrap items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+      <button type="button" :aria-pressed="chineseOnly" @click="toggleChinese()" class="rounded-lg border px-2.5 py-1.5 shrink-0"
         :class="chineseOnly ? 'bg-teal-700 text-white border-teal-700' : 'border-neutral-200 dark:border-neutral-700'">{{ detailText('chinese') }}</button>
-      <span aria-live="polite">{{ detailText('loaded', { count: visibleReleases.length }) }}</span>
-    </div>
-    <div v-if="visibleReleases.length" class="filter-row">
-      <select class="ui-button" v-model="platform" @change="savePlatform" :aria-label="t('vn.releases.platform')">
-        <option value="">{{ w('全部平台','All platforms','全機種') }}</option>
-        <option v-for="code in platforms" :key="code" :value="code">{{ code === savedPlatform ? '★ ' : '' }}{{ t('metadata.platform.' + code, code) }}</option>
-      </select>
-      <select class="ui-button" v-model="kind" :aria-label="w('版本类型','Edition','種類')">
-        <option value="">{{ w('全部版本','All editions','全バージョン') }}</option>
-        <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
-      </select>
-      <select class="ui-button" v-model="origin" :aria-label="w('来源','Source','提供元')">
-        <option value="">{{ w('全部来源','All sources','全提供元') }}</option>
-        <option value="official">{{ t('vn.releases.official') }}</option>
-        <option value="fan">{{ t('vn.releases.unofficial') }}</option>
-        <option value="patch">{{ t('release.patch') }}</option>
-      </select>
-      <button v-if="origin || platform || kind" class="ui-button" @click="origin = platform = kind = ''">{{ t('common.clear') }}</button>
+      <template v-if="visibleReleases.length">
+        <select class="toolbar-select" v-model="platform" @change="savePlatform" :aria-label="t('vn.releases.platform')">
+          <option value="">{{ w('全部平台','All platforms','全機種') }}</option>
+          <option v-for="code in platforms" :key="code" :value="code">{{ code === savedPlatform ? '★ ' : '' }}{{ t('metadata.platform.' + code, code) }}</option>
+        </select>
+        <select class="toolbar-select" v-model="kind" :aria-label="w('版本类型','Edition','種類')">
+          <option value="">{{ w('全部版本','All editions','全バージョン') }}</option>
+          <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select class="toolbar-select" v-model="origin" :aria-label="w('来源','Source','提供元')">
+          <option value="">{{ w('全部来源','All sources','全提供元') }}</option>
+          <option value="official">{{ t('vn.releases.official') }}</option>
+          <option value="fan">{{ t('vn.releases.unofficial') }}</option>
+          <option value="patch">{{ t('release.patch') }}</option>
+        </select>
+      </template>
+      <ReleaseCompare v-if="visibleReleases.length || compared.length" class="toolbar-compare"
+        :selected="compared" @remove="toggleCompare" @clear="compared = []" />
     </div>
     <p v-if="version" class="ui-note">{{ w('游玩版本','Playing edition','プレイ中の版') }} · {{ version }}</p>
-    <ReleaseCompare v-if="visibleReleases.length || compared.length" :selected="compared" @remove="toggleCompare" @clear="compared = []" />
     <div v-if="releasePage.loading && !visibleReleases.length" class="flex flex-col items-center justify-center py-10 gap-2">
       <Icon icon="eos-icons:loading" class="h-6 w-6 text-neutral-300 dark:text-neutral-600" />
       <span class="text-[10px] text-neutral-400 dark:text-neutral-500 font-bold uppercase tracking-widest">{{ t('release.loading') }}</span>
@@ -201,6 +200,18 @@ function bind(release) {
 </template>
 
 <style scoped>
-.filter-row { display: flex; flex-wrap: wrap; gap: .5rem; }
-.filter-row select { min-width: 0; max-width: 100%; flex: 1 1 8rem; }
+.release-toolbar > :deep(.toolbar-compare) { border: 0; background: transparent; padding: 0; width: auto; }
+.release-toolbar > :deep(.toolbar-compare) > div { gap: .375rem; }
+.toolbar-select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 7rem;
+  min-height: 2.125rem;
+  padding: .25rem .5rem;
+  border-radius: .5rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: inherit;
+  font-size: .75rem;
+}
 </style>

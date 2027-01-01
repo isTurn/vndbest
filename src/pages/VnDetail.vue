@@ -1004,7 +1004,7 @@ onUnmounted(stopAccountScope)
     <!-- 详情内容 (Notion Style Layout) -->
     <div v-else class="detail-columns">
       <section class="novel-overview min-w-0 space-y-3">
-      <div :key="vn.id + ':' + (vn.image?.thumbnail || vn.image?.url || '')" v-cover-tint="vn.image" class="novel-header" :class="{ 'search-open': showCrossSearch }">
+      <div :key="vn.id + ':' + (vn.image?.thumbnail || vn.image?.url || '')" v-cover-tint="vn.image" class="novel-header">
         <div
           class="novel-cover self-start overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-sm"
           :class="vn.image?.dims && vn.image.dims[0] > vn.image.dims[1] ? 'aspect-[4/3]' : 'aspect-[3/4]'"
@@ -1243,22 +1243,21 @@ onUnmounted(stopAccountScope)
 .detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; --detail-tabs-height: 3rem; }
 .novel-overview { container: overview / inline-size; }
 .novel-header {
-  padding: var(--card-pad);
+  padding: calc(var(--card-pad) + .375rem);
   background: var(--panel);
   background: linear-gradient(135deg, color-mix(in srgb, var(--cover-tint, var(--accent)) 16%, transparent), transparent 72%), var(--panel);
   border-radius: 1.1rem;
   border: 1px solid var(--line);
   display: grid;
   grid-template-columns: min(30%, 8rem) minmax(0, 1fr);
-  grid-template-areas: 'cover title' 'cover search' 'info info' 'actions actions';
+  grid-template-areas: 'cover title' 'cover actions' 'search search' 'info info';
   gap: .75rem .875rem;
 }
-.novel-header.search-open { grid-template-areas: 'cover title' 'search search' 'info info' 'actions actions'; }
 .novel-cover { grid-area: cover; width: 100%; }
 .novel-title { grid-area: title; }
 .novel-search { grid-area: search; min-width: 0; }
 @container overview (max-width: 18rem) {
-  .novel-header { grid-template-areas: 'cover title' 'search search' 'info info' 'actions actions'; }
+  .novel-header { grid-template-areas: 'cover title' 'actions actions' 'search search' 'info info'; }
 }
 .novel-info {
   grid-area: info;
@@ -1279,7 +1278,7 @@ onUnmounted(stopAccountScope)
 .rating-link strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; color: var(--ink); }
 .stars { background: linear-gradient(to right, #e49716 var(--score), var(--line) var(--score)); background-clip: text; color: transparent; font-size: .95rem; }
 .headline-facts a, .personal-score { color: var(--accent-ink); font-weight: 600; }
-.primary-actions { grid-area: actions; border-top: 1px solid var(--line); padding-top: .5rem; }
+.primary-actions { grid-area: actions; align-self: start; }
 .primary-actions > :deep(.novel-actions) { display: flex; flex: auto; align-items: center; justify-content: center; }
 .primary-actions > :deep(button) {
   flex: 1 0 auto;
@@ -1294,10 +1293,9 @@ onUnmounted(stopAccountScope)
 @container overview (min-width: 35rem) {
   .novel-header {
     grid-template-columns: clamp(8.75rem, 22%, 10rem) minmax(0, 1fr);
-    grid-template-areas: 'cover title' 'cover search' 'cover actions' 'info info';
+    grid-template-areas: 'cover title' 'cover actions' 'cover search' 'info info';
     gap: .875rem 1.25rem;
   }
-  .novel-header.search-open { grid-template-areas: 'cover title' 'cover actions' 'search search' 'info info'; }
   .novel-title h1 { font-size: 1.375rem; }
   .novel-title p { font-size: .875rem; }
   .primary-actions { align-self: start; gap: .625rem; }
