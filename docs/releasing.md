@@ -51,7 +51,15 @@ Android 和 Windows 分别上传工作流产物，保留 14 天。最终任务�
 node --test tests/releaseArtifacts.test.js
 ```
 
-测试覆盖清洁工作区元数据、内嵌元数据不符、缺失与篡改文件、平台时间不符、草稿重试、公开版本只读、传输期间标签移动、草稿身份与状态变化、下载校验失败和认证失败。真实发布仍需要 GitHub Actions、现有仓库 Secrets 和两个平台的构建工具链。
+测试覆盖清洁工作区元数据、内嵌元数据不符、缺失与篡改文件、平台时间不符、草稿重试、公开版本只读、传输期间标签移动、草稿身份与状态变化、下载校验失败和认证失败。自动发布需要 GitHub Actions、现有仓库 Secrets 和两个平台的构建工具链。维护者也可在具备工具链与 GitHub 写入权限的本机完成发布。
+
+## 本地发布
+
+本地发布应继续使用相同的构建信息与附件校验脚本。先提交版本、更新提示和发布说明，确认工作区清洁，两个平台均从该提交构建，并把提交时间设置为 `SOURCE_DATE_EPOCH`。Android 继续使用维护者已选择的现有签名，Windows 使用 `npm run package:windows`。本地构建目录和发布暂存目录应保持在 Git 忽略范围内。
+
+使用 `release-artifacts.mjs` 导出的 `stageRelease` 分别核对并暂存 APK 与 Windows 包，再用 `assembleRelease` 汇总五个发布文件。发布前推送同一源码提交和版本标签，设置 `RELEASE_REVISION` 与 `GITHUB_REPOSITORY`，执行 `node scripts/publish-release.mjs <汇总目录>`。该脚本通过已登录的 GitHub CLI 创建草稿、上传与下载核验，最后公开。
+
+本机发布与标签自动发布应只选一种执行方式，避免两次独立构建上传不同字节的同名附件。若已选择本机发布且本地检查完成，可在发布提交消息中明确添加 GitHub 支持的 `[skip ci]`，跳过该提交及标签的 push 工作流。本地仍须完成既定的构建与附件核对，不应关闭整个仓库的工作流。
 
 ## 依赖与许可证
 

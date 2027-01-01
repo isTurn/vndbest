@@ -1,6 +1,6 @@
 # VNDBest
 
-[![版本 1.3.0](https://img.shields.io/badge/version-1.3.0-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.3.0)
+[![版本 1.3.1](https://img.shields.io/badge/version-1.3.1-0F766E.svg)](https://github.com/isTurn/vndbest/releases/tag/v1.3.1)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)](#安装与升级)
 [![main 分支检查](https://github.com/isTurn/vndbest/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/isTurn/vndbest/actions/workflows/test.yml)
 [![Vue 3.5](https://img.shields.io/badge/Vue-3.5-42b883.svg)](https://vuejs.org/)
@@ -8,11 +8,11 @@
 
 VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端，支持中文、英文和日文界面。你可以用中文译名查找视觉小说，追踪汉化和发售日期，整理收藏，记录每条路线的进度。**无需登录即可使用本地收藏和游玩记录。**
 
-**下载 1.3.0**　[Android APK](https://github.com/isTurn/vndbest/releases/download/v1.3.0/vndb-1.3.0.apk) · [Windows x64 安装包](https://github.com/isTurn/vndbest/releases/download/v1.3.0/VNDBest-1.3.0-win-x64.msi) · [Windows x64 免安装版](https://github.com/isTurn/vndbest/releases/download/v1.3.0/VNDBest-1.3.0-win-x64.zip)
+**下载 1.3.1**　[Android APK](https://github.com/isTurn/vndbest/releases/download/v1.3.1/vndb-1.3.1.apk) · [Windows x64 安装包](https://github.com/isTurn/vndbest/releases/download/v1.3.1/VNDBest-1.3.1-win-x64.msi) · [Windows x64 免安装版](https://github.com/isTurn/vndbest/releases/download/v1.3.1/VNDBest-1.3.1-win-x64.zip)
 
-[发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.3.0) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
+[发布说明](https://github.com/isTurn/vndbest/releases/tag/v1.3.1) · [全部版本](https://github.com/isTurn/vndbest/releases) · [更新日志](CHANGELOG.md)
 
-> **源码与安装包**　`main` 分支包含 1.3.0 发布后的改动，见[尚未发布的更新](CHANGELOG.md#尚未发布)。已发布安装包的功能以对应版本说明为准。新构建会在「设置 → 关于」显示源码提交、构建时间和本地修改标记。
+> **源码与安装包**　1.3.1 包含 Windows 桌面适配、数据恢复与检查、快速返回修复等更新，见[更新日志](CHANGELOG.md)。安装包在「设置 → 关于」显示源码提交、构建时间和本地修改标记。后续 `main` 改动以尚未发布的记录为准。
 
 [安装与升级](#安装与升级) · [新版功能](#新版功能) · [使用指南](#使用指南) · [收藏同步](#账号与收藏同步) · [备份与恢复](#离线与备份) · [隐私](#隐私与网络请求) · [截图](#截图) · [开发与构建](#开发与构建) · [许可证](#许可证)
 
@@ -20,26 +20,26 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 **Android**　最低系统版本为 Android 7.0（API 24），包名为 `com.vndb`。下载 APK 后，在 Android 文件管理器中打开安装包。若系统提示，请仅为打开该文件的应用授予安装权限。
 
-| 当前安装情况 | 升级到本仓库 1.3.0 的方式 |
+| 当前安装情况 | 升级到本仓库 1.3.1 的方式 |
 | --- | --- |
-| 本仓库发布的 1.1.4、1.2.0 或 1.2.1 | 包名和签名证书一致，可直接覆盖安装。 |
+| 本仓库发布的 1.1.4、1.2.0、1.2.1 或 1.3.0 | 包名和签名证书一致，可直接覆盖安装。 |
 | 旧包名为 `com.cyancat.vndbest` | Android 会将它们视为两个应用。保留旧版，先导出可备份的数据，在新版导入并核对后再决定是否卸载旧版。 |
 | 包名相同但签名不同 | Android 会拒绝覆盖安装。先把备份保存到应用目录之外，确认文件可读后再卸载旧版。卸载会清除应用内数据。 |
 
 **Windows x64**　使用 MSI 安装需要管理员权限。免安装版请完整解压 ZIP 后运行 `VNDBest.exe`。两种版本均包含 .NET 运行时，仍需 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。个人资料保存在 `%LOCALAPPDATA%\VNDBest\Profile`，升级时请保留该目录。
 
-> **升级前请先[导出完整备份](#离线与备份)。** 1.3.0 会自动迁移较大的收藏和游玩日志，旧版无法直接读取迁移后的数据。
+> **升级前请先[导出完整备份](#离线与备份)。** 自 1.3.0 起会自动迁移较大的收藏和游玩日志，旧版无法直接读取迁移后的数据。
 
-> **下载安全**　1.3.0 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
+> **下载安全**　1.3.1 沿用已公开的历史签名密钥，仅凭签名无法判断 APK 是否来自本仓库。请从上方发布页下载，并按[发布与签名](#发布与签名)核对文件的 SHA-256。
 
 ## 新版功能
 
-可从下表找到 1.3.0 的主要新增功能。完整改动见[更新日志](CHANGELOG.md)。
+1.3.1 重点完善 Windows 桌面操作、数据恢复与只读检查、设置定位和快速返回。下表概览当前版本功能，完整改动见[更新日志](CHANGELOG.md)。
 
 | 想做什么 | 入口和操作 |
 | --- | --- |
 | 决定下一部玩什么 | 在「发现」按近期佳作、上次通关或关注的会社选作品。在作品的标签页标记喜欢或排除的标签，在「偏好与数据」管理推荐偏好。 |
-| 安排待玩顺序 | 在「收藏列表 → 本地」打开「待玩计划与导入」。当前源码已将此入口和回收站移到列表工具栏，无需先展开高级工具。给想玩的作品排优先级、调整顺序、填起止日期，按每周可用时间估算剩余天数。缺少时长的作品单独计数。 |
+| 安排待玩顺序 | 在「收藏列表 → 本地」打开「待玩计划与导入」。此入口和回收站位于列表工具栏，无需先展开高级工具。给想玩的作品排优先级、调整顺序、填起止日期，按每周可用时间估算剩余天数。缺少时长的作品单独计数。 |
 | 从表格导入作品 | 先导出 CSV 查看列名。导入时相同 VNDB 编号会跳过，同名不同编号需手动勾选。可检查无效行和新增项再确认。支持 29 列和旧版 CSV，最多 24 MiB。可迁移本地作品收藏、状态、评分、日期、笔记、待玩计划、多语言标题和部分作品资料。文件夹按名称匹配或新建。文件夹层级、样式、其他类型收藏和游玩日志需通过备份迁移。回收站在同一面板，最多保留最近 50 项。 |
 | 找到角色和相关作品 | 角色详情支持分组、评分、筛选收藏和查看相似角色。作品页提供版本差异、系列关系和图集浏览。阅读简介时可对照译文。点「展开剧透内容」仅展开当前段落，再点可收起。翻译简介时会排除剧透正文。 |
 | 保存复杂筛选 | 在作品搜索中展开筛选，可导出、粘贴和导入 JSON。按账号在本机自动保留最近 5 组成功提交的非默认条件，可关闭、清空或手动记住。分享前核对关键词和筛选项。跨站搜索源可单独导入导出。 |
@@ -65,7 +65,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 - **分类与筛选**　可搜索作品、版本、会社、职员、角色、标签和特征。作品可按标签组合、评分、票数、时长、发售时间和语言筛选。保存条件后可从首页复用，或开启新增结果提醒。
 - **以图搜作品**　在搜索页选择封面或截图，也可从 Android 相册分享图片。所选服务会收到图片。AnimeTrace 识别作品名后，应用再查询 VNDB。SearchBox 可返回作品和角色资料。
 - **跨站搜索**　内置 38 个站点，可切换原文、中文名、罗马音或作品编号。在「设置 → 偏好与数据 → 跨站搜索源」中可置顶、排序或停用站点。自定义搜索地址须使用 HTTPS 并包含 `{q}`，例如 `https://example.org/search?q={q}`。
-- **Android 内置浏览器**　支持保留登录状态、将 VNDB 网页中文化，以及把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。Windows 源码统一使用系统默认浏览器，详细差异见 [Windows 客户端说明](docs/windows-client.md)。
+- **Android 内置浏览器**　支持保留登录状态、将 VNDB 网页中文化，以及把当前页面交给系统浏览器。跨站搜索和版本外链可分别设置打开方式。Windows 统一使用系统默认浏览器，详细差异见 [Windows 客户端说明](docs/windows-client.md)。
 
 ### 作品对比与汉化追踪
 
@@ -78,7 +78,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 ### 收藏、关注与提醒
 
-- 当前源码在没有本地收藏时提供首页入门入口，可直接搜索、打开收藏或恢复备份，也可选择不再显示。无需登录即可开始使用。
+- 没有本地收藏时，首页提供入门入口，可直接搜索、打开收藏或恢复备份，也可选择不再显示。无需登录即可开始使用。
 - 本地收藏支持评分、笔记、自定义文件夹和智能收藏夹。列表可按多语言标题、罗马音和别名搜索，也可以从筛选结果或想玩列表中随机抽取作品。
 - 首页可调整模块顺序、显示数量和快捷入口。最近浏览保留 30 项。推荐榜单支持按综合、票数、年度、中文或冷门佳作浏览，也能按今晚、周末、长篇等条件挑选作品。
 - 关注会社、声优和主创后，可在「关注动态」查看新作。发售日历可按语言、平台和日期筛选，显示角色生日、作品周年和自设提醒，支持导出 `.ics` 文件。
@@ -95,17 +95,17 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 ### 游玩记录
 
-在作品详情启动计时器，或按日期补录时长。每条路线都可记录进度、评分和笔记。Android 的通知栏计时控制可在「偏好与数据 → 隐私与提醒」中开启。Android 向 VNDB 提交时长投票还需在内置浏览器中登录对应账号，API Token 无法替代网页登录。当前 Windows 源码保留本地时长填写，网页投票通过默认浏览器单独完成。
+在作品详情启动计时器，或按日期补录时长。每条路线都可记录进度、评分和笔记。Android 的通知栏计时控制可在「偏好与数据 → 隐私与提醒」中开启。Android 向 VNDB 提交时长投票还需在内置浏览器中登录对应账号，API Token 无法替代网页登录。Windows 保留本地时长填写，网页投票通过默认浏览器单独完成。
 
 「游玩统计」默认使用本地数据，可按需勾选「合并 VNDB 游戏库」。年度报告中，**通关数按通关日期统计，评分优先按评分日期统计**，没有评分日期时才用通关日期。同一作品有有效的每日时长日志时，统计不会再叠加该作的时长投票。支持查看跨年趋势、会社和主创偏好，导出年度十佳长图，或按月、季度和自选日期生成报告。
 
 ### 离线与备份
 
-**离线阅读**　从首页「离线库」批量保存作品，可选角色、发行版本和封面。离线时仍能搜索已保存的资料、编辑本地收藏，联网后再核对同步。开启自动更新后，移动端会在前台连接 Wi-Fi 时检查保存已满 30 天的资料。当前 Windows 源码在应用打开且联网时检查，也支持有线网络。
+**离线阅读**　从首页「离线库」批量保存作品，可选角色、发行版本和封面。离线时仍能搜索已保存的资料、编辑本地收藏，联网后再核对同步。开启自动更新后，移动端会在前台连接 Wi-Fi 时检查保存已满 30 天的资料。Windows 在应用打开且联网时检查，也支持有线网络。
 
 **本地存储**　大份收藏、文件夹和游玩日志自动迁移到 IndexedDB。小记录保留原存储格式。旧客户端无法直接读取迁移后的索引，升级前和回退旧版前请先导出完整备份。不要单独清除站点数据库。
 
-当前源码在「设置 → 存储与缓存」提供收藏数据的只读检查，检查本机旧数据及各账号、环境的收藏与文件夹格式、重复项和关联关系。检查需主动点击，不上传或自动修复，不覆盖游玩日志、备份或服务器数据。发现问题后先导出当前数据或原始恢复文件，再核对处理。
+「设置 → 存储与缓存」提供收藏数据的只读检查，检查本机旧数据及各账号、环境的收藏与文件夹格式、重复项和关联关系。检查需主动点击，不上传或自动修复，不覆盖游玩日志、备份或服务器数据。发现问题后先导出当前数据或原始恢复文件，再核对处理。
 
 **换机或重装**　进入「设置 → 存储与缓存 → 管理备份」。先结束正在运行的计时器，再按用途选择导出范围。
 
@@ -212,7 +212,7 @@ VNDBest 是 [VNDB](https://vndb.org/) 的第三方 Android 和 Windows 客户端
 
 ## 开发与构建
 
-以下步骤针对 `main` 分支。要查看与双端发布包对应的源码，请切换到 [v1.3.0 标签](https://github.com/isTurn/vndbest/tree/v1.3.0)。
+以下步骤针对 `main` 分支。要查看与双端发布包对应的源码，请切换到 [v1.3.1 标签](https://github.com/isTurn/vndbest/tree/v1.3.1)。
 
 ### 本地运行与测试
 
@@ -252,7 +252,7 @@ dotnet build desktop/VNDBest.csproj -c Release
 
 需要 Windows x64 安装包时，在仓库根目录运行 `npm run package:windows`。脚本会构建网页，使用本项目目录下的 WiX 和系统自带的 tar.exe，在 `desktop/bin/packages/` 生成 MSI、免安装 ZIP 和 SHA-256 校验文件。首次打包需联网获取工具和运行时。两种包均包含 .NET 运行时，仍需系统具备 WebView2。MSI 安装到 Program Files 并创建桌面和开始菜单快捷方式，需要管理员权限。ZIP 应完整解压后再运行 VNDBest.exe。卸载或删除程序目录不会删除个人资料。
 
-客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统默认浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。当前源码提供 Windows 发布页入口，使用原生另存为窗口导出文件，并隐藏依赖内置浏览器的操作。功能差异和代码入口见 [Windows 客户端说明](docs/windows-client.md)。
+客户端使用打包的本地网页，运行时无需启动 Vite。保留输出目录内的 `app`、`runtimes` 和依赖文件。个人资料存放在 `%LOCALAPPDATA%\VNDBest\Profile`。外链交给系统默认浏览器，Android 的小组件、应用锁和通知栏操作仅在 Android 上可用。Windows 版不会下载 APK 更新。Windows 提供发布页入口，使用原生另存为窗口导出文件，并隐藏依赖内置浏览器的操作。功能差异和代码入口见 [Windows 客户端说明](docs/windows-client.md)。
 
 ### 构建 Android APK
 
@@ -305,24 +305,24 @@ npx cap open ios
 
 ## 发布与签名
 
-Android 1.3.0 沿用 1.2.1 的历史兼容签名。仓库中的 `android/app/debug.keystore` 包含公开可用的签名私钥，其他人也能用它签名。核验下载文件时，请将计算结果与 [GitHub 发布附件](https://github.com/isTurn/vndbest/releases/tag/v1.3.0)的 **APK 文件摘要** 对照。文件摘要和签名证书指纹是两个不同的值。
+Android 1.3.1 沿用 1.2.1 的历史兼容签名。仓库中的 `android/app/debug.keystore` 包含公开可用的签名私钥，其他人也能用它签名。核验下载文件时，请将计算结果与 [GitHub 发布附件](https://github.com/isTurn/vndbest/releases/tag/v1.3.1)的 **APK 文件摘要** 对照。文件摘要和签名证书指纹是两个不同的值。
 
-Windows 安装包和免安装版的 SHA-256 可在[校验文件](https://github.com/isTurn/vndbest/releases/download/v1.3.0/VNDBest-1.3.0-win-x64.sha256)中查看。核验时将下表中的文件名换成下载的 MSI 或 ZIP 文件名。
+Android 和 Windows 安装包的 SHA-256 可在[校验文件](https://github.com/isTurn/vndbest/releases/download/v1.3.1/SHA256SUMS)中查看。核验时将下表中的文件名换成下载的 MSI 或 ZIP 文件名。
 
 在下载目录中执行对应命令。若摘要不一致，请停止安装并重新核对下载来源和版本。
 
 | 系统 | 计算 SHA-256 |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\vndb-1.3.0.apk` |
-| macOS | `shasum -a 256 vndb-1.3.0.apk` |
-| Linux | `sha256sum vndb-1.3.0.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\vndb-1.3.1.apk` |
+| macOS | `shasum -a 256 vndb-1.3.1.apk` |
+| Linux | `sha256sum vndb-1.3.1.apk` |
 
 <details>
 <summary>维护者构建与发布说明</summary>
 
-1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.3.0 对应 `1030000`。
+1. **核对版本。** 同步更新 `package.json`、`package-lock.json`、`src/composables/useAppUpdate.js` 和 `android/app/build.gradle`，填写 `docs/release-notes/<版本>.md`，运行 `npm run check:version`。Android 版本编码按 `主版本 × 1000000 + 次版本 × 10000 + 修订号 × 100` 计算，1.3.1 对应 `1030100`。
 2. **配置签名。** 本地发布构建使用 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。如需复现历史兼容构建，可在本地单独设置 `VNDB_ALLOW_LEGACY_SIGNING=true`。该开关仅在 CI 之外且未配置独立签名变量时生效。更换证书前应考虑现有用户的升级路径。
-3. **区分测试与发布。** 推送代码或向主分支提交代码拉取请求会按改动范围运行[测试工作流](.github/workflows/test.yml)。只改文档、截图脚本或模板会跳过此测试工作流。推送 `v*` 标签才会触发[双平台发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.3.0`。当前源码会从同一提交构建 APK、Windows MSI 和 ZIP，核对构建信息并汇总 `SHA256SUMS`，先上传草稿并下载验证，全部成功后公开。流程不追补旧标签的附件。本地仍可运行 `npm run package:windows`。详见[发布流程与失败重试](docs/releasing.md)。
+3. **区分测试与发布。** 推送代码或向主分支提交代码拉取请求会按改动范围运行[测试工作流](.github/workflows/test.yml)。只改文档、截图脚本或模板会跳过此测试工作流。推送 `v*` 标签才会触发[双平台发布工作流](.github/workflows/release.yml)。标签须与项目版本完全匹配，例如 `v1.3.1`。当前源码会从同一提交构建 APK、Windows MSI 和 ZIP，核对构建信息并汇总 `SHA256SUMS`，先上传草稿并下载验证，全部成功后公开。流程不追补旧标签的附件。本地仍可运行 `npm run package:windows`。详见[发布流程与失败重试](docs/releasing.md)。
 4. **配置发布工作流的 Secrets。** 需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 和 `ANDROID_CERT_SHA256`。最后一项是签名证书指纹。普通测试无需配置发布签名。发布后请同步核对 README 的版本、下载链接和文件摘要。
 5. **仅更正发布说明。** 修改对应的 `docs/release-notes/<版本>.md` 并推送到 `main`，[说明同步工作流](.github/workflows/sync-release-notes.yml)会更新已有 Release 的正文，保留全部安装包附件。
 
