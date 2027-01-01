@@ -25,7 +25,7 @@ try {
   if (!existsSync(wix)) run('dotnet', 'tool', 'install', 'wix', '--version', '5.0.2', '--tool-path', tools)
   // A persistent Roslyn server would keep files under this build's TEMP locked.
   run('dotnet', 'publish', 'desktop/VNDBest.csproj', '--disable-build-servers', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
-    '-p:Version=' + version, '-p:RuntimeFrameworkVersion=8.0.34', '-p:DebugType=None', '-o', payload)
+    '-p:Version=' + version, '-p:FileVersion=' + version + '.0', '-p:RuntimeFrameworkVersion=8.0.34', '-p:DebugType=None', '-o', payload)
   run(wix, 'build', '-arch', 'x64', '-d', 'Version=' + version, '-d', 'Payload=' + payload, '-pdbtype', 'none',
     '-o', join(build, name + '.msi'), 'desktop/Installer.wxs')
   run('tar.exe', '-a', '-cf', join(build, name + '.zip'), '-C', payload, '.')

@@ -8,6 +8,14 @@ import { normalizedReleaseNotes, publishRelease, verifyRemoteReleaseTag } from '
 import { npmLicenseInventory } from '../scripts/third-party-licenses.mjs'
 
 const version = '1.3.0'
+
+test('Windows packaging sets the file version while keeping the stable single-instance assembly version', () => {
+  const script = readFileSync(new URL('../scripts/package-windows.mjs', import.meta.url), 'utf8')
+  const project = readFileSync(new URL('../desktop/VNDBest.csproj', import.meta.url), 'utf8')
+  assert.ok(script.includes("'-p:Version=' + version"))
+  assert.ok(script.includes("'-p:FileVersion=' + version + '.0'"))
+  assert.match(project, /<AssemblyVersion>1\.0\.0\.0<\/AssemblyVersion>/)
+})
 const revision = 'a'.repeat(40)
 const info = { version, revision, modified: false, builtAt: '2027-01-01T00:00:00.000Z' }
 function fixture(t) {
