@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VNDB跨站搜索
 // @namespace    http://tampermonkey.net/
-// @version      2.9.1
+// @version      2.9.2
 // @description  VNDB跨站搜索，可自选标题或id；TouchGal 外链跳转自动跳过等待
 // @author       Hatsube
 // @match        https://vndb.org/*
@@ -730,9 +730,9 @@
   const TG_API_PATH = '/api/search';
   const TG_QUERY_PARAM = 'tgq';
   const REACT_READY_TIMEOUT = 6000;
-  const INPUT_SETTLE_MS = 300;
-  const SEARCH_WATCH_MS = 1400;
-  const MAX_ATTEMPTS = 4;
+  const INPUT_SETTLE_MS = 200;
+  const SEARCH_WATCH_MS = 1000;
+  const SUBMIT_DEADLINE_MS = 7000;
   const path = location.pathname;
   function tgSearchUrl(keyword) {
     return TOUCHGAL_ORIGIN + TG_SEARCH_PATH + '?' + TG_QUERY_PARAM + '=' + encodeURIComponent(keyword);
@@ -762,14 +762,25 @@
       setTimeout(function () { toast.remove(); }, 300);
     }, duration || 4000);
   }
+  /* 只认「提交之后」发出的 /api/search 主搜索请求，不能把 /api/search/tag 联想请求算作成功 */
   function tgWatchSuccess(startedRef) {
     if (typeof PerformanceObserver === 'undefined') return;
     try {
       const po = new PerformanceObserver(function (list) {
         for (let i = 0; i < list.getEntries().length; i++) {
           const entry = list.getEntries()[i];
-          const name = entry.name || '';
-          if (name.indexOf('/search') !== -1 && name.indexOf('_rsc') === -1 &&
+          let name = '';
+          try {
+            const u = new URL(entry.name || '', location.origin);
+            name = u.origin === location.origin ? u.pathname : '';
+          } catch (e) { }
+          const at = typeof entry.startTime === 'number'
+            ? entry.startTime
+            : (function () {
+              try { return performance.getEntriesByName(entry.name || '', 'resource').pop().startTime; }
+              catch (e) { return 0; }
+            })();
+          if (startedRef.armedAt && at >= startedRef.armedAt - 5 && name === TG_API_PATH &&
               (entry.initiatorType === 'fetch' || entry.initiatorType === 'xmlhttprequest')) {
             startedRef.ok = true;
           }
@@ -778,8 +789,25 @@
       po.observe({ type: 'resource', buffered: false });
     } catch (e) { }
   }
-  function tgHasChip() {
-    return !!document.querySelector('[aria-label="移除"]');
+  /* 关键词 chip 必须包含本次关键词（多词关键词会被站点拆成多个 chip），
+     搜索历史或其他条件 chip 也有「移除」按钮，不能只查选择器 */
+  function tgHasKeywordChip(keyword) {
+    const closes = document.querySelectorAll('[aria-label="移除"]');
+    if (!closes.length) return false;
+    const labels = [];
+    for (let i = 0; i < closes.length; i++) {
+      let chip = closes[i];
+      for (let up = 0; up < 3 && chip; up++) {
+        chip = chip.parentElement;
+        if (!chip) break;
+        const text = (chip.textContent || '').replace(/^排除\s+/, '').trim().toLowerCase();
+        if (text) { labels.push(text); break; }
+      }
+    }
+    const all = labels.join(' ');
+    if (!all.trim()) return false;
+    const tokens = keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return tokens.every(function (t) { return all.indexOf(t) !== -1; });
   }
   function tgSetInputValue(input, keyword) {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -812,38 +840,47 @@
     } catch (e) { }
     return false;
   }
+  /* 填入 + 校验 + 回车 + 观察，直到出现关键词 chip 或主搜索请求：
+     input 事件与 keydown 落在同一帧时，React 回车处理器读到的 query 仍是旧状态，
+     会概率性「没贴上名字」；只要 chip 没出现就重填再按回车，而不是直接放弃。 */
   function tgFillAndSubmit(input, keyword, attempt) {
     attempt = attempt || 1;
-    const started = { ok: false };
+    const started = { ok: false, armedAt: 0 };
     tgWatchSuccess(started);
-    input.focus();
-    tgSetInputValue(input, keyword);
-    setTimeout(function () {
-      if (input.value !== keyword) {
-        if (attempt < MAX_ATTEMPTS) return tgFillAndSubmit(input, keyword, attempt + 1);
-        return tgApiFallback(keyword);
-      }
-      tgPressEnter(input);
+    const t0 = Date.now();
+    const arm = function () {
+      started.armedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    };
+    const ok = function () { return started.ok || tgHasKeywordChip(keyword); };
+    (function trySubmit() {
+      if (Date.now() - t0 >= SUBMIT_DEADLINE_MS) return tgApiFallback(keyword);
+      if (ok()) { tgToast('已自动搜索：' + keyword); return; }
+      input.focus();
+      tgSetInputValue(input, keyword);
       setTimeout(function () {
-        if (started.ok || tgHasChip()) {
-          tgToast('已自动搜索：' + keyword);
-          return;
+        if (ok()) { tgToast('已自动搜索：' + keyword); return; }
+        if (input.value !== keyword) {
+          if (Date.now() - t0 < SUBMIT_DEADLINE_MS) return trySubmit();
+          return tgApiFallback(keyword);
         }
-        if (tgClickSearchButton()) {
-          setTimeout(function () {
-            if (started.ok || tgHasChip()) {
-              tgToast('已自动搜索：' + keyword);
-              return;
-            }
-            if (attempt < MAX_ATTEMPTS) return tgFillAndSubmit(input, keyword, attempt + 1);
-            tgApiFallback(keyword);
-          }, SEARCH_WATCH_MS);
-          return;
-        }
-        if (attempt < MAX_ATTEMPTS) return tgFillAndSubmit(input, keyword, attempt + 1);
-        tgApiFallback(keyword);
-      }, SEARCH_WATCH_MS);
-    }, INPUT_SETTLE_MS);
+        arm();
+        tgPressEnter(input);
+        setTimeout(function () {
+          if (ok()) { tgToast('已自动搜索：' + keyword); return; }
+          if (attempt === 1 && tgClickSearchButton()) {
+            arm();
+            setTimeout(function () {
+              if (ok()) { tgToast('已自动搜索：' + keyword); return; }
+              attempt = 2;
+              trySubmit();
+            }, SEARCH_WATCH_MS);
+            return;
+          }
+          attempt++;
+          trySubmit();
+        }, SEARCH_WATCH_MS);
+      }, INPUT_SETTLE_MS);
+    })();
   }
   function tgApiFallback(keyword) {
     tgToast('自动操作搜索框失败，正在直接查询…');

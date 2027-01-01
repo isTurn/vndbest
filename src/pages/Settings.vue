@@ -48,7 +48,7 @@ const THIRD_PARTY_CREDITS = [
   },
   {
     name: 'VNDB跨站搜索',
-    version: 'v2.9.1',
+    version: 'v2.9.2',
     desc: 'settings.about.credits_cross',
     url: 'https://sleazyfork.org/zh-CN/scripts/600569'
   }

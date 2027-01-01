@@ -6,9 +6,9 @@
  * 跳到系统浏览器后无法注入脚本，所以这里改用 @capgo/inappbrowser 的内嵌 WebView，
  * WebView 打开后尽早通过 executeScript 注入，脚本自行等待 DOM 和 React 就绪。
  *
- * 注入脚本与用户脚本 v2.9.1 的 TouchGal 分支保持一致：
- * tgOnInputReady（等 React hydrate）→ tgFillAndSubmit（填入 + 校验 + 回车 + 观察）
- * → 失败重试 → tgApiFallback（调站内搜索 API 渲染浮层）。
+ * 注入脚本与用户脚本 v2.9.2 的 TouchGal 分支保持一致：
+ * tgOnInputReady（等 React hydrate）→ tgFillAndSubmit（填入 + 校验 + 回车 +
+ * 重填重试直至关键词 chip / 搜索请求出现）→ tgApiFallback（调站内搜索 API 渲染浮层）。
  */
 
 import { buildExternalButtonOption, noteBrowserUrl } from '../browser/inAppBrowserTools.js'
@@ -34,12 +34,10 @@ function buildInjectCode(keyword) {
   var API_PATH = '/api/search';
   var INPUT_SEL = 'input[role="combobox"][aria-label="搜索 Galgame"]';
   var REACT_READY_TIMEOUT = 4000;
-  var INPUT_SETTLE_MS = 120;
-  /* 按回车后要留够时间让 React 把请求发出去并渲染结果卡（含图片），
-     等太短会误判失败并重试，反而把上一次搜索打断 */
-  var SEARCH_WATCH_MS = 1600;
-  /* 输入框最多重试 2 次：重试就是重设 value + 再按回车，会取消上一次搜索 */
-  var MAX_ATTEMPTS = 2;
+  var INPUT_SETTLE_MS = 160;
+  /* 按回车后观察关键词 chip / 搜索请求的时间；chip 未出现时会重填再按回车 */
+  var SEARCH_WATCH_MS = 900;
+  var SUBMIT_DEADLINE_MS = 6500;
   /* 预取：脚本一注入就并行查站内搜索 API，比等 React hydrate 再输入快得多 */
   var PREFETCH_PANEL_ID = 'tg-prefetch-panel';
 
@@ -105,16 +103,32 @@ function buildInjectCode(keyword) {
     } catch (e) {}
   }
 
-  /* 搜索是否已真正触发：出现关键词 chip，或收到了 /search 请求 */
-  var started = { ok: false };
+  /* 搜索是否已真正触发：只认「提交之后」发出的 /api/search 主搜索请求，
+     不能把脚本自己的预取请求或站点输入防抖后的 /api/search/tag 联想请求算作成功 */
+  var started = { ok: false, armedAt: 0 };
+  function isApiSearchRequest(name) {
+    try {
+      var u = new URL(name, ORIGIN);
+      return u.origin === ORIGIN && u.pathname === API_PATH;
+    } catch (e) { return false; }
+  }
+  function armSearch() {
+    started.armedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+  function requestAt(entry) {
+    if (typeof entry.startTime === 'number') return entry.startTime;
+    try { return performance.getEntriesByName(entry.name || '', 'resource').pop().startTime; } catch (e) { return 0; }
+  }
   try {
     if (typeof PerformanceObserver !== 'undefined') {
       var po = new PerformanceObserver(function (list) {
         var entries = list.getEntries();
         for (var i = 0; i < entries.length; i++) {
-          var name = entries[i].name || '';
-          if (name.indexOf('/search') !== -1 && name.indexOf('_rsc') === -1 &&
-              (entries[i].initiatorType === 'fetch' || entries[i].initiatorType === 'xmlhttprequest')) {
+          var entry = entries[i];
+          var at = requestAt(entry);
+          if (started.armedAt && at >= started.armedAt - 5 &&
+              (entry.initiatorType === 'fetch' || entry.initiatorType === 'xmlhttprequest') &&
+              isApiSearchRequest(entry.name || '')) {
             started.ok = true;
           }
         }
@@ -123,8 +137,29 @@ function buildInjectCode(keyword) {
     }
   } catch (e) {}
 
-  function hasChip() {
-    return !!document.querySelector('[aria-label="移除"]');
+  /* 关键词 chip 必须包含本次关键词（多词关键词会被站点拆成多个 chip）：
+     站点搜索历史或其他条件 chip 也有「移除」按钮，只查 [aria-label="移除"]
+     会把历史 chip 误判成已搜索成功 */
+  function hasKeywordChip() {
+    var closes = document.querySelectorAll('[aria-label="移除"]');
+    if (!closes.length) return false;
+    var labels = [];
+    for (var i = 0; i < closes.length; i++) {
+      var chip = closes[i];
+      for (var up = 0; up < 3 && chip; up++) {
+        chip = chip.parentElement;
+        if (!chip) break;
+        var text = (chip.textContent || '').replace(/^排除\s+/, '').trim().toLowerCase();
+        if (text) { labels.push(text); break; }
+      }
+    }
+    var all = labels.join(' ');
+    if (!all.trim()) return false;
+    var tokens = KEYWORD.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return tokens.every(function (t) { return all.indexOf(t) !== -1; });
+  }
+  function searchStarted() {
+    return started.ok || hasKeywordChip();
   }
 
   /* 结果卡里的封面图有时不加载：多为上一次搜索被打断、或 next/image 懒加载
@@ -205,7 +240,7 @@ function buildInjectCode(keyword) {
   /* 用预取结果立刻铺浮层；还没回来就先记下意图，回来后自动铺 */
   function showPrefetched() {
     if (stale()) return;
-    if (started.ok || hasChip()) { hideFallback(); return; }
+    if (searchStarted()) { hideFallback(); return; }
     if (!PREFETCH.done) {
       panelWanted = true;
       return;
@@ -213,7 +248,6 @@ function buildInjectCode(keyword) {
     if (PREFETCH.error) {
       hideFallback();
       toast('自动搜索失败，请手动输入并搜索：' + KEYWORD, 9000);
-      finish(false);
       return;
     }
     renderFallback(PREFETCH.games || []);
@@ -257,49 +291,54 @@ function buildInjectCode(keyword) {
     finish(true);
   }
 
+  /* 填入 + 校验 + 回车 + 观察，直到出现关键词 chip 或主搜索请求：
+     站点搜索框是 React 受控组件，input 事件与 keydown 若落在同一帧，回车处理器读到的
+     query 仍是旧状态（handleExecuteSearch 因 !query.trim() 直接返回），就会概率性「没贴
+     上名字」。因此只要关键词 chip 没出现，就重新填值再按回车，而不是直接放弃。 */
   function fillAndSubmit(input, attempt) {
     attempt = attempt || 1;
-    input.focus();
-    setInputValue(input, KEYWORD);
-    /* 等一拍让 React 状态更新，再校验值是否保住（hydrate 竞态下会被重置）。
-       只有「值没保住」才重试赋值；值保住按过回车之后绝不再重试 ——
-       重试等于重设 value + 再按一次回车，会把上一次还在跑的搜索取消掉，
-       表现就是「结果出得慢 / 图片不加载 / 界面卡一下」。 */
-    setTimeout(function () {
+    var t0 = Date.now();
+    (function trySubmit() {
       if (stale()) return;
-      if (input.value !== KEYWORD) {
-        if (attempt < MAX_ATTEMPTS) return fillAndSubmit(input, attempt + 1);
-        return apiFallback();
-      }
-      pressEnter(input);
+      if (Date.now() - t0 >= SUBMIT_DEADLINE_MS) return apiFallback();
+      if (searchStarted()) return markStarted();
+      input.focus();
+      setInputValue(input, KEYWORD);
       setTimeout(function () {
         if (stale()) return;
-        if (started.ok || hasChip()) {
-          markStarted();
-          return;
+        if (searchStarted()) return markStarted();
+        if (input.value !== KEYWORD) {
+          if (Date.now() - t0 < SUBMIT_DEADLINE_MS) return trySubmit();
+          return apiFallback();
         }
-        /* 回车可能被建议弹层吃掉（activate 返回 true 就 preventDefault 不搜索），
-           此时点站点自己的「搜索」按钮再等一轮，仍不行才用预取结果补位 */
-        if (clickSearchButton()) {
-          setTimeout(function () {
-            if (stale()) return;
-            if (started.ok || hasChip()) {
-              markStarted();
-              return;
-            }
-            apiFallback();
-          }, SEARCH_WATCH_MS);
-          return;
-        }
-        apiFallback();
-      }, SEARCH_WATCH_MS);
-    }, INPUT_SETTLE_MS);
+        armSearch();
+        pressEnter(input);
+        setTimeout(function () {
+          if (stale()) return;
+          if (searchStarted()) return markStarted();
+          /* 回车可能被建议弹层吃掉（activate 返回 true 就 preventDefault 不搜索），
+             再点站点自己的「搜索」按钮，并重新 arm 以捕获这次点击触发的请求 */
+          if (attempt === 1 && clickSearchButton()) {
+            armSearch();
+            setTimeout(function () {
+              if (stale()) return;
+              if (searchStarted()) return markStarted();
+              attempt = 2;
+              trySubmit();
+            }, SEARCH_WATCH_MS);
+            return;
+          }
+          attempt++;
+          trySubmit();
+        }, SEARCH_WATCH_MS);
+      }, INPUT_SETTLE_MS);
+    })();
   }
 
   /* 兜底：用预取结果直接铺浮层（预取没起来就现查一次） */
   function apiFallback() {
     if (stale()) return;
-    if (started.ok || hasChip()) {
+    if (searchStarted()) {
       hideFallback();
       finish(true);
       return;
@@ -420,7 +459,7 @@ function buildInjectCode(keyword) {
   /* 硬超时：无论输入路径卡在哪，预取结果先铺出来，用户不用干等 */
   setTimeout(function () {
     if (stale()) return;
-    if (started.ok || hasChip()) {
+    if (searchStarted()) {
       finish(true);
       fixImages();
       return;
