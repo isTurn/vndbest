@@ -92,6 +92,16 @@ def check_dav_sync(browser, base, fixture):
     }""")
     assert len(writes) == 8
     second.locator('.mirror input[type="checkbox"]').uncheck()
+    def offline(route):
+        route.abort('failed')
+    second.route('https://sync.invalid/**', offline)
+    second.evaluate("""async () => {
+      if (await dav.syncDav()) throw Error('Expected offline failure')
+      if (dav.syncState.value.phase !== 'download' || !favs.isFavorite('v2')) throw Error('Missing stage or lost local data')
+    }""")
+    expect(second.locator('[data-sync-stage]')).to_contain_text('Reading remote data')
+    expect(second.locator('.mirror')).to_contain_text('Do not clear app data')
+    second.unroute('https://sync.invalid/**', offline)
     second.evaluate("""async () => {
       log.start({id:'v1'})
       await dav.syncDav()

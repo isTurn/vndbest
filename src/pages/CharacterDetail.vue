@@ -10,7 +10,7 @@ import AppHeader from '@/components/AppHeader.vue'
 import AppSheet from '@/components/AppSheet.vue'
 import CharacterCollection from '@/components/detail/CharacterCollection.vue'
 import SimilarCharacters from '@/components/detail/SimilarCharacters.vue'
-import { visibleTraits } from '@/utils/characterMatches'
+import { useCharacterTraits } from '@/composables/useCharacterTraits'
 import DescriptionView from '@/components/DescriptionView.vue'
 import { useWords } from '@/composables/useWords'
 import { getTraitList } from '@/api/vndb'
@@ -56,7 +56,6 @@ const showTraitSexual = ref(false)
 const hasSpoilers = computed(() => character.value?.vns?.some(vn => vn.spoiler > 0)
   || character.value?.traits?.some(trait => trait.spoiler > 0))
 const hasSexualTraits = computed(() => character.value?.traits?.some(trait => trait.sexual))
-const filtersOpen = ref(false)
 const showTraitSpoilerConfirm = ref(false)
 
 // 声优（CV）数据：/character 拿不到 va，只能反查 /vn 的 va[]
@@ -147,34 +146,8 @@ const visibleActors = computed(() => {
   }
   return [...visible.values()]
 })
-const traits = computed(() => visibleTraits(character.value?.traits, traitSpoilerLevel.value, showTraitSexual.value))
-const filteredTraitCount = computed(() => traits.value.length)
-const traitQuery = ref(''), category = ref(''), collapsed = ref([]), picking = ref(false), chosen = ref([])
-const searchable = computed(() => {
-  const q = traitQuery.value.trim().toLowerCase()
-  return traits.value.filter(item => !q || [item.name, translateTraitName(item.name), item.group_name, translateTraitGroup(item.group_name)].join(' ').toLowerCase().includes(q))
-})
-const groupedTraits = computed(() => {
-  const groups = new Map()
-  for (const trait of searchable.value) {
-    const key = trait.group_name || 'Other'
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(trait)
-  }
-  return [...groups]
-})
-const shownGroups = computed(() => groupedTraits.value.filter(([key]) => !category.value || key === category.value))
-const allCollapsed = computed(() => shownGroups.value.every(([key]) => collapsed.value.includes(key)))
-function toggle(list, id) {
-  const index = list.indexOf(id)
-  if (index === -1) list.push(id)
-  else list.splice(index, 1)
-}
-watch([traitQuery, traitSpoilerLevel, showTraitSexual], () => {
-  category.value = ''
-  collapsed.value = []
-  chosen.value = chosen.value.filter(id => traits.value.some(item => item.id === id))
-})
+const { traits, filteredTraitCount, traitQuery, category, collapsed, picking, chosen, filtersOpen, filtersActive, groupedTraits, shownGroups, shownCount, allCollapsed, toggle, reset: resetTraitSheet, resetFilters: resetTraitFilters } =
+  useCharacterTraits(character, traitSpoilerLevel, showTraitSexual, translateTraitName, translateTraitGroup)
 function favoriteTrait() {
   const { id, name, group_name } = selectedTrait.value
   toggleFavorite({ id, type: 'trait', title: name, subtitle: group_name || '' })
@@ -210,13 +183,8 @@ function closeTrait() { traitTicket++; selectedTrait.value = null; traitDetail.v
 const closeInfoSheet = () => {
   closeTrait()
   infoSheet.value = null
-  filtersOpen.value = false
-  picking.value = false
-  chosen.value = []
-  collapsed.value = []
-  traitQuery.value = category.value = ''
+  resetTraitSheet()
 }
-const shownCount = computed(() => shownGroups.value.reduce((count, [, items]) => count + items.length, 0))
 const traitSummary = computed(() => {
   const hidden = (character.value?.traits?.length || 0) - shownCount.value
   return w('已显示 ', 'Showing ', '表示 ') + shownCount.value + w(' 项 · 隐藏 ', ' · hidden ', ' 件・非表示 ') + hidden
@@ -624,7 +592,7 @@ watch(locale, () => {
           <div class="trait-toolbar">
             <button type="button" class="ui-button trait-filter" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
               <Icon icon="lucide:sliders-horizontal" />{{ t('search.filter') }}
-              <span v-if="traitQuery || category || showTraitSexual" class="filter-active"><span class="sr-only">{{ w('筛选已启用','Filters active','絞り込み中') }}</span></span>
+              <span v-if="filtersActive" class="filter-active"><span class="sr-only">{{ w('筛选已启用','Filters active','絞り込み中') }}</span></span>
             </button>
             <template v-if="filteredTraitCount">
               <button type="button" class="ui-button" :aria-pressed="picking" @click="picking = !picking; chosen = []">{{ picking ? t('common.cancel') : w('多选','Select traits','複数選択') }}</button>
@@ -647,7 +615,10 @@ watch(locale, () => {
             </label>
             <p v-if="hasSpoilers" class="ui-note w-full">{{ w('剧透等级由角色页统一控制','Spoilers follow the character page setting','ネタバレ設定はキャラクターページで変更できます') }} · {{ t('vn.characters.trait_spoiler_' + traitSpoilerLevel) }}</p>
           </div>
-          <p v-if="!shownGroups.length" class="empty-view">{{ traitQuery ? t('search.no_results') : t('vn.characters.trait_empty') }}</p>
+          <div v-if="!shownGroups.length" class="empty-view" role="status">
+            <p>{{ traitQuery || category ? w('没有符合条件的特征','No matching traits','一致する特徴はありません') : t('vn.characters.trait_empty') }}</p>
+            <button v-if="traitQuery || category" type="button" class="ui-button mt-3" @click="resetTraitFilters">{{ w('清除搜索与分组','Clear search and group','検索と分類を解除') }}</button>
+          </div>
           <section v-for="[group, items] in shownGroups" :key="group" class="trait-group">
             <h3>
               <button :aria-expanded="!collapsed.includes(group)" @click="toggle(collapsed, group)">

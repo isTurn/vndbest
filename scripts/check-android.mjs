@@ -22,4 +22,5 @@ if (!script || !read('assets/public/' + script).includes('startMaintenance') ||
 if (read('assets/public/index.html') !== readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')) {
   throw new Error('Android web assets are stale. Run npx cap sync android.')
 }
+if (read('assets/public/build-info.json') !== readFileSync(new URL('../dist/build-info.json', import.meta.url), 'utf8')) throw new Error('Android build metadata is stale. Run npx cap sync android.')
 console.log('[android] verified', packages.length, 'packages,', local.length, 'app plugins and synced web entry')

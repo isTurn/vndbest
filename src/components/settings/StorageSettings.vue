@@ -1,6 +1,7 @@
 <script setup>
 import { isWindowsClient } from '@/utils/windowsClient.js'
 import StorageOverview from '@/components/StorageOverview.vue'
+import StorageRecoveryNotice from './StorageRecoveryNotice.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useWords } from '@/composables/useWords'
@@ -13,6 +14,7 @@ defineProps([
 
 <template>
   <div class="settings-pair">
+    <StorageRecoveryNotice />
     <StorageOverview />
     <div class="settings-stack">
       <section class="settings-card" data-setting="backup">

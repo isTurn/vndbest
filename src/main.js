@@ -1,4 +1,7 @@
 import { isWindowsClient } from './utils/windowsClient.js'
+import { recordDiagnostic } from './utils/diagnostics.js'
+import { installDesktopShortcuts } from './utils/desktopShortcuts.js'
+import { navigateBack } from './router/back.js'
 import { createApp } from 'vue'
 import { configurePrefetch } from './utils/imagePrefetch'
 import { schedule, watchNetwork, wifi } from './utils/network'
@@ -236,8 +239,11 @@ app.use(i18n)
 
 // 全局错误兜底：避免单个组件异常导致整页白屏
 app.config.errorHandler = (err, instance, info) => {
+  recordDiagnostic('app', 'render', err)
   console.error('[vndbest] unhandled error:', info, err)
 }
+window.addEventListener('unhandledrejection', event => recordDiagnostic('app', 'request', event.reason))
+window.addEventListener('error', event => { if (event.error) recordDiagnostic('app', 'render', event.error) })
 
 // 底部 Tab 之间（主页 / 搜索 / 列表 / 设置）的切换一律瞬时完成，
 // 只有进入详情页、返回列表这类层级跳转才保留淡入位移动画。
@@ -250,6 +256,7 @@ router.beforeEach((to, from) => {
 
 // 路由懒加载 chunk 拉取失败（弱网/更新后旧 chunk 失效）时自动重载一次
 router.onError((err, to) => {
+  recordDiagnostic('app', 'navigation', err)
   console.error('[vndbest] router error:', to?.fullPath, err)
   const KEY = 'vndbest_chunk_reload'
   try {
@@ -293,4 +300,16 @@ router.afterEach(() => {
 initializeLocale().then(() => {
   app.use(router)
   app.mount('#app')
+  if (isWindowsClient) installDesktopShortcuts({
+    back: () => navigateBack(router),
+    search: async () => {
+      try {
+        await router.push('/library')
+        requestAnimationFrame(() => {
+          const inputs = document.querySelectorAll('.ion-page:not(.ion-page-hidden) .search-field')
+          ;[...inputs].find(input => input.getClientRects().length && !input.closest('[inert]'))?.focus()
+        })
+      } catch (error) { recordDiagnostic('app', 'navigation', error) }
+    }
+  })
 })

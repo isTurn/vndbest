@@ -79,7 +79,12 @@ async function replaceFavoritesAsync(list, scope = captureAccountScope(), { fold
   const changes = new Map([[accountStorageKey(STORAGE_KEY, scope), raw]])
   if (folderChange?.next) changes.set(accountStorageKey(folderKey, scope), encodeList(folderKey, previousFolders, folderChange.next))
   await commitStored(changes, verify)
-  if (captureAccountScope() === scope) publish(list, before, scope)
+  if (captureAccountScope() === scope) {
+    // Recovery-journal cleanup may yield after publication. Keep a newer edit
+    // made during that wait in both the persisted data and the visible list.
+    const latest = read()
+    publish(latest === raw ? list : decodeList(STORAGE_KEY, latest), before, scope)
+  }
 }
 
 // Scope changes publish a different list; never reuse another account's singleton.

@@ -18,13 +18,28 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        using var lifetime = new CancellationTokenSource();
-        using var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        using var window = new Form { Text = "VNDBest", Icon = icon, Width = 1240, Height = 850,
+        new DesktopApplication().Run(Environment.GetCommandLineArgs().Skip(1).ToArray());
+    }
+
+    internal static Form CreateWindow()
+    {
+        var lifetime = new CancellationTokenSource();
+        var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var window = new Form { Text = "VNDBest", Icon = icon, Width = 1240, Height = 850,
             MinimumSize = new Size(400, 450), StartPosition = FormStartPosition.CenterScreen };
-        using var browser = new WebView2 { Dock = DockStyle.Fill };
+        var placementPath = Path.Combine(DesktopState.DirectoryPath, "window.json");
+        DesktopState.Restore(window, placementPath);
+        var maximized = window.WindowState == FormWindowState.Maximized;
+        window.Resize += (_, _) => { if (window.WindowState != FormWindowState.Minimized) maximized = window.WindowState == FormWindowState.Maximized; };
+        var browser = new WebView2 { Dock = DockStyle.Fill };
         window.Controls.Add(browser);
-        window.FormClosed += (_, _) => lifetime.Cancel();
+        window.FormClosed += (_, _) =>
+        {
+            var bounds = window.WindowState == FormWindowState.Normal ? window.Bounds : window.RestoreBounds;
+            DesktopState.Save(placementPath, new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, maximized));
+            lifetime.Cancel();
+        };
+        window.Disposed += (_, _) => { lifetime.Dispose(); icon?.Dispose(); };
         window.Shown += async (_, _) =>
         {
             try
@@ -66,13 +81,37 @@ internal static class Program
                 web.Settings.IsWebMessageEnabled = false;
                 web.Settings.IsPasswordAutosaveEnabled = false;
                 web.Settings.IsGeneralAutofillEnabled = false;
+                var recovering = false;
+                web.ProcessFailed += (_, args) =>
+                {
+                    if (recovering || lifetime.IsCancellationRequested || args.ProcessFailedKind is not
+                        (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return;
+                    recovering = true;
+                    var browserExited = args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+                    window.BeginInvoke((Action)(() =>
+                    {
+                        try
+                        {
+                            if (lifetime.IsCancellationRequested) return;
+                            var chinese = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+                            var prompt = browserExited
+                                ? (chinese ? "显示组件已退出。是否重启 VNDBest？未保存的编辑可能丢失。" : "The display component exited. Restart VNDBest? Unsaved edits may be lost.")
+                                : (chinese ? "页面停止响应。是否重新加载？未保存的编辑可能丢失。" : "The page stopped responding. Reload? Unsaved edits may be lost.");
+                            if (MessageBox.Show(window, prompt, "VNDBest", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                            if (browserExited) Application.Restart();
+                            else web.Reload();
+                        }
+                        catch (Exception) when (lifetime.IsCancellationRequested) { }
+                        finally { recovering = false; }
+                    }));
+                };
                 web.DownloadStarting += async (_, args) =>
                 {
                     // Exports use an app-created blob. External pages never get a
                     // download surface inside the client.
                     args.Handled = true;
                     var source = args.DownloadOperation.Uri;
-                    if (!IsLocal(web.Source) || !source.StartsWith($"blob:https://{Host}/", StringComparison.Ordinal))
+                    if (!CanSaveDownload(web.Source, source))
                     {
                         args.Cancel = true;
                         return;
@@ -80,7 +119,7 @@ internal static class Program
                     using var deferral = args.GetDeferral();
                     // Leave the WebView2 callback before showing a modal dialog.
                     await Task.Yield();
-                    if (lifetime.IsCancellationRequested) return;
+                    if (lifetime.IsCancellationRequested) { args.Cancel = true; return; }
                     try
                     {
                         using var dialog = new SaveFileDialog
@@ -120,7 +159,7 @@ internal static class Program
                 window.Close();
             }
         };
-        Application.Run(window);
+        return window;
     }
 
     // Only Kana can receive account credentials. Translation requests use fixed destinations.
@@ -190,15 +229,22 @@ internal static class Program
     private static bool IsLocal(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Host == Host && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo);
 
+    internal static bool CanSaveDownload(string origin, string source) =>
+        IsLocal(origin) && source.StartsWith($"blob:https://{Host}/", StringComparison.Ordinal);
+
+    internal static bool TryOpenExternal(string url, Action<ProcessStartInfo> launch)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return false;
+        launch(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        return true;
+    }
+
     private static void OpenExternal(string url)
     {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")
+        try { TryOpenExternal(url, info => Process.Start(info)); }
+        catch (System.ComponentModel.Win32Exception error)
         {
-            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception error)
-            {
-                MessageBox.Show(error.Message, "VNDBest", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            MessageBox.Show(error.Message, "VNDBest", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }

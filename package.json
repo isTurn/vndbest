@@ -13,6 +13,7 @@
     "lint": "eslint src scripts tests",
     "typecheck": "vue-tsc --noEmit",
     "test:browser": "node scripts/test-browser.mjs",
+    "test:desktop": "dotnet run --project desktop/tests/VNDBest.DesktopTests.csproj -c Release --disable-build-servers",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run check:version && npm run check:bundle",
     "preview": "vite preview",
     "test": "node scripts/test.mjs",

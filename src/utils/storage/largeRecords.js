@@ -1,4 +1,7 @@
 import { openDB } from 'idb'
+import { recoverCommit } from './recovery.js'
+import { recordDiagnostic } from '../diagnostics.js'
+import { ref, readonly } from 'vue'
 
 // Keep the original keys for account enumeration, deletion and backup. An indexed
 // value names an immutable revision. A small edit is journaled synchronously as
@@ -8,10 +11,22 @@ const threshold = 128 * 1024
 const eligible = key => /^(?:vndb_play_log|(?:vndb_local_favorites|vndb_local_folders|vndbest_journal)(?::scope:(?:production|sandbox):(?:device|u\d+))?)$/.test(key)
 const indexed = (key, raw) => eligible(key) && raw?.startsWith(prefix)
 const cache = new Map()
+const blocked = new Set()
+const pendingRecovery = ref(0)
+export const pendingRecoveryCount = readonly(pendingRecovery)
+const commitLock = 'vndbest-records-commit'
+const hasLocks = () => !!globalThis.navigator?.locks?.request
+const exclusive = run => hasLocks() ? navigator.locks.request(commitLock, run) : run()
+function ensureAvailable(keys) {
+  if ([...keys].some(key => blocked.has(key))) throw new Error('Interrupted restore requires recovery. Export the raw recovery snapshot before editing.')
+}
 let opening
 function database() {
-  opening ??= openDB('vndbest.records', 1, {
-    upgrade(db) { db.createObjectStore('revisions') },
+  opening ??= openDB('vndbest.records', 2, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('revisions')) db.createObjectStore('revisions')
+      if (!db.objectStoreNames.contains('recovery')) db.createObjectStore('recovery')
+    },
     blocking() { opening?.then(db => db.close()); opening = null },
     terminated() { opening = null }
   }).catch(error => { opening = null; throw error })
@@ -74,7 +89,12 @@ async function discard(key, id) {
   try {
     const db = await database()
     const raw = localStorage.getItem(key)
-    if (!indexed(key, raw) || marker(raw)[0] !== id) await db.delete('revisions', [key, id])
+    if (indexed(key, raw) && marker(raw)[0] === id) return
+    const pending = await db.getAll('recovery')
+    if (pending.some(entry => [...entry.before, ...entry.after].some(([name, value]) => name === key && indexed(name, value) && marker(value)[0] === id))) return
+    const current = localStorage.getItem(key)
+    if (indexed(key, current) && marker(current)[0] === id) return
+    await db.delete('revisions', [key, id])
   } catch { /* Orphans can be reclaimed at next startup. */ }
 }
 function retire(key, raw) {
@@ -83,9 +103,20 @@ function retire(key, raw) {
 // Bulk writes stage large data first. Recheck ownership and exact inputs after
 // staging, then publish pointers and small values in one synchronous turn.
 export async function commitStored(changes, verify, storage = globalThis.localStorage) {
+  if (globalThis.indexedDB && storage === globalThis.localStorage && hasLocks()) {
+    return exclusive(async () => {
+      await recoverPending()
+      return publishStored(changes, verify, storage, true)
+    })
+  }
+  return publishStored(changes, verify, storage, false)
+}
+async function publishStored(changes, verify, storage, durable) {
   const prepared = new Map(changes), staged = new Map(), previous = new Map(), written = []
+  let recoveryId, db
   const write = (key, raw) => raw == null ? storage.removeItem(key) : storage.setItem(key, raw)
   try {
+    if (storage === globalThis.localStorage) ensureAvailable(prepared.keys())
     if (globalThis.indexedDB && storage === globalThis.localStorage) {
       for (const [key, value] of changes) {
         if (!eligible(key) || !value || value.length < threshold) continue
@@ -96,26 +127,45 @@ export async function commitStored(changes, verify, storage = globalThis.localSt
     }
     verify()
     for (const key of prepared.keys()) previous.set(key, storage.getItem(key))
+    if (durable && prepared.size > 1) {
+      db = await database()
+      recoveryId = crypto.randomUUID()
+      await db.put('recovery', { before: [...previous], after: [...prepared] }, recoveryId)
+      // The durable journal write yields. Revalidate account, timer and inputs
+      // immediately before publishing any pointer or setting.
+      verify()
+      if ([...previous].some(([key, raw]) => storage.getItem(key) !== raw)) throw new Error('Local data changed. Retry.')
+    }
     const growth = ([key, value]) => (value?.length || 0) - (previous.get(key)?.length || 0)
     for (const [key, raw] of [...prepared].sort((a, b) => growth(a) - growth(b))) {
       write(key, raw)
       written.push(key)
     }
   } catch (error) {
+    recordDiagnostic('storage', 'commit', error)
     let incomplete = false
     for (const key of written.reverse()) {
       try { write(key, previous.get(key)) } catch { incomplete = true }
     }
-    for (const [key, entry] of staged) void discard(key, entry.id)
-    if (incomplete) throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
+    if (!incomplete && recoveryId) {
+      try { await db.delete('recovery', recoveryId) } catch { incomplete = true }
+    }
+    if (!incomplete) for (const [key, entry] of staged) void discard(key, entry.id)
+    if (incomplete) {
+      if (storage === globalThis.localStorage) for (const key of prepared.keys()) blocked.add(key)
+      pendingRecovery.value = Math.max(1, pendingRecovery.value)
+      recordDiagnostic('storage', 'rollback', error)
+      throw new Error('Restore failed and storage blocked rollback. Download the before-restore raw recovery snapshot.', { cause: error })
+    }
     throw error
   }
-  if (!staged.size && ![...previous].some(([key, raw]) => indexed(key, raw))) return
   for (const [key, raw] of previous) {
     if (staged.has(key)) cache.set(key, staged.get(key))
     else cache.delete(key)
     if (indexed(key, raw)) retire(key, raw)
   }
+  // If cleanup fails, the complete new state remains recoverable at startup.
+  if (recoveryId) await db.delete('recovery', recoveryId).catch(error => recordDiagnostic('storage', 'recover', error))
 }
 function compact(key, raw, value) {
   // Failure leaves either the original JSON or the durable edit in place.
@@ -124,6 +174,7 @@ function compact(key, raw, value) {
   }).catch(() => {})
 }
 export function writeStored(key, value) {
+  ensureAvailable([key])
   if (!eligible(key)) return localStorage.setItem(key, value)
   const before = localStorage.getItem(key)
   const wasIndexed = indexed(key, before)
@@ -147,9 +198,67 @@ async function hydrate(key) {
   }
   if (value?.length >= threshold) await compact(key, raw, value)
 }
+async function recoverPending() {
+  const db = await database()
+  const ids = await db.getAllKeys('recovery')
+  let unresolved = 0
+  for (const id of ids) {
+    const entry = await db.get('recovery', id)
+    try {
+      recoverCommit(entry, localStorage)
+      await db.delete('recovery', id)
+      for (const [key] of entry.before) {
+        blocked.delete(key)
+        cache.delete(key)
+        const raw = localStorage.getItem(key)
+        if (indexed(key, raw)) {
+          const [revision] = marker(raw)
+          const value = await db.get('revisions', [key, revision])
+          if (typeof value === 'string') cache.set(key, { id: revision, value })
+        }
+      }
+    } catch (error) {
+      unresolved++
+      for (const row of Array.isArray(entry?.before) ? entry.before : []) if (Array.isArray(row) && typeof row[0] === 'string') blocked.add(row[0])
+      recordDiagnostic('storage', 'recover', error)
+    }
+  }
+  // A conflict in one account must not prevent an independent account's commit.
+  // publishStored checks the exact affected keys after this recovery pass.
+  pendingRecovery.value = unresolved
+}
+export async function reviewPendingRecovery() {
+  const db = await database()
+  const ids = await db.getAllKeys('recovery')
+  const keys = new Set()
+  for (const id of ids) for (const [key] of (await db.get('recovery', id)).before) keys.add(key)
+  return { ids, values: new Map([...keys].map(key => [key, localStorage.getItem(key)])) }
+}
+export async function keepCurrentRecovery(review) {
+  return exclusive(async () => {
+    const verify = async () => {
+      const current = await reviewPendingRecovery()
+      if (JSON.stringify(current.ids) !== JSON.stringify(review.ids) || current.values.size !== review.values.size ||
+          [...review.values].some(([key, value]) => localStorage.getItem(key) !== value)) throw new Error('Local data changed. Retry.')
+    }
+    await verify()
+    // Preserve the current readable data before removing write protection. This
+    // is an explicit UI action and never silently chooses an earlier revision.
+    const { captureRaw, MAX_ARCHIVE_BYTES } = await import('../backup/backup.js')
+    const { snapshot } = await import('./localArchive.js')
+    await snapshot(captureRaw(localStorage, MAX_ARCHIVE_BYTES), 'before-restore')
+    await verify()
+    const db = await database(), tx = db.transaction('recovery', 'readwrite')
+    for (const id of review.ids) tx.store.delete(id)
+    await tx.done
+    blocked.clear()
+    pendingRecovery.value = 0
+  })
+}
 async function initialize() {
+  if (hasLocks()) await exclusive(recoverPending).catch(() => {})
   const keys = Object.keys(localStorage).filter(eligible)
-  await Promise.allSettled(keys.map(hydrate))
+  await Promise.allSettled(keys.map(key => hydrate(key).catch(error => { recordDiagnostic('storage', 'hydrate', error); throw error })))
   // Only collect old, unreferenced revisions. Other tabs can be staging writes.
   if (opening) void database().then(async db => {
     for (const [key, id] of await db.getAllKeys('revisions')) {

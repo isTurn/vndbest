@@ -1,8 +1,10 @@
 """Exercise native IndexedDB across real page reloads, including failed writes."""
+from storage_recovery import check_storage_recovery
 
 
 def check_large_records(browser, base, fixture):
-    page = browser.new_page()
+    context = browser.new_context()
+    page = context.new_page()
     page.route('**/*', fixture)
     page.goto(base + '/#/library')
     page.wait_for_selector('ion-content')
@@ -50,5 +52,6 @@ def check_large_records(browser, base, fixture):
         const { capture, MAX_ARCHIVE_BYTES } = await import('/src/utils/backup/backup.js')
         return capture(localStorage,MAX_ARCHIVE_BYTES).values['vndb_local_favorites:scope:production:device'][0].subtitle.length
     }""") == 6 * 1024 * 1024
-    page.close()
+    check_storage_recovery(page, base, fixture)
+    context.close()
     print('IndexedDB migration, edit journal, timer, rollback and 6 MiB restore passed')

@@ -6,7 +6,8 @@ const tests = readdirSync(new URL('../tests/', import.meta.url))
 const groups = [
   ['--test', ...tests],
   ['scripts/test-vue.mjs'],
-  ['tests/performance/loading.mjs']
+  ['tests/performance/loading.mjs'],
+  ['tests/performance/collections.mjs']
 ]
 for (const args of groups) {
   const result = spawnSync(process.execPath, args, { stdio: 'inherit', cwd: new URL('../', import.meta.url) })

@@ -38,6 +38,7 @@ for (const [response, reason, count] of [
   [{ status: 401, data: { error: 'Token is invalid.' } }, 'denied', 1],
   [{ status: 429 }, 'limited', 1], [{ status: 504 }, 'timeout', 2],
   [{ status: 502 }, 'unavailable', 2], [new Error('Unexpected remote message'), 'network', 2],
+  [new Error('read timed out'), 'timeout', 2],
   [success([]), 'empty', 1], [success([' ']), 'empty', 1], [success(['one', 'two']), 'empty', 1],
   [{ status: 200, data: { result: 0, text: ['Failure'] } }, 'empty', 1],
   [{ status: 200, data: '<html>unexpected</html>' }, 'empty', 1]

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url'
 if (process.platform !== 'win32') throw new Error('Windows Installer packaging requires Windows.')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const info = JSON.parse(readFileSync(join(root, 'dist/build-info.json'), 'utf8'))
+if (info.version !== version) throw new Error('Web build metadata does not match the package version. Run npm run build.')
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a three-part MSI version.')
 const tools = join(root, 'desktop/obj/wix-5.0.2')
 const wix = join(tools, 'wix.exe')

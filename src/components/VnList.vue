@@ -943,7 +943,7 @@ function toggleReverse() {
     <!-- 触底加载哨兵 & 状态 -->
     <div ref="sentinel" class="py-6 flex justify-center" v-show="displayItems.length > 0 || hasMore">
       <template v-if="showFooterStatus && !errorMsg">
-        <div v-if="isLoading" class="flex items-center gap-2 text-xs text-neutral-400 dark:text-neutral-500">
+        <div v-if="isLoading" role="status" class="flex items-center gap-2 text-xs text-neutral-400 dark:text-neutral-500">
           <Icon icon="eos-icons:loading" class="h-4 w-4" />
           <span>{{ t('common.loading') }}</span>
         </div>
@@ -959,7 +959,7 @@ function toggleReverse() {
       </div>
     </AppSheet>
     <!-- 空状态 -->
-    <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view">
+    <div v-if="filteredItems.length === 0 && !isLoading && !hasMore && !errorMsg" class="empty-view" role="status">
       <Icon icon="lucide:bookmark" />
       <div class="space-y-1">
         <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-200">{{ emptyTitle || t('list.empty_title') }}</h3>

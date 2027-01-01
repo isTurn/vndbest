@@ -53,6 +53,14 @@ cd android
 - [scripts/screenshots](scripts/screenshots) 保存截图程序和示例数据。生成步骤见[截图说明](docs/screenshots/README.md)。
 - 在 [tests](tests) 根目录新增 `*.test.js` 或 `*.test.mjs` 即可由 `npm test` 自动发现。该命令还会编译 Vue 组件，并单独运行 [加载性能检查](tests/performance/loading.mjs)。
 - [浏览器场景](tests/browser) 由 `npm run test:browser` 执行。增加场景时在 [test-browser.mjs](scripts/test-browser.mjs) 注册名称。
+- Windows 原生测试位于 [desktop/tests](desktop/tests)。在 Windows 上先执行 `npm run build`，再运行 `npm run test:desktop`。测试使用隐藏窗口和临时配置，不读写正式资料。
+- `npm test` 还运行 [大收藏计算检查](tests/performance/collections.mjs)。浏览器 `library` 场景检查 5,000 项收藏的渲染数量、搜索与滚动，`sync` 场景覆盖真实 IndexedDB 的中断恢复和竞争提交。
+
+## 构建与诊断信息
+
+Vite 在每次启动或构建时读取项目版本、Git 提交和工作区修改状态，注入应用，生产构建还生成 `dist/build-info.json`。未提交的修改或未跟踪文件会标记为含本地修改。源码压缩包没有 Git 信息时显示未知状态，可通过 `GITHUB_SHA` 提供完整提交。设置 `SOURCE_DATE_EPOCH` 可固定构建时间，值为非负整数秒。构建信息不包含机器名、用户名或工作区路径。构建体积检查核对元数据格式与版本，Android 检查确认已同步同一份元数据，Windows 打包前核对网页版本。
+
+新增错误记录时使用 [diagnostics.js](src/utils/diagnostics.js) 的分类接口。不要传递或保存原始请求、异常堆栈、网址、凭据或正文。分类接口仅保留白名单字段，诊断摘要默认留在本机内存，用户预览后可自行导出。
 
 ## 需要留意的坑
 

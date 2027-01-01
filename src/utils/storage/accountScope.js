@@ -6,6 +6,7 @@ import { decodeList, encodeList } from './storedLists.js'
 // Only favorites/folders are explicitly copied locally into verified production accounts;
 // the original unscoped strings are never modified.
 const listeners = new Set()
+/** @type {Readonly<import('../../types/storage').AccountScope> | undefined} */
 let current
 let signature
 let generation = 0

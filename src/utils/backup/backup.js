@@ -1,4 +1,5 @@
 import { readStored, commitStored } from '../storage/largeRecords.js'
+import { recordDiagnostic } from '../diagnostics.js'
 import { validateList } from '../storage/storedLists.js'
 import { snapshot } from '../storage/localArchive.js'
 import { checkData, validDay } from '../../composables/usePlayLog.js'
@@ -637,9 +638,13 @@ export function prepareRestore(raw, mode, {
     if (started) throw new Error('Restore already started')
     started = true
     if (next.size) {
-      verify()
-      await saveSnapshot(rawBefore, 'before-restore')
-      await commitStored(next, verify, storage)
+      let phase = 'snapshot'
+      try {
+        verify()
+        await saveSnapshot(rawBefore, 'before-restore')
+        phase = 'commit'
+        await commitStored(next, verify, storage)
+      } catch (error) { recordDiagnostic('backup', phase, error); throw error }
     }
     const result = { mode, keys: next.size }
     if (shared) result.scope = 'device'

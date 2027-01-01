@@ -1,4 +1,5 @@
 import { isWindowsClient } from '../utils/windowsClient.js'
+import { recordDiagnostic } from '../utils/diagnostics.js'
 const languages = { zh: 'chinese_simplified', ja: 'japanese', en: 'english' }
 const endpoints = ['https://api-translate.zvo.cn/translate.json', 'https://america.api.translate.zvo.cn/translate.json']
 
@@ -64,9 +65,10 @@ async function post(http, node, data, signal) {
     if (status < 200 || status >= 300) throw new TranslationError('failed')
     return typeof response.data === 'string' ? JSON.parse(response.data) : response.data
   } catch (error) {
-    if (error instanceof TranslationError) throw error
-    if (error instanceof SyntaxError) throw new TranslationError('empty')
-    throw new TranslationError(/timed?\s*out/i.test(error?.message) ? 'timeout' : 'network')
+    const failure = error instanceof TranslationError ? error : new TranslationError(
+      error instanceof SyntaxError ? 'empty' : /timed?\s*out/i.test(error?.message) ? 'timeout' : 'network')
+    if (!signal?.aborted) recordDiagnostic('translation', 'request', failure)
+    throw failure
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', abort)
@@ -90,7 +92,10 @@ export async function requestTranslation(http, locale, source, signal) {
     }
     const texts = response?.text
     if (response?.result !== 1 || !Array.isArray(texts) || texts.length !== items.length ||
-        texts.some(value => typeof value !== 'string' || !value.trim())) throw new TranslationError('empty')
+        texts.some(value => typeof value !== 'string' || !value.trim())) {
+      recordDiagnostic('translation', 'request', new Error('invalid'))
+      throw new TranslationError('empty')
+    }
     result += texts.map((value, index) => items[index].before + value.trim()).join('')
   }
   return result.trim()

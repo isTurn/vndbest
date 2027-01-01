@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const assets = resolve(root, 'dist/assets')
+const info = JSON.parse(readFileSync(resolve(root, 'dist/build-info.json'), 'utf8'))
+const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
+if (info.version !== version || !/^(?:[a-f0-9]{40}|unknown)$/i.test(info.revision) ||
+    ![true, false, null].includes(info.modified) || !/^\d{4}-\d\d-\d\dT/.test(info.builtAt) || !Number.isFinite(Date.parse(info.builtAt))) throw new Error('Invalid or stale build metadata')
+console.log('[build]', info.version, info.revision, info.modified === true ? 'modified source' : info.modified === false ? 'clean source' : 'unknown source state', info.builtAt)
 const maxBytes = Number(process.env.VNDBEST_MAX_CHUNK_BYTES || 480_000)
 const chunks = readdirSync(assets)
   .filter(name => name.endsWith('.js'))

@@ -1,5 +1,6 @@
 """Exercise the packaged Windows origin, optionally inside a running WebView2 host."""
 import base64
+import json
 import mimetypes
 import os
 from pathlib import Path
@@ -77,6 +78,46 @@ with sync_playwright() as pw:
         go('/settings/about')
         expect(page.locator('[data-setting="windows.releases"]')).to_have_attribute('href', 'https://github.com/isTurn/vndbest/releases/latest')
         expect(page.locator('[data-setting="settings.about.check_update"]')).to_have_count(0)
+        expect(page.locator('[data-build-info]')).to_contain_text('Source revision')
+        page.evaluate("localStorage.setItem('private-diagnostic-sentinel','private-password-must-not-export')")
+        page.get_by_role('button',name='Preview diagnostic summary',exact=True).click()
+        summary=page.get_by_role('dialog',name='Diagnostic summary',exact=True)
+        report=json.loads(summary.locator('pre').inner_text())
+        assert report['runtime']['platform'] == 'windows'
+        assert report['build']['version'] == '1.3.0'
+        assert 'private-password-must-not-export' not in json.dumps(report)
+        page.keyboard.press('Control+k')
+        assert page.url.endswith('#/settings/about')
+        with page.expect_download() as saved:
+            summary.get_by_role('button',name='Export file',exact=True).click()
+        assert json.loads(Path(saved.value.path()).read_text(encoding='utf-8')) == report
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+        for width,height in [(320,740),(768,850),(1240,850)]:
+            page.set_viewport_size({'width':width,'height':height})
+            page.evaluate("document.documentElement.style.fontSize = '20px'")
+            page.wait_for_timeout(100)
+            assert summary.evaluate('(el)=>el.scrollWidth <= el.clientWidth'), (width,height)
+        page.screenshot(path=str(OUTPUT / 'diagnostics-desktop.png'))
+        page.set_viewport_size({'width':320,'height':740})
+        page.evaluate("document.documentElement.classList.add('dark')")
+        page.screenshot(path=str(OUTPUT / 'diagnostics-narrow-dark.png'))
+        page.evaluate("document.documentElement.classList.remove('dark'); document.documentElement.style.fontSize = '15px'")
+        page.set_viewport_size({'width':1240,'height':850})
+        page.keyboard.press('Escape')
+        expect(summary).to_have_count(0)
+        page.keyboard.press('Control+k')
+        page.wait_for_url('**#/library')
+        expect(page.locator('.ion-page:not(.ion-page-hidden) .search-field').first).to_be_focused()
+        go('/list')
+        page.get_by_role('searchbox').focus()
+        page.keyboard.press('Control+k')
+        assert page.url.endswith('#/list')
+        page.get_by_role('searchbox').blur()
+        page.keyboard.press('Control+k')
+        page.wait_for_url('**#/library')
+        page.locator('.ion-page:not(.ion-page-hidden) .search-field').first.blur()
+        page.keyboard.press('Alt+ArrowLeft')
+        page.wait_for_url('**#/list')
         go('/settings/storage')
         expect(page.locator('[data-setting="settings.storage.refresh_playtime"]')).to_have_count(0)
         go('/sync')

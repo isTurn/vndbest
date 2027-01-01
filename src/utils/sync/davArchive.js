@@ -1,4 +1,5 @@
 import { isWindowsClient } from '../windowsClient.js'
+import { recordDiagnostic } from '../diagnostics.js'
 import { shallowRef, ref } from 'vue'
 import { captureAccountScope, onAccountScopeChange, isCurrentAccountScope } from '../storage/accountScope'
 import { basic, directory, webDavFile, webDavFetch, sendRequest, webDavDebugging } from './webdav'
@@ -171,8 +172,9 @@ async function uploadBackup(force) {
     lastTime = lastUpload.value
     status.value = new Date().toLocaleString()
     return true
-  } catch {
+  } catch (error) {
     if (session !== s) return
+    recordDiagnostic('sync', 'upload', error)
     status.value = '⚠ WebDAV'
     if (force) throw new Error('Upload failed')
     return false
@@ -194,6 +196,7 @@ export async function syncDav(choices) {
   const s = session
   if (!s?.twoWay || syncing.value || uploading.value) return
   syncing.value = true
+  let phase = 'commit'
   try {
     guard(s)
     const { runMirror } = await import('./davMirror.js')
@@ -201,6 +204,7 @@ export async function syncDav(choices) {
     const check = () => guard(s)
     const result = await runMirror({ owner:s.owner, endpoint, choices, check,
       request:async (kind, method, id, value, etag) => {
+        phase = method === 'GET' ? 'download' : 'upload'
         check()
         if (!['favorites','journal'].includes(kind) || !/^(head|[a-f0-9]{32})$/.test(id)) throw new Error('Invalid')
         const file = s.prefix + 'sync1-' + kind + '-' + id + '.json'
@@ -217,14 +221,15 @@ export async function syncDav(choices) {
         const result = await sendRequest(options,s.controller.signal,webDavFetch,30000)
         check()
         if (result.status === 412) throw new Error('Precondition')
-        if (method === 'GET' && result.status === 404 && id === 'head') return {}
-        if (!({ GET:[200], PUT:[200,201,204], DELETE:[200,204] })[method].includes(result.status)) throw new Error('Transfer')
-        if (method !== 'GET') return {}
+        if (method === 'GET' && result.status === 404 && id === 'head') { phase = 'commit'; return {} }
+        if (!({ GET:[200], PUT:[200,201,204], DELETE:[200,204] })[method].includes(result.status)) throw Object.assign(new Error('Transfer'), { status: result.status })
+        if (method !== 'GET') { phase = 'commit'; return {} }
         const encrypted = JSON.parse(result.body).format === 'vndbest-encrypted-1'
         if (encrypted !== !!s.secret) throw new Error('Encryption')
         const data = JSON.parse(await unpack(result.body,s.secret))
         check()
         if (!data) throw new Error('Invalid')
+        phase = 'commit'
         return { data, etag:result.etag }
       }
     })
@@ -233,9 +238,10 @@ export async function syncDav(choices) {
     return !result.conflicts.length
   } catch (error) {
     if (session !== s) return
+    recordDiagnostic('sync', phase, error)
     const code = error.message === 'Precondition' ? 'Changed' : error.message
     const reason = ['Changed','ETag','Missing','Encryption','Invalid'].includes(code) ? code : 'Transfer'
-    syncState.value = { error:reason }
+    syncState.value = { error:reason, phase, local:'review' }
     return false
   } finally { syncing.value = false }
 }

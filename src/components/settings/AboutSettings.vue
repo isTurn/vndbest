@@ -3,6 +3,8 @@ import { isWindowsClient } from '@/utils/windowsClient.js'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { useWords } from '@/composables/useWords'
+import { buildInfo } from '@/utils/buildInfo'
+import DiagnosticsSettings from './DiagnosticsSettings.vue'
 const w = useWords()
 const { t } = useI18n()
 defineProps([
@@ -19,6 +21,12 @@ defineProps([
       <div class="version" data-setting="settings.about.version">
         <h2>{{ isWindowsClient ? 'VNDBest · Windows x64' : 'VNDB' }}</h2>
         <span>{{ t('settings.about.version') }} {{ APP_VERSION }}</span>
+        <p class="settings-note build-info" data-build-info>
+          {{ w('源码提交','Source revision','ソース') }} {{ buildInfo.revision.slice(0, 12) }}
+          <span v-if="buildInfo.modified === true"> · {{ w('含本地修改','Local changes','ローカル変更あり') }}</span>
+          <span v-else-if="buildInfo.modified === null"> · {{ w('源码状态未知','Source state unknown','ソース状態不明') }}</span>
+          <time v-if="buildInfo.builtAt" :datetime="buildInfo.builtAt">{{ w('构建时间','Built','ビルド日時') }} {{ new Date(buildInfo.builtAt).toLocaleString() }}</time>
+        </p>
       </div>
       <a v-if="isWindowsClient" class="settings-action settings-primary" data-setting="windows.releases"
         :href="REPO_URL + '/releases/latest'" target="_blank" rel="noopener noreferrer">
@@ -54,6 +62,17 @@ defineProps([
       </a>
     </section>
 
+    <DiagnosticsSettings />
+    <section v-if="isWindowsClient" class="settings-card">
+      <h2 class="settings-title">{{ w('键盘操作','Keyboard shortcuts','キーボード操作') }}</h2>
+      <dl>
+        <div><dt>{{ w('打开全局搜索','Open global search','全体検索を開く') }}</dt><dd><kbd>Ctrl + K</kbd></dd></div>
+        <div><dt>{{ t('common.go_back') }}</dt><dd><kbd>Alt + ←</kbd></dd></div>
+        <div><dt>{{ w('关闭弹层','Close dialog','ダイアログを閉じる') }}</dt><dd><kbd>Esc</kbd></dd></div>
+      </dl>
+      <p class="settings-note mt-2">{{ w('输入文字或打开弹层时，搜索与返回快捷键暂停。','Search and back shortcuts pause while editing text or using a dialog.','文字入力中やダイアログ表示中は検索・戻るのショートカットを無効にします。') }}</p>
+    </section>
+
     <section class="settings-card" data-setting="settings.about.credits">
       <h2 class="settings-title"><Icon icon="lucide:heart" />{{ t('settings.about.credits') }}</h2>
       <p v-if="!isWindowsClient" class="settings-note">{{ t('settings.about.credits_note') }}</p>
@@ -80,6 +99,8 @@ defineProps([
 .identity img { width: min(30%, 4.75rem); aspect-ratio: 1; border-radius: 24%; box-shadow: var(--card-shadow); }
 .version { flex: 1 1 7rem; min-width: 0; color: var(--muted); }
 .version h2 { color: var(--ink); font-size: 1.6rem; line-height: 1.3; font-weight: 750; letter-spacing: -.03em; }
+.build-info { margin-top: .4rem; overflow-wrap: anywhere; }
+.build-info time { display: block; }
 .updates { display: grid; gap: .5rem; text-align: center; min-width: 0; width: 100%; }
 .updates a { display: flex; gap: .4rem; align-items: center; justify-content: center; font-weight: 600; color: var(--accent-ink); }
 @container settings (min-width: 30rem) { .updates { width: auto; min-width: 10rem; max-width: 48%; } }

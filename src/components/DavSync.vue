@@ -17,6 +17,11 @@ const errors = computed(() => ({
   Encryption:w('加密设置与远端不一致，请检查口令。','Encryption differs from the server. Check the passphrase.','暗号化設定とパスフレーズを確認してください。'),
   Invalid:w('同步文件无效或单条记录过大。','Invalid sync file or oversized entry.','同期ファイルが無効かレコードが大きすぎます。')
 }))
+const stages = computed(() => ({
+  upload:w('上传远端数据','Uploading remote data','データのアップロード'),
+  download:w('读取远端数据','Reading remote data','データのダウンロード'),
+  commit:w('本机校验与保存','Local validation and save','ローカル検証と保存')
+}))
 async function resolve() {
   if (!ready.value || !rows.value.length) return
   const selected = new Map(rows.value.map(problem => [key(problem),{ problem, side:choices.value[key(problem)] }]))
@@ -31,7 +36,11 @@ async function resolve() {
     <p class="ui-note">{{ w('前台每分钟检查。暂停仅对本次连接有效。断开并忘记连接可关闭同步。','Checks every minute in the foreground. Pause lasts until reconnect. Disconnect and forget to stop.','起動中は毎分確認。一時停止は再接続まで有効です。停止するには接続情報を削除してください。') }}</p>
     <label><input v-model="syncPaused" type="checkbox" /> {{ w('暂停自动同步','Pause automatic sync','自動同期を一時停止') }}</label>
     <p v-if="syncing" role="status">{{ w('正在同步…','Syncing…','同期中…') }}</p>
-    <p v-else-if="report.error" role="alert" class="description-error">{{ errors[report.error] || w('同步失败，请检查网络、口令、目录权限和本机空间。','Sync failed. Check network, passphrase, directory permissions and local storage.','同期失敗。接続・パスフレーズ・権限・空き容量を確認してください。') }}</p>
+    <div v-else-if="report.error" role="alert" class="description-error">
+      <p>{{ errors[report.error] || w('同步失败，请检查网络、口令、目录权限和本机空间。','Sync failed. Check network, passphrase, directory permissions and local storage.','同期失敗。接続・パスフレーズ・権限・空き容量を確認してください。') }}</p>
+      <p v-if="stages[report.phase]" data-sync-stage>{{ w('失败阶段','Failed stage','失敗した段階') }} · {{ stages[report.phase] }}</p>
+      <p v-if="report.local === 'review'" class="ui-note">{{ w('本轮未全部完成，部分分类可能已经保存或上传。请核对本地收藏与记录后重试，重试会重新检查差异。无需清除应用数据。','This run did not finish. Some categories may already be saved or uploaded. Review local collections and play records, then retry to check differences again. Do not clear app data.','同期が完了していません。一部が保存・送信済みの場合があります。お気に入りと記録を確認して再試行してください。再試行時に差分を再確認します。アプリデータの削除は不要です。') }}</p>
+    </div>
     <p v-else-if="report.time" role="status">{{ new Date(report.time).toLocaleString() }} · ↑ {{ report.uploaded }} · ↓ {{ report.downloaded }}</p>
     <p v-if="report.journal === 'shared'" class="ui-note">{{ w('正在使用共享日志，仅同步收藏。','Using shared logs. Only favorites sync.','共有記録のためお気に入りのみ同期します。') }}</p>
     <p v-if="report.journal === 'timer'" class="ui-note">{{ w('计时结束后继续同步日志。','Play logs resume syncing after the timer stops.','計測終了後に記録の同期を再開します。') }}</p>

@@ -1,5 +1,6 @@
 <script setup>
 import { previewSources } from '@/utils/preview'
+import { pendingRecoveryCount } from '@/utils/storage/largeRecords'
 import { options } from './utils/storage/options'
 import { defineAsyncComponent, computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
@@ -101,6 +102,7 @@ function navigate(path) {
 
 <template>
   <ion-app class="font-sans antialiased" :class="{ 'has-play-timer': timer, 'has-tabs': showTabBar, 'has-preview': preview }">
+    <router-link v-if="pendingRecoveryCount" to="/settings/storage" class="storage-recovery-banner" role="alert">{{ w('数据恢复需要核对，点此处理。','An interrupted restore needs review. Open recovery options.','中断された復元の確認が必要です。タップして確認してください。') }}</router-link>
     <!-- 全局自定义背景：始终 object-cover，可调透明度 + 高斯模糊 -->
     <div
       v-if="hasCustomBackground"
@@ -159,6 +161,7 @@ function navigate(path) {
 </template>
 
 <style>
+.storage-recovery-banner { position: fixed; z-index: 1500; left: 50%; bottom: calc(5rem + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(90%, 34rem); padding: .8rem 1rem; border: 1px solid var(--accent); border-radius: .8rem; background: var(--panel); color: var(--accent-ink); box-shadow: var(--card-shadow); font-size: .875rem; text-align: center; }
 /* Reserve space on cached pages too when the third tab is reassigned. */
 ion-app { --tab-height: 3.5rem; }
 .app-tab-bar > div { height: var(--tab-height); }

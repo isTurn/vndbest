@@ -9,6 +9,7 @@ import { createDetailRequests, mergeDetailPage } from '../src/utils/detailReques
 import { manualLabelIds, labelSelectionPatch, applyAction, asListItem, systemLabels } from '../src/utils/collection/collection.js'
 import { useVnSections } from '../src/composables/useVnSections.js'
 import { visibleTraits } from '../src/utils/characterMatches.js'
+import { useCharacterTraits } from '../src/composables/useCharacterTraits.js'
 import { useDescriptionTranslation, useQuoteTranslations } from '../src/composables/useDescriptionTranslation.js'
 import { useVnReleases } from '../src/composables/useVnReleases.js'
 
@@ -31,6 +32,7 @@ function mount(name, expose, overrides = {}) {
   const mocks = {
     isWindowsClient: false,
     usePrivateCards,
+    useCharacterTraits,
     ...labelUtils, ...vue, onMounted: noop, onUnmounted: fn => cleanups.push(fn),
     createDetailRequests, mergeDetailPage, manualLabelIds, labelSelectionPatch, useVnReleases, useVnSections, useDescriptionTranslation, useQuoteTranslations, visibleTraits,
     useRoute: () => route, useRouter: () => ({ push: noop, back: noop, replace: noop }),

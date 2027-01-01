@@ -131,3 +131,32 @@ test('checkpoint compaction bounds retained objects and lets old devices catch u
   assert.ok(files.size <= 4)
   assert.deepEqual((await run([a],first)).merged,previous.records)
 })
+
+test('a lost manifest response retries without duplicating records or deleting published chunks', async () => {
+  const { run, request, files, calls } = server()
+  const base = baseOf(await run([a]))
+  await assert.rejects(run([a,b], base, { async request(method,id,data,etag) {
+    const result = await request(method,id,data,etag)
+    if (method === 'PUT' && id === 'head') throw Error('Connection lost after commit')
+    return result
+  } }), /Connection lost/)
+  for (const chunk of files.get('head').data.chunks) assert.ok(files.has(chunk))
+  calls.length = 0
+  const retried = await run([a,b],base)
+  assert.deepEqual([...retried.merged.values()],[a,b])
+  assert.equal(retried.uploaded,0)
+  assert.ok(calls.every(call => call.method === 'GET'))
+})
+test('disconnect before manifest publication leaves the previous remote state intact', async () => {
+  const { run, request, files } = server()
+  const base = baseOf(await run([a]))
+  const head = structuredClone(files.get('head'))
+  await assert.rejects(run([a,b],base,{ async request(method,id,data,etag) {
+    if (method === 'GET' && id !== 'head' && !base.chunks.includes(id)) throw Error('Offline')
+    return request(method,id,data,etag)
+  } }), /Offline/)
+  assert.deepEqual(files.get('head'),head)
+  const result = await run([a,b],base)
+  assert.deepEqual([...result.merged.values()],[a,b])
+  assert.equal(result.uploaded,1)
+})

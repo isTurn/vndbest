@@ -32,6 +32,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
       android: ${{ steps.scope.outputs.android }}
       browser: ${{ steps.scope.outputs.browser }}
     steps:
@@ -52,7 +53,7 @@ jobs:
           python3 - "$RUNNER_TEMP/changed-paths" <<'PY'
           import os, pathlib, sys
           paths = pathlib.Path(sys.argv[1]).read_bytes().split(b'\0')
-          desktop = any(path.startswith(b'desktop/') or path == b'.github/workflows/test.yml' for path in paths)
+          desktop = any(path.startswith((b'desktop/', b'src/')) or path in (b'.github/workflows/test.yml', b'index.html', b'vite.config.js', b'package.json', b'package-lock.json', b'scripts/build-info.mjs', b'scripts/package-windows.mjs') for path in paths)
           android = browser = False
           for path in filter(None, paths):
               if path.startswith((b'docs/', b'scripts/screenshots/', b'desktop/')):
@@ -85,6 +86,26 @@ jobs:
       - name: Cross-compile Windows client
         if: steps.scope.outputs.desktop != 'false'
         run: dotnet build desktop/VNDBest.csproj -c Release -p:EnableWindowsTargeting=true
+
+  windows-host:
+    needs: test
+    if: needs.test.outputs.desktop != 'false'
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:desktop
 
   android-debug:
     needs: test
