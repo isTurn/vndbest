@@ -96,6 +96,14 @@ export function installElasticScroll() {
   let snapTimer = 0
   let snapEl = null
   let refreshTarget = null
+  let offsetFrame = 0
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const reducedMotion = () => motionQuery.matches || document.documentElement.classList.contains('reduced')
+
+  function cancelOffsetFrame() {
+    if (offsetFrame) cancelAnimationFrame(offsetFrame)
+    offsetFrame = 0
+  }
 
   function clearInline(el) {
     if (!el) return
@@ -116,6 +124,7 @@ export function installElasticScroll() {
   }
 
   function resetState() {
+    cancelOffsetFrame()
     refreshTarget?.removeAttribute('data-release')
     refreshTarget = null
     scroller = null
@@ -124,28 +133,38 @@ export function installElasticScroll() {
     offset = 0
   }
 
-  function applyOffset(value) {
+  function renderOffset() {
     if (!scroller) return
-    offset = value
-    refreshTarget?.toggleAttribute('data-release', value >= 58)
-    if (Math.abs(value) < 0.5) {
+    const released = offset >= 58
+    if (refreshTarget && refreshTarget.hasAttribute('data-release') !== released) refreshTarget.toggleAttribute('data-release', released)
+    if (Math.abs(offset) < 0.5 || reducedMotion()) {
       scroller.style.removeProperty('transform')
       return
     }
     scroller.style.willChange = 'transform'
-    scroller.style.transform = `translate3d(0, ${value.toFixed(2)}px, 0)`
+    scroller.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`
+  }
+
+  function applyOffset(value) {
+    offset = value
+    if (!offsetFrame) offsetFrame = requestAnimationFrame(() => {
+      offsetFrame = 0
+      renderOffset()
+    })
   }
 
   function settle() {
     const el = scroller
     if (!el) return
+    cancelOffsetFrame()
     clearTimeout(snapTimer)
     snapTimer = 0
-    if (Math.abs(offset) < 0.5) {
+    if (Math.abs(offset) < 0.5 || reducedMotion()) {
       clearInline(el)
       resetState()
       return
     }
+    renderOffset()
     el.style.willChange = 'transform'
     el.style.transition = `transform ${SNAP_BACK_MS}ms ${SNAP_BACK_EASING}`
     // 强制一次样式计算：保证 transition 先落地，再改 transform，否则会瞬移
@@ -180,6 +199,8 @@ export function installElasticScroll() {
 
   function onTouchStart(event) {
     cancelSnapBack()
+    clearInline(scroller)
+    resetState()
     if (!event.touches || event.touches.length !== 1) return
     const touch = event.touches[0]
     const targets = resolveTargets(event)
@@ -263,6 +284,7 @@ export function installElasticScroll() {
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') {
       cancelSnapBack()
+      clearInline(scroller)
       resetState()
     }
   }

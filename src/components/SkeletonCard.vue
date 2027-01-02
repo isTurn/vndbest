@@ -29,7 +29,7 @@ defineProps({
   <!-- 纯文本行 -->
   <div
     v-if="layout === 'text'"
-    class="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs divide-y divide-neutral-100 dark:divide-neutral-800"
+    class="skeleton-group rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs divide-y divide-neutral-100 dark:divide-neutral-800"
   >
     <div v-for="i in count" :key="i" class="px-4 py-3 flex items-center justify-between gap-4">
       <div class="flex flex-col gap-1.5 min-w-0 flex-1">
@@ -41,7 +41,7 @@ defineProps({
   </div>
 
   <!-- 纵向网格卡 -->
-  <div v-else-if="layout === 'card'" class="grid grid-cols-3 gap-3 md:grid-cols-4" :style="gridStyle">
+  <div v-else-if="layout === 'card'" class="skeleton-group grid grid-cols-3 gap-3 md:grid-cols-4" :style="gridStyle">
     <div
       v-for="i in count"
       :key="i"
@@ -58,7 +58,7 @@ defineProps({
   <!-- 横向列表卡 -->
   <div
     v-else
-    class="grid gap-3"
+    class="skeleton-group grid gap-3"
     :style="gridStyle"
   >
     <div v-for="i in count" :key="i" class="panel flex gap-3">
@@ -76,38 +76,33 @@ defineProps({
 </template>
 
 <style scoped>
-/* 骨架占位块的统一外观 + 流光动画 */
-.sk {
+/* 整组只合成一条流光，避免每个占位块逐帧重绘渐变。 */
+.skeleton-group {
   --sk-base: rgb(229 229 229);
-  --sk-shine: rgb(245 245 245);
-  background-image: linear-gradient(
-    90deg,
-    var(--sk-base) 0%,
-    var(--sk-shine) 50%,
-    var(--sk-base) 100%
-  );
-  background-size: 200% 100%;
+  --sk-shine: rgb(255 255 255 / 28%);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.sk { background: var(--sk-base); }
+.skeleton-group::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--sk-shine), transparent);
+  transform: translate3d(-100%, 0, 0);
   animation: sk-shimmer 1.4s ease-in-out infinite;
 }
-
-.dark .sk {
+.dark .skeleton-group {
   --sk-base: rgb(38 38 38);
-  --sk-shine: rgb(64 64 64);
+  --sk-shine: rgb(255 255 255 / 8%);
 }
-
 @keyframes sk-shimmer {
-  0% {
-    background-position: 150% 0;
-  }
-  100% {
-    background-position: -50% 0;
-  }
+  to { transform: translate3d(100%, 0, 0); }
 }
-
-/* 尊重系统「减少动态效果」偏好 */
 @media (prefers-reduced-motion: reduce) {
-  .sk {
-    animation: none;
-  }
+  .skeleton-group::after { animation: none; display: none; }
 }
+:global(html.reduced .skeleton-group::after) { animation: none; display: none; }
 </style>

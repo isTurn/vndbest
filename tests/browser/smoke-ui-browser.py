@@ -191,6 +191,10 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     page.mouse.move(grip['x'] + 40, grip['y'] + 8)
     page.mouse.down()
     page.mouse.move(grip['x'] + 40, grip['y'] + 115, steps=6)
+    expect(sheet).to_have_class(re.compile(r'.*ui-sheet-dragging.*'))
+    expect(sheet).to_have_css('transition-duration', '0s')
+    offset = sheet.evaluate('(el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42')
+    assert abs(offset - 107) < 1, offset
     page.mouse.up()
     expect(page.locator('.ui-sheet')).to_have_count(0)
     page.wait_for_function("!document.getElementById('app').inert && !history.state?.vndbestOverlay")
@@ -338,3 +342,40 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     integrity.wait_for_url('**/#/backup')
     assert not errors, errors
     print('Read-only collection integrity checks preserve data, support keyboard use and fit large type')
+
+    # Hold a real loading state to check compositor shimmer and accessibility
+    # preferences. The application must not animate each skeleton block.
+    loading = browser.new_page(viewport={'width': 390, 'height': 844})
+    loading.on('pageerror', lambda error: errors.append(str(error)))
+    pending = []
+
+    def loading_fixture(route):
+        url = route.request.url
+        if url.startswith((BASE + '/api/vndb/vn', 'https://api.vndb.org/kana/vn')):
+            pending.append(route)
+        else:
+            fixture(route)
+
+    loading.route('**/*', loading_fixture)
+    loading.add_init_script("localStorage.vndb_lang='en'")
+    loading.goto(BASE + '/#/browse/vn?q=motion-fixture', wait_until='domcontentloaded')
+    skeleton = loading.locator('.skeleton-group').first
+    expect(skeleton).to_be_visible()
+    assert skeleton.evaluate("el => getComputedStyle(el, '::after').animationName").startswith('sk-shimmer-')
+    assert skeleton.locator('.sk').evaluate_all("els => els.every(el => getComputedStyle(el).animationName === 'none')")
+    assert skeleton.evaluate("el => el.getAnimations({subtree:true}).length") == 1
+    loading.evaluate("document.documentElement.classList.add('reduced')")
+    assert skeleton.evaluate("el => getComputedStyle(el, '::after').display") == 'none'
+    assert skeleton.evaluate("el => getComputedStyle(el, '::after').animationIterationCount") == '1'
+    loading.evaluate("document.documentElement.classList.remove('reduced')")
+    loading.emulate_media(reduced_motion='reduce')
+    assert skeleton.evaluate("el => getComputedStyle(el, '::after').display") == 'none'
+    loading.emulate_media(reduced_motion='no-preference')
+    skeleton.evaluate("el => el.closest('.ion-page').classList.add('ion-page-hidden')")
+    assert skeleton.evaluate("el => getComputedStyle(el, '::after').animationPlayState") == 'paused'
+    for route in pending:
+        route.fulfill(json={'results': [], 'more': False})
+    expect(loading.locator('.skeleton-group')).to_have_count(0)
+    loading.close()
+    assert not errors, errors
+    print('Sheet dragging follows the pointer immediately; skeleton shimmer uses one animation, respects reduced motion and sleeps on cached pages')

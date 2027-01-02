@@ -116,7 +116,6 @@ html.has-custom-bg.dark ion-page {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  will-change: opacity, filter, transform;
 }
 
 /* Ionic 组件深色模式覆盖 */
@@ -477,7 +476,9 @@ ion-router-outlet > .app-page-leaving,
 }
 
 html body { font-weight: var(--text-weight,400); line-height: var(--text-space,1.5); }
-html.reduced *, html.reduced *::before, html.reduced *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+html.reduced *, html.reduced *::before, html.reduced *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+/* Ionic keeps inactive pages mounted. Their loading effects can sleep until shown again. */
+.ion-page-hidden *, .ion-page-hidden *::before, .ion-page-hidden *::after { animation-play-state: paused !important; }
 html.oled.dark :is(.bg-white,.dark\:bg-neutral-900) { background-color: black; }
 html.has-custom-bg .app-custom-bg::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--bg-shade)); }
 html.has-custom-bg .page-container .bg-white { background-color: rgb(255 255 255 / var(--panel-opacity)); }
@@ -596,7 +597,7 @@ ion-spinner, .page-container .animate-spin { color: var(--accent-ink); }
 .page-container button { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   html:not(.reduced) .page-container button:active:not(:disabled) { scale: .97; }
-  html:not(.reduced) :is(.search-filters, .filters, .settings-grid, .layout-enter, .privacy-loaded) { animation: surface-in .19s ease-out; }
+  html:not(.reduced) :is(.layout-enter, .privacy-loaded) { animation: surface-in .19s ease-out; }
   html:not(.reduced) .favorite-on { animation: favorite-pop .3s ease-out; }
 }
 @keyframes surface-in { from { opacity: .35; translate: 0 .18rem; } }

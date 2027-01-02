@@ -92,6 +92,7 @@ const LEAVING_CLASS = 'app-page-leaving'
 const PAGE_STYLE_KEYS = [
   'opacity',
   'transform',
+  'will-change',
   'visibility',
   'pointer-events',
   'z-index',
@@ -161,7 +162,7 @@ const pageTransition = (_baseEl, opts = {}) => {
   const backDirection = opts.direction === 'back'
   const instant = nextNavInstant || options.reduce || window.matchMedia('(prefers-reduced-motion: reduce)').matches
   nextNavInstant = false
-  const DURATION = instant ? 1 : 200
+  const DURATION = instant ? 1 : 220
 
   activeTransition = { enteringEl, leavingEl }
   clearTimeout(transitionTimer)
@@ -184,8 +185,9 @@ const pageTransition = (_baseEl, opts = {}) => {
       .beforeStyles({
         // 瞬时切换时不改透明度，避免任何一帧半透明
         opacity: instant ? '1' : '0',
-        transform: `translateX(${instant ? '0px' : fromX})`,
-        zIndex: '101'
+        transform: `translate3d(${instant ? '0px' : fromX}, 0, 0)`,
+        'will-change': instant ? 'auto' : 'transform, opacity',
+        'z-index': '101'
       })
       /**
        * 动画一结束就把内联 opacity / transform 清掉。
@@ -199,12 +201,12 @@ const pageTransition = (_baseEl, opts = {}) => {
        * 注意只清 opacity / transform，**不清 zIndex**：zIndex 需要保留到 Ionic
        * 把旧页标记 ion-page-hidden 之后，否则新页会瞬间沉到旧页下面。
        */
-      .afterClearStyles(['opacity', 'transform'])
+      .afterClearStyles(['opacity', 'transform', 'will-change'])
 
     if (!instant) {
       enter
         .fromTo('opacity', '0', '1')
-        .fromTo('transform', `translateX(${fromX})`, 'translateX(0px)')
+        .fromTo('transform', `translate3d(${fromX}, 0, 0)`, 'translate3d(0, 0, 0)')
     }
 
     root.addAnimation(enter)
@@ -219,10 +221,11 @@ const pageTransition = (_baseEl, opts = {}) => {
         leavingEl.style.removeProperty('visibility')
         leavingEl.style.removeProperty('display')
         leavingEl.style.opacity = '1'
+        leavingEl.style.zIndex = '100'
       })
       // 空转关键帧：保证子动画有合法 keyframes，同时不改变任何视觉
       .fromTo('opacity', '1', '1')
-      .afterClearStyles(['opacity'])
+      .afterClearStyles(['opacity', 'z-index'])
 
     root.addAnimation(leave)
   }

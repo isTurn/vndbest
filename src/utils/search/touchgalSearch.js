@@ -6,9 +6,9 @@
  * 跳到系统浏览器后无法注入脚本，所以这里改用 @capgo/inappbrowser 的内嵌 WebView，
  * WebView 打开后尽早通过 executeScript 注入，脚本自行等待 DOM 和 React 就绪。
  *
- * 注入脚本与用户脚本 v2.9.2 的 TouchGal 分支保持一致：
- * tgOnInputReady（等 React hydrate）→ tgFillAndSubmit（填入 + 校验 + 回车 +
- * 重填重试直至关键词 chip / 搜索请求出现）→ tgApiFallback（调站内搜索 API 渲染浮层）。
+ * 基于用户脚本 v2.9.2 的 TouchGal 分支，补充首屏恢复处理。
+ * 等待 React、重新获取输入框、填入提交后，核对关键词标签和主搜索响应。
+ * 自动提交失败时使用站内搜索 API，并对未就绪或超时的请求做一次有限重试。
  */
 
 import { buildExternalButtonOption, noteBrowserUrl } from '../browser/inAppBrowserTools.js'
@@ -22,24 +22,23 @@ const TG_SEARCH_URL = 'https://www.touchgal.pro/search'
 /** 当前打开的 TouchGal WebView（同一时间只允许一个，避免叠加） */
 let active = null
 
-/** 注入到 TouchGal 页面里执行的脚本（对应用户脚本 511-762 行的 TouchGal 分支） */
+/** 注入到 TouchGal 搜索页执行的脚本。 */
 function buildInjectCode(keyword) {
   return `(function () {
   var KEYWORD = ${JSON.stringify(String(keyword))};
   var HOST = location.hostname.replace(/^www\\./, '');
   var ORIGIN = location.origin;
-  if (HOST !== 'touchgal.pro' || !document.body || !document.documentElement) return;
+  if (HOST !== 'touchgal.pro' || (location.pathname !== '/search' && location.pathname !== '/search/') || !document.body || !document.documentElement) return;
   /* 站内搜索接口在 /api 下（页面地址是 /search），且必须带 X-Requested-With 头，
      否则站点按 CSRF 拒绝（403），拿到 HTML 解析失败 */
   var API_PATH = '/api/search';
   var INPUT_SEL = 'input[role="combobox"][aria-label="搜索 Galgame"]';
   var REACT_READY_TIMEOUT = 4000;
   var INPUT_SETTLE_MS = 160;
-  /* 按回车后观察关键词 chip / 搜索请求的时间；chip 未出现时会重填再按回车 */
+  /* 标签出现前重填再提交，标签出现后等待主搜索响应。 */
   var SEARCH_WATCH_MS = 900;
   var SUBMIT_DEADLINE_MS = 6500;
-  /* 预取：脚本一注入就并行查站内搜索 API，比等 React hydrate 再输入快得多 */
-  var PREFETCH_PANEL_ID = 'tg-prefetch-panel';
+  var RESULT_WAIT_MS = 12000;
 
   /* 幂等守卫：同一个关键词搜索成功后不再重复。
      注意不能用一次性全局标记 —— 首次注入可能落在 Cloudflare 挑战页上，
@@ -47,7 +46,7 @@ function buildInjectCode(keyword) {
      运行标记按「关键词 + 运行令牌」记，换关键词时旧一轮的定时器会被判定过期，
      不会再去打断新搜索。 */
   var DONE_MAP = window.__vndbestTgDone || (window.__vndbestTgDone = {});
-  if (DONE_MAP[KEYWORD]) return;
+  if (DONE_MAP[KEYWORD] && hasKeywordChip()) return;
   var PREV_RUN = window.__vndbestTgRun;
   if (PREV_RUN && PREV_RUN.kw === KEYWORD) return;
   var MY_RUN = { kw: KEYWORD, id: String(Math.random()) };
@@ -64,13 +63,16 @@ function buildInjectCode(keyword) {
       return;
     }
   } catch (e) {}
+  if (PREV_RUN && PREV_RUN.cancel) PREV_RUN.cancel();
+  MY_RUN.cancel = function () { if (po) po.disconnect(); };
 
   /* 本轮已被更新的搜索取代 */
   function stale() {
-    return window.__vndbestTgRun !== MY_RUN;
+    return window.__vndbestTgRun !== MY_RUN || (location.pathname !== '/search' && location.pathname !== '/search/');
   }
 
   function finish(ok) {
+    MY_RUN.cancel();
     if (window.__vndbestTgRun === MY_RUN) window.__vndbestTgRun = null;
     if (ok) DONE_MAP[KEYWORD] = true;
   }
@@ -113,7 +115,7 @@ function buildInjectCode(keyword) {
     } catch (e) { return false; }
   }
   function armSearch() {
-    started.armedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!started.armedAt) started.armedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   }
   function requestAt(entry) {
     if (typeof entry.startTime === 'number') return entry.startTime;
@@ -128,7 +130,7 @@ function buildInjectCode(keyword) {
           var at = requestAt(entry);
           if (started.armedAt && at >= started.armedAt - 5 &&
               (entry.initiatorType === 'fetch' || entry.initiatorType === 'xmlhttprequest') &&
-              isApiSearchRequest(entry.name || '')) {
+              isApiSearchRequest(entry.name || '') && !(entry.responseStatus >= 400)) {
             started.ok = true;
           }
         }
@@ -149,17 +151,19 @@ function buildInjectCode(keyword) {
       for (var up = 0; up < 3 && chip; up++) {
         chip = chip.parentElement;
         if (!chip) break;
-        var text = (chip.textContent || '').replace(/^排除\s+/, '').trim().toLowerCase();
+        var text = (chip.textContent || '').trim().toLowerCase();
+        if (/^排除\\s+/.test(text)) break;
         if (text) { labels.push(text); break; }
       }
     }
-    var all = labels.join(' ');
-    if (!all.trim()) return false;
-    var tokens = KEYWORD.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return tokens.every(function (t) { return all.indexOf(t) !== -1; });
+    var normalized = KEYWORD.trim().toLowerCase();
+    var tokens = normalized.split(/\\s+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every(function (t) {
+      return labels.indexOf(t) !== -1 || labels.indexOf(normalized) !== -1;
+    });
   }
   function searchStarted() {
-    return started.ok || hasKeywordChip();
+    return started.ok && hasKeywordChip();
   }
 
   /* 结果卡里的封面图有时不加载：多为上一次搜索被打断、或 next/image 懒加载
@@ -194,7 +198,7 @@ function buildInjectCode(keyword) {
   }
 
   /* 预取：脚本一注入就并行请求站内搜索 API，不必等 React hydrate 完成 */
-  var PREFETCH = { started: false, done: false, games: null, error: false };
+  var PREFETCH = { started: false, done: false, games: null, error: false, attempts: 0 };
   var panelWanted = false;
 
   /* TouchGal 把输入框按空白拆成多个关键词 chip 再搜（每个 chip 独立匹配标题/别名），
@@ -223,20 +227,35 @@ function buildInjectCode(keyword) {
   function prefetch() {
     if (PREFETCH.started) return;
     PREFETCH.started = true;
-    fetch(ORIGIN + API_PATH, {
+    PREFETCH.done = false;
+    PREFETCH.error = false;
+    PREFETCH.attempts++;
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeout;
+    var request = fetch(ORIGIN + API_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kun-fetch' },
       body: JSON.stringify(searchBody()),
-      credentials: 'include'
+      credentials: 'include',
+      signal: controller ? controller.signal : undefined
     }).then(function (res) {
+      if (!res.ok) throw new Error('Search request failed');
       return res.json();
-    }).then(function (data) {
+    });
+    Promise.race([request, new Promise(function (_, reject) {
+      timeout = setTimeout(function () {
+        if (controller) controller.abort();
+        reject(new Error('Search request timed out'));
+      }, 10000);
+    })]).then(function (data) {
       /* 站点的 kunFetch 失败时返回字符串（业务失败 / HTTP 失败），也按失败处理 */
-      if (typeof data === 'string') throw new Error(data);
-      PREFETCH.games = (data && Array.isArray(data.galgames)) ? data.galgames : [];
+      if (!data || !Array.isArray(data.galgames)) throw new Error('Invalid search response');
+      PREFETCH.games = data.galgames;
       PREFETCH.done = true;
+      clearTimeout(timeout);
       if (panelWanted) showPrefetched();
     }).catch(function () {
+      clearTimeout(timeout);
       PREFETCH.error = true;
       PREFETCH.done = true;
       if (panelWanted) showPrefetched();
@@ -252,6 +271,12 @@ function buildInjectCode(keyword) {
       return;
     }
     if (PREFETCH.error) {
+      if (PREFETCH.attempts < 2) {
+        panelWanted = true;
+        PREFETCH.started = false;
+        prefetch();
+        return;
+      }
       hideFallback();
       toast('自动搜索失败，请手动输入并搜索：' + KEYWORD, 9000);
       return;
@@ -280,6 +305,7 @@ function buildInjectCode(keyword) {
       for (var i = 0; i < buttons.length; i++) {
         var b = buttons[i];
         if (b.textContent && b.textContent.trim() === '搜索') {
+          armSearch();
           var opts = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
           if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerdown', opts));
           if (typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerup', opts));
@@ -295,6 +321,24 @@ function buildInjectCode(keyword) {
     hideFallback();
     toast('已自动搜索：' + KEYWORD);
     finish(true);
+    setTimeout(function () {
+      if (!window.__vndbestTgRun && hasKeywordChip()) fixImages();
+    }, 600);
+  }
+
+  /* 关键词标签只是 React 接收了输入，首屏仍可能尚未发起/完成真正的搜索。
+     等主搜索响应，超时后仍可使用 API 结果，不让失败的首轮永久阻止重试。 */
+  var resultWaitAt = null;
+  function waitForResults() {
+    if (stale()) return;
+    if (searchStarted()) return markStarted();
+    if (resultWaitAt === null) {
+      resultWaitAt = Date.now();
+      armSearch();
+      clickSearchButton();
+    }
+    if (Date.now() - resultWaitAt >= RESULT_WAIT_MS) return apiFallback();
+    setTimeout(waitForResults, 200);
   }
 
   /* 填入 + 校验 + 回车 + 观察，直到出现关键词 chip 或主搜索请求：
@@ -306,14 +350,18 @@ function buildInjectCode(keyword) {
     var t0 = Date.now();
     (function trySubmit() {
       if (stale()) return;
-      if (Date.now() - t0 >= SUBMIT_DEADLINE_MS) return apiFallback();
       if (searchStarted()) return markStarted();
+      if (hasKeywordChip()) return waitForResults();
+      if (Date.now() - t0 >= SUBMIT_DEADLINE_MS) return apiFallback();
+      /* 首屏 hydrate 可能替换输入节点，不能一直向已经脱离文档的旧节点发事件。 */
+      input = document.querySelector(INPUT_SEL);
+      if (!input) return setTimeout(trySubmit, 120);
       input.focus();
       setInputValue(input, KEYWORD);
       setTimeout(function () {
         if (stale()) return;
         if (searchStarted()) return markStarted();
-        if (input.value !== KEYWORD) {
+        if (input !== document.querySelector(INPUT_SEL) || input.value !== KEYWORD) {
           if (Date.now() - t0 < SUBMIT_DEADLINE_MS) return trySubmit();
           return apiFallback();
         }
@@ -322,10 +370,10 @@ function buildInjectCode(keyword) {
         setTimeout(function () {
           if (stale()) return;
           if (searchStarted()) return markStarted();
+          if (hasKeywordChip()) return waitForResults();
           /* 回车可能被建议弹层吃掉（activate 返回 true 就 preventDefault 不搜索），
              再点站点自己的「搜索」按钮，并重新 arm 以捕获这次点击触发的请求 */
           if (attempt === 1 && clickSearchButton()) {
-            armSearch();
             setTimeout(function () {
               if (stale()) return;
               if (searchStarted()) return markStarted();
@@ -342,6 +390,7 @@ function buildInjectCode(keyword) {
   }
 
   /* 兜底：用预取结果直接铺浮层（预取没起来就现查一次） */
+  var fallbackActive = false;
   function apiFallback() {
     if (stale()) return;
     if (searchStarted()) {
@@ -349,6 +398,11 @@ function buildInjectCode(keyword) {
       finish(true);
       return;
     }
+    if (fallbackActive) return;
+    fallbackActive = true;
+    /* 此后的请求由兜底自己发起，不能再被资源计时观察器认作站点搜索成功。 */
+    MY_RUN.cancel();
+    started.ok = false;
     toast('自动操作搜索框失败，正在直接查询…');
     if (PREFETCH.done) {
       showPrefetched();
@@ -405,6 +459,9 @@ function buildInjectCode(keyword) {
     }
     var t0 = Date.now();
     (function poll() {
+      if (stale()) return;
+      var current = document.querySelector(INPUT_SEL);
+      if (current) input = current;
       if (hasReact()) {
         setTimeout(cb, 200);
         return;
@@ -473,16 +530,7 @@ function buildInjectCode(keyword) {
       return;
     }
     apiFallback();
-  }, 7000);
-
-  /* 结果卡渲染完成后修一次图片（懒加载改 eager + 失败重试），
-     之后每 1.2s 复查一次，最多 12 次，覆盖图片晚到的情况 */
-  var imgTicks = 0;
-  var imgTimer = setInterval(function () {
-    if (stale()) { clearInterval(imgTimer); return; }
-    fixImages();
-    if (++imgTicks >= 12) clearInterval(imgTimer);
-  }, 1200);
+  }, 20000);
 })();`
 }
 

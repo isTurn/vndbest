@@ -2,14 +2,15 @@
   position: fixed; inset-inline: 0; display: flex; align-items: end; justify-content: center;
   padding: max(.5rem, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) .5rem max(.5rem, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
   padding-inline: max(.5rem, var(--safe-left)) max(.5rem, var(--safe-right));
-  background: rgb(7 18 32 / 46%); backdrop-filter: blur(3px); isolation: isolate;
+  background: rgb(7 18 32 / 46%); isolation: isolate;
 }
 .ui-sheet {
   width: 100%; max-width: 30rem; max-height: 100%; display: flex; flex-direction: column; min-height: 0;
   border-radius: 1.4rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
   box-shadow: 0 24px 80px rgb(0 0 0 / 22%); overflow: hidden; outline: none;
-  font-size: .875rem; line-height: 1.5; transition: transform .18s ease;
+  font-size: .875rem; line-height: 1.5; transition: transform .18s cubic-bezier(.2,.8,.2,1);
 }
+.ui-sheet.ui-sheet-dragging { transition: none; will-change: transform; }
 .ui-sheet-stable { height: min(80dvh, 44rem); }
 .ui-sheet-wide { max-width: 44rem; }
 .ui-sheet-small { max-width: 25rem; }
@@ -67,8 +68,10 @@
 .description-view .description-prose details[open] { padding-bottom: .65rem; }
 .description-error { color: #be3455; font-size: .8125rem; padding-block: .5rem; overflow-wrap: anywhere; }
 .dark .description-error { color: #f99db1; }
-.app-sheet-enter-active, .app-sheet-leave-active { transition: opacity .18s ease; }
-.app-sheet-enter-active .ui-sheet, .app-sheet-leave-active .ui-sheet { transition: transform .22s ease; }
+.app-sheet-enter-active { transition: opacity .22s ease; }
+.app-sheet-leave-active { transition: opacity .18s ease; }
+.app-sheet-enter-active .ui-sheet { transition: transform .22s cubic-bezier(.2,.8,.2,1); will-change: transform; }
+.app-sheet-leave-active .ui-sheet { transition: transform .18s ease-in; will-change: transform; }
 .app-sheet-enter-from, .app-sheet-leave-to { opacity: 0; }
 .app-sheet-enter-from .ui-sheet, .app-sheet-leave-to .ui-sheet { transform: translateY(1.5rem); }
 @media (min-width: 640px) {

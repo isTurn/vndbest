@@ -18,6 +18,28 @@ def check_quick_navigation(browser, base, fixture):
         # settle without waiting for a transition event that may never fire.
         page.evaluate("() => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('/library')")
         expect(page.get_by_role('button', name='Search', exact=True).last).to_have_attribute('aria-current', 'page')
+        if not reduced:
+            # Exercise the real Ionic style writer, which accepts CSS property
+            # names in beforeStyles. Camel-case keys silently fail here.
+            page.evaluate("""() => {
+                window.__motionStyles = [];
+                window.__motionObserver = new MutationObserver(records => {
+                    for (const {target} of records) if (target.classList?.contains('novel-page')) {
+                        window.__motionStyles.push({willChange:target.style.willChange,zIndex:target.style.zIndex,
+                            leavingZIndex:document.querySelector('ion-router-outlet > .ion-page:not(.ion-page-hidden):not(.novel-page)')?.style.zIndex});
+                    }
+                });
+                window.__motionObserver.observe(document.querySelector('ion-router-outlet'), {subtree:true,attributes:true,attributeFilter:['style']});
+                return document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('/vn/v298');
+            }""")
+            novel = page.locator('.novel-page:not(.ion-page-hidden)')
+            expect(novel).to_contain_text('Performance fixture v298')
+            page.wait_for_function("window.__motionStyles.some(s => s.willChange === 'transform, opacity' && s.zIndex === '101' && s.leavingZIndex === '100')")
+            page.wait_for_function("document.querySelector('.novel-page').style.willChange === '' && document.querySelector('.novel-page').style.transform === ''")
+            page.evaluate('window.__motionObserver.disconnect()')
+            page.go_back()
+            page.wait_for_url('**/#/library')
+            expect(novel).to_have_count(0)
         page.evaluate("""async () => {
           const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router;
           const remove = router.beforeEach(to => to.path === '/vn/v99999' ? false : undefined);

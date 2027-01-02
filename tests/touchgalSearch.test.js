@@ -21,7 +21,7 @@ function loadInjectCode() {
   }, { filename: 'touchgalSearch.js', timeout: 1000 }).buildInjectCode
 }
 
-function createPageHarness({ keyword, onEnter }) {
+function createPageHarness({ keyword, onEnter, fetchResult, inputReadyAt = 0 }) {
   const clock = { now: 0 }
   const timers = []
   let nextId = 1
@@ -40,12 +40,12 @@ function createPageHarness({ keyword, onEnter }) {
     return id
   }
   const clearInterval = clearTimeout
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
 
   async function advance(ms) {
     const target = clock.now + ms
     for (;;) {
-      await Promise.resolve()
-      await Promise.resolve()
+      await flush()
       timers.sort((a, b) => a.at - b.at || a.id - b.id)
       const next = timers.find(t => t.at <= target)
       if (!next) break
@@ -55,7 +55,7 @@ function createPageHarness({ keyword, onEnter }) {
       next.fn()
     }
     clock.now = target
-    await Promise.resolve()
+    await flush()
   }
 
   class HTMLInputElement {
@@ -84,10 +84,12 @@ function createPageHarness({ keyword, onEnter }) {
 
   const input = new HTMLInputElement()
   input.__reactProps$test = true
+  let currentInput = input
   const chips = []
   const created = []
   const elementsById = new Map()
   let poCallback = null
+  const observers = []
   const fetchCalls = []
   let enterCount = 0
 
@@ -116,7 +118,7 @@ function createPageHarness({ keyword, onEnter }) {
     body,
     documentElement,
     querySelector(sel) {
-      if (sel === 'input[role="combobox"][aria-label="搜索 Galgame"]') return input
+      if (sel === 'input[role="combobox"][aria-label="搜索 Galgame"]') return clock.now >= inputReadyAt ? currentInput : null
       return null
     },
     querySelectorAll(sel) {
@@ -161,25 +163,28 @@ function createPageHarness({ keyword, onEnter }) {
     setInterval,
     clearInterval,
     PerformanceObserver: class {
-      constructor(cb) { poCallback = cb }
-      observe() {}
+      constructor(cb) { this.callback = cb }
+      observe() { poCallback = this.callback }
+      disconnect() { if (poCallback === this.callback) poCallback = null }
     },
     MutationObserver: class {
-      observe() {}
-      disconnect() {}
+      constructor(cb) { this.callback = cb; observers.push(this) }
+      observe() { this.connected = true }
+      disconnect() { this.connected = false }
     },
     fetch: (url, opts) => {
       fetchCalls.push({ url, opts })
-      return Promise.resolve({ json: () => Promise.resolve({ galgames: [] }) })
+      return fetchResult ? fetchResult(fetchCalls.length) : Promise.resolve({ ok: true, json: () => Promise.resolve({ galgames: [] }) })
     },
     console
   }
   sandbox.window = sandbox
+  if (inputReadyAt) setTimeout(() => { for (const o of observers) if (o.connected) o.callback() }, inputReadyAt)
 
   input.addEventListener('keydown', ev => {
     if (ev.key !== 'Enter') return
     enterCount++
-    if (onEnter) onEnter({ input, clock, chips, enterCount, makeElement })
+    if (onEnter) onEnter({ input: ev.target, clock, chips, enterCount, makeElement })
   })
 
   return {
@@ -188,9 +193,17 @@ function createPageHarness({ keyword, onEnter }) {
     created,
     fetchCalls,
     chips,
+    replaceInput() {
+      currentInput = new HTMLInputElement()
+      currentInput.__reactProps$test = true
+      for (const [type, listeners] of Object.entries(input.listeners)) {
+        for (const listener of listeners) currentInput.addEventListener(type, listener)
+      }
+      return currentInput
+    },
     get enterCount() { return enterCount },
-    emitResource(name, startTime, initiatorType = 'fetch') {
-      if (poCallback) poCallback({ getEntries: () => [{ name, startTime, initiatorType }] })
+    emitResource(name, startTime, initiatorType = 'fetch', responseStatus = 200) {
+      if (poCallback) poCallback({ getEntries: () => [{ name, startTime, initiatorType, responseStatus }] })
     },
     advance,
     toasts() { return created.filter(el => el.textContent && el.id !== 'tg-fallback-panel').map(el => el.textContent) },
@@ -230,6 +243,7 @@ test('TouchGal retries Enter when React swallows the first submission and ignore
       chips.push(close)
       // Suggestion requests fire after every keystroke; they must not count as a search.
       page.emitResource('https://www.touchgal.pro/api/search/tag', clock.now)
+      page.emitResource('https://www.touchgal.pro/api/search', clock.now)
     }
   })
   page.run(loadInjectCode()(keyword))
@@ -303,7 +317,142 @@ test('TouchGal does not mistake unrelated chips for the requested keyword', asyn
   assert.ok(!page.toasts().some(t => t === '已自动搜索：测试'), 'unrelated chip must not count as success')
 })
 
-test('TouchGal injection script stays syntactically valid and keeps the vendored userscript in sync', () => {
+test('TouchGal reacquires the input when hydration replaces the first DOM node', async () => {
+  const keyword = '测试'
+  let liveInput
+  const page = createPageHarness({ keyword, onEnter({ input, chips, makeElement, clock }) {
+    if (input !== liveInput) return
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = keyword
+    close.parentElement = chip
+    chips.push(close)
+    page.emitResource('https://www.touchgal.pro/api/search', clock.now)
+  } })
+  page.run(loadInjectCode()(keyword))
+  await page.advance(100)
+  liveInput = page.replaceInput()
+  await page.advance(8000)
+  assert.equal(liveInput.value, keyword)
+  assert.ok(page.toasts().includes('已自动搜索：' + keyword))
+})
+
+test('TouchGal does not finish on chips before a successful main-search response', async () => {
+  const keyword = '测试'
+  const page = createPageHarness({ keyword, onEnter({ chips, makeElement, clock }) {
+    if (chips.length) return
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = keyword
+    close.parentElement = chip
+    chips.push(close)
+    page.emitResource('https://www.touchgal.pro/api/search', clock.now, 'fetch', 503)
+  } })
+  page.run(loadInjectCode()(keyword))
+  await page.advance(2500)
+  assert.ok(!page.toasts().includes('已自动搜索：' + keyword))
+  await page.advance(20000)
+  const panel = page.document.getElementById('tg-fallback-panel')
+  assert.ok(panel?.innerHTML.includes('搜索结果'), 'failed site search must still offer fallback results')
+})
+
+test('TouchGal waits for a slow successful response without resubmitting existing chips', async () => {
+  const keyword = '测试'
+  const page = createPageHarness({ keyword, onEnter({ chips, makeElement }) {
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = keyword
+    close.parentElement = chip
+    chips.push(close)
+  } })
+  const script = loadInjectCode()(keyword)
+  page.run(script)
+  await page.advance(6000)
+  page.run(script)
+  assert.equal(page.enterCount, 1)
+  assert.equal(page.fetchCalls.length, 1)
+  assert.ok(!page.toasts().includes('已自动搜索：' + keyword))
+  assert.equal(page.document.getElementById('tg-fallback-panel').innerHTML, '')
+  page.emitResource('https://www.touchgal.pro/api/search', 500)
+  await page.advance(1000)
+  assert.ok(page.toasts().includes('已自动搜索：' + keyword))
+  assert.equal(page.document.getElementById('tg-fallback-panel'), null)
+})
+
+test('TouchGal retries a rejected first prefetch and keeps its own retry separate from site success', async () => {
+  const keyword = '测试'
+  const page = createPageHarness({ keyword, fetchResult(attempt) {
+    if (attempt === 1) return Promise.resolve({ ok: false })
+    page.emitResource('https://www.touchgal.pro/api/search', 13500)
+    return Promise.resolve({ ok: true, json: async () => ({ galgames: [{ uniqueId: 'fixture', name: 'Recovered result' }] }) })
+  }, onEnter({ chips, makeElement }) {
+    if (chips.length) return
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = keyword
+    close.parentElement = chip
+    chips.push(close)
+  } })
+  page.run(loadInjectCode()(keyword))
+  await page.advance(22000)
+  assert.equal(page.fetchCalls.length, 2)
+  assert.ok(page.document.getElementById('tg-fallback-panel')?.innerHTML.includes('Recovered result'))
+  assert.ok(!page.toasts().includes('已自动搜索：' + keyword))
+})
+
+for (const fail of [
+  () => Promise.resolve({ ok: true, json: async () => ({ error: 'not ready' }) }),
+  () => Promise.resolve({ ok: true, json: () => new Promise(() => {}) })
+]) {
+  test('TouchGal bounds invalid or stalled responses and does not report false empty results', async () => {
+    const page = createPageHarness({ keyword: '测试', fetchResult: fail })
+    page.run(loadInjectCode()('测试'))
+    await page.advance(40000)
+    assert.equal(page.fetchCalls.length, 2)
+    assert.equal(page.document.getElementById('tg-fallback-panel'), null)
+    assert.ok(page.toasts().some(t => t.includes('自动搜索失败')))
+    assert.ok(!page.created.some(el => el.innerHTML.includes('没有找到相关游戏')))
+  })
+}
+
+test('TouchGal still submits when the first search input mounts late', async () => {
+  const keyword = '测试'
+  const page = createPageHarness({ keyword, inputReadyAt: 8000, onEnter({ chips, makeElement, clock }) {
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = keyword
+    close.parentElement = chip
+    chips.push(close)
+    page.emitResource('https://www.touchgal.pro/api/search', clock.now)
+  } })
+  page.run(loadInjectCode()(keyword))
+  await page.advance(11000)
+  assert.ok(page.toasts().includes('已自动搜索：' + keyword))
+  assert.equal(page.document.getElementById('tg-fallback-panel'), null)
+})
+
+test('TouchGal only accepts complete keyword chips and skips other site pages', async () => {
+  const page = createPageHarness({ keyword: 'Key Story', onEnter({ chips, makeElement, clock }) {
+    if (chips.length) return
+    const close = makeElement('span')
+    const chip = makeElement('span')
+    chip.textContent = 'Key Storyboard'
+    close.parentElement = chip
+    chips.push(close)
+    page.emitResource('https://www.touchgal.pro/api/search', clock.now)
+  } })
+  page.run(loadInjectCode()('Key Story'))
+  await page.advance(8000)
+  assert.ok(!page.toasts().includes('已自动搜索：Key Story'))
+  const detail = createPageHarness({ keyword: '测试' })
+  detail.sandbox.location.pathname = '/fixture-game'
+  detail.run(loadInjectCode()('测试'))
+  await detail.advance(30000)
+  assert.equal(detail.fetchCalls.length, 0)
+  assert.equal(detail.created.length, 0)
+})
+
+test('TouchGal injection script stays syntactically valid and preserves the vendored API contract', () => {
   const buildInjectCode = loadInjectCode()
   for (const keyword of ['测试', 'with "quotes" \\ and `backticks`', '']) {
     const script = buildInjectCode(keyword)

@@ -2,7 +2,6 @@
 export async function openSearchBrowserSession(browser, options, { getCode, onClose }) {
   let id = null
   let disposed = false
-  let injectCount = 0
   const handles = []
   const timers = new Set()
   const earlyCloses = new Set()
@@ -18,8 +17,7 @@ export async function openSearchBrowserSession(browser, options, { getCode, onCl
 
   const inject = async () => {
     // Never omit id: doing so can execute in a different, more recently opened tab.
-    if (disposed || !id || injectCount >= 12) return
-    injectCount++
+    if (disposed || !id) return
     try {
       await browser.executeScript({ id, code: getCode() })
     } catch (error) {
@@ -49,7 +47,7 @@ export async function openSearchBrowserSession(browser, options, { getCode, onCl
       await dispose()
     } else {
       // The injected scripts check their origin, DOM readiness and run token.
-      // Early retries cover a document still being created; load events cover reloads/login.
+      // Early retries are bounded. Load events must remain usable after slow login/reloads.
       void inject()
       for (const delay of [150, 650, 2500, 6000, 12000, 20000]) {
         const timer = setTimeout(() => {
