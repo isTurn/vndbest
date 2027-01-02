@@ -35,6 +35,8 @@ const props = defineProps({
     default: false
   },
   choices: Object,
+  primaryChoiceCount: { type: Number, default: Infinity },
+  advancedCount: { type: Number, default: 0 },
   chips: { type: Array, default: () => [] },
   filterError: String,
   /** 当前筛选条件，用于保存功能 */
@@ -64,6 +66,9 @@ const fields = computed(() => Object.entries(props.choices || {}).map(([key, fie
   if (key === 'selectedRole' && props.type === 'staff') caption = 'staffRole'
   return { ...field, key, caption: labels.value[caption] }
 }))
+const primaryFields = computed(() => fields.value.slice(0, props.primaryChoiceCount))
+const advancedFields = computed(() => fields.value.slice(props.primaryChoiceCount))
+const advancedActive = computed(() => props.advancedCount + advancedFields.value.filter(field => field.model.value !== 'all').length)
 const active = computed(() => {
   const chips = fields.value.filter(field => field.model.value !== 'all').map(field => {
     const option = field.options.find(row => row.value === field.model.value)
@@ -142,7 +147,7 @@ const handleSaveCancel = () => {
 </script>
 
 <template>
-  <div class="search-page" :class="{ paired: choices || localQuery.trim() }">
+  <div class="search-page" :data-search-type="type" :class="{ paired: choices || localQuery.trim() }">
     <AppHeader v-if="showHeader" mode="back" :title="title" />
 
     <div v-if="editing" class="flex items-center gap-2 rounded-xl bg-[var(--accent-soft)] p-3 text-sm">
@@ -176,13 +181,27 @@ const handleSaveCancel = () => {
     <p v-if="filterError" role="alert" class="filter-warning">{{ filterError }}</p>
     <div v-if="expanded" class="search-filters relative z-20">
       <div class="choice-grid" :class="type">
-        <BaseSelect v-for="field in fields" :key="field.key" :caption="field.caption"
+        <BaseSelect v-for="field in primaryFields" :key="field.key" :caption="field.caption"
           v-model="field.model.value" :options="field.options" :label-renderer="translateOption"
           :show-lang-flag="field.key === 'selectedLang' || field.key === 'selectedOrigLang'" />
         <slot name="actions" />
       </div>
       <slot name="filters" :filters="filters" />
-      <button v-if="$slots.filters" class="collapse-filters" @click="expanded = false">
+      <details v-if="advancedFields.length || $slots['advanced-filters']" class="advanced-filters">
+        <summary>
+          <Icon icon="lucide:sliders-horizontal" /><span>{{ labels.moreFilters }}</span>
+          <strong v-if="advancedActive">{{ advancedActive }}</strong><Icon icon="lucide:chevron-down" class="disclosure-chevron" />
+        </summary>
+        <div class="advanced-body">
+          <div v-if="advancedFields.length" class="choice-grid">
+            <BaseSelect v-for="field in advancedFields" :key="field.key" :caption="field.caption"
+              v-model="field.model.value" :options="field.options" :label-renderer="translateOption"
+              :show-lang-flag="field.key === 'selectedLang' || field.key === 'selectedOrigLang'" />
+          </div>
+          <slot name="advanced-filters" :filters="filters" />
+        </div>
+      </details>
+      <button v-if="$slots.filters || $slots['advanced-filters']" class="collapse-filters" @click="expanded = false">
         <Icon icon="lucide:chevron-up" />{{ t('list.collapse') }}
       </button>
     </div>
@@ -252,6 +271,15 @@ button:disabled { opacity: .5; }
 }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.4rem), 1fr)); gap: .5rem; }
 .choice-grid > * { min-width: 0; }
+.advanced-filters { min-width: 0; border-top: 1px solid var(--line); }
+.advanced-filters > summary { display: flex; align-items: center; gap: .45rem; min-height: 2.75rem; color: var(--accent-ink); font-size: .825rem; font-weight: 600; cursor: pointer; list-style: none; }
+.advanced-filters > summary::-webkit-details-marker { display: none; }
+.advanced-filters > summary svg { width: 1rem; height: 1rem; flex: none; }
+.advanced-filters strong { padding: .05rem .4rem; border-radius: .5rem; background: var(--accent-soft); font-variant-numeric: tabular-nums; }
+.disclosure-chevron { margin-left: auto; color: var(--muted); }
+.advanced-filters[open] .disclosure-chevron { transform: rotate(180deg); }
+.advanced-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; padding-top: .25rem; }
+.choice-grid.vn { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .filter-warning { color: var(--ink); border-left: .2rem solid #d97706; padding: .5rem .8rem; font-size: .85rem; background: var(--surface); }
 .collapse-filters { display: flex; align-items: center; justify-content: center; gap: .3rem; font-size: .8rem; color: var(--accent-ink); min-height: 2.3rem; cursor: pointer; background: var(--accent-soft); border-radius: .75rem; }
 @media (max-width: 39.99rem) {
@@ -261,13 +289,12 @@ button:disabled { opacity: .5; }
   .search-page.paired { grid-template-columns: minmax(0, 1fr) fit-content(58%); align-items: center; }
   .search-page > * { grid-column: 1 / -1; }
   .search-page .search-input, .search-page .filter-actions { grid-column: auto; }
-  .choice-grid.releases, .choice-grid.vn { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .choice-grid.releases { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .choice-grid.characters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .choice-grid.vn > :deep(button) { grid-column: span 2; }
+  .choice-grid.vn { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; }
 }
 @media (min-width: 62rem) {
   .choice-grid.characters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .choice-grid.vn { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .choice-grid.vn > :deep(button) { grid-column: auto; }
 }
 </style>

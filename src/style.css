@@ -597,10 +597,8 @@ ion-spinner, .page-container .animate-spin { color: var(--accent-ink); }
 .page-container button { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   html:not(.reduced) .page-container button:active:not(:disabled) { scale: .97; }
-  html:not(.reduced) :is(.layout-enter, .privacy-loaded) { animation: surface-in .19s ease-out; }
   html:not(.reduced) .favorite-on { animation: favorite-pop .3s ease-out; }
 }
-@keyframes surface-in { from { opacity: .35; translate: 0 .18rem; } }
 @keyframes favorite-pop { 50% { scale: 1.28; } }
 .empty-view { display: grid; justify-items: center; gap: .65rem; text-align: center; padding: 2.4rem 1rem; color: var(--muted); font-size: .85rem; }
 .empty-view > svg { color: var(--accent-ink); background: var(--accent-soft); width: 3.2rem; height: 3.2rem; padding: .8rem; border-radius: 1.15rem; }

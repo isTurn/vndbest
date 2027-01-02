@@ -573,7 +573,7 @@ function toggleReverse() {
     <!-- 列表容器 -->
     <div ref="listRoot" :class="{ posters: layoutMode === 'covers' }" class="px-0.5 novel-list" :style="windowStyle">
       <!-- 1. 列表布局 -->
-      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid cards layout-enter" :style="gridStyle">
+      <div v-if="displayItems.length > 0 && layoutMode === 'list'" class="grid cards" :style="gridStyle">
         <div
           v-for="(item, index) in renderedItems"
           :key="item.id"
@@ -599,7 +599,7 @@ function toggleReverse() {
                   :key="`list-${item.id}-${imageLoader.getRetryCount('list-' + item.id)}`"
                   :src="imageLoader.resolveSrc('list-' + item.id, coverSource(item), getItemAction(item) === 'show')"
                   alt="cover"
-                  class="h-full w-full object-cover transition-opacity duration-500"
+                  class="h-full w-full object-cover"
                   :class="{ 'opacity-0': !imageLoader.isSuccess('list-' + item.id) }"
                   @ionImgWillLoad="imageLoader.onWillLoad('list-' + item.id)"
                   @ionImgDidLoad="imageLoader.onLoad('list-' + item.id)"
@@ -727,7 +727,7 @@ function toggleReverse() {
       <!-- 2. 响应式瀑布流布局 -->
       <div
         v-else-if="displayItems.length > 0 && (layoutMode === 'waterfall' || layoutMode === 'covers')"
-        class="grid gap-3 items-start layout-enter"
+        class="grid gap-3 items-start"
         :style="gridStyle"
       >
         <div v-for="(col, colIndex) in waterfallColumns" :key="colIndex" class="flex flex-col gap-3">
@@ -753,7 +753,7 @@ function toggleReverse() {
                     :key="`card-${colIndex}-${item.id}-${imageLoader.getRetryCount('card-' + colIndex + '-' + item.id)}`"
                     :src="imageLoader.resolveSrc('card-' + colIndex + '-' + item.id, coverSource(item), getItemAction(item) === 'show')"
                     alt="cover"
-                    class="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
+                    class="absolute inset-0 h-full w-full object-cover"
                     :class="{ 'opacity-0': !imageLoader.isSuccess('card-' + colIndex + '-' + item.id) }"
                     @ionImgWillLoad="imageLoader.onWillLoad('card-' + colIndex + '-' + item.id)"
                     @ionImgDidLoad="imageLoader.onLoad('card-' + colIndex + '-' + item.id)"

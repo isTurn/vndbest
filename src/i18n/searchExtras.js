@@ -3,7 +3,7 @@ import { computed } from 'vue'
 
 const labels = uiMessages({
   zh: {
-    selectedLang: '语言', selectedPlatform: '平台',
+    moreFilters: '更多筛选', selectedLang: '语言', selectedPlatform: '平台',
     selectedOrigLang: '原始语言', selectedLength: '游戏时长',
     selectedDevStatus: '开发状态', selectedHasScreenshot: '截图',
     selectedMinAge: '年龄分级', selectedOfficial: '官方版本',
@@ -22,7 +22,7 @@ const labels = uiMessages({
     open: '打开 VNDB 条目', masked: '内容已隐藏', failed: '部分结果加载失败'
   },
   en: {
-    selectedLang: 'Language', selectedPlatform: 'Platform',
+    moreFilters: 'More filters', selectedLang: 'Language', selectedPlatform: 'Platform',
     selectedOrigLang: 'Original language', selectedLength: 'Play time',
     selectedDevStatus: 'Development', selectedHasScreenshot: 'Screenshots',
     selectedMinAge: 'Age rating', selectedOfficial: 'Official status',
@@ -41,7 +41,7 @@ const labels = uiMessages({
     open: 'Open VNDB entry', masked: 'Hidden content', failed: 'Some results failed to load'
   },
   ja: {
-    selectedLang: '言語', selectedPlatform: '機種',
+    moreFilters: '詳細条件', selectedLang: '言語', selectedPlatform: '機種',
     selectedOrigLang: '原語', selectedLength: 'プレイ時間',
     selectedDevStatus: '開発状況', selectedHasScreenshot: 'スクリーンショット',
     selectedMinAge: '年齢区分', selectedOfficial: '公式版',

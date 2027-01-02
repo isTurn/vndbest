@@ -27,7 +27,6 @@ export function thumbFallback(src) {
  *       v-if="url"
  *       :key="`img-${key}-${imageLoader.getRetryCount(key)}`"
  *       :src="imageLoader.resolveSrc(key, url)"
- *       class="transition-opacity duration-500"
  *       :class="{ 'opacity-0': !imageLoader.isSuccess(key) }"
  *       @ionImgWillLoad="imageLoader.onWillLoad(key)"
  *       @ionImgDidLoad="imageLoader.onLoad(key)"

@@ -2,7 +2,9 @@
 import PrivacyImage from '@/components/PrivacyImage.vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
+import { useSearchLabels } from '@/i18n/searchExtras'
+const { t, locale } = useI18n()
+const labels = useSearchLabels(locale)
 defineProps([
   'allReleasePages', 'releases', 'allCovers', 'filteredCovers', 'openLightbox'
 ])
@@ -17,21 +19,37 @@ defineProps([
     <div v-else-if="allCovers.length === 0" class="text-center py-6 text-xs text-neutral-400 dark:text-neutral-500">
       {{ t('vn.covers.empty') }}
     </div>
-    <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div v-else-if="!filteredCovers.length" class="py-6 text-center text-xs text-[var(--muted)]">{{ labels.masked }}</div>
+    <div v-else class="cover-grid">
       <div
         v-for="(cover, idx) in filteredCovers"
-        :key="idx"
+        :key="cover.url"
+        role="button" tabindex="0" :aria-label="cover.title || t('vn.tabs.covers')"
+        @keydown.enter.self.prevent="openLightbox(idx, filteredCovers)"
+        @keydown.space.self.prevent="openLightbox(idx, filteredCovers)"
         @click="openLightbox(idx, filteredCovers)"
-        class="p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition cursor-pointer flex flex-col justify-between items-center text-center space-y-2"
+        class="cover-card"
       >
-        <div class="h-40 w-full overflow-hidden rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 flex items-center justify-center relative">
+        <div class="cover-image">
           <PrivacyImage :image="cover.image" type="release" :src="cover.thumbnail || cover.url" :alt="cover.title || ''" class="h-full w-full" />
         </div>
         <div class="w-full text-left">
-          <div class="text-[10px] font-semibold text-neutral-800 dark:text-neutral-200 truncate">{{ cover.title }}</div>
-          <div class="text-[9px] text-neutral-400 dark:text-neutral-500 mt-0.5">{{ cover.desc }}</div>
+          <div class="cover-title">{{ cover.title }}</div>
+          <div class="cover-caption">{{ cover.desc }}</div>
         </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.cover-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.cover-card { display: flex; flex-direction: column; gap: .55rem; min-width: 0; padding: .45rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--canvas); cursor: pointer; }
+.cover-card:hover { border-color: var(--accent); }
+.cover-image { width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: .5rem; background: var(--surface); }
+.cover-image :deep(img) { object-fit: contain; }
+.cover-title { color: var(--ink); font-size: .775rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cover-caption { margin-top: .2rem; color: var(--muted); font-size: .7rem; overflow-wrap: anywhere; }
+@container (min-width: 28rem) { .cover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 42rem) { .cover-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+</style>

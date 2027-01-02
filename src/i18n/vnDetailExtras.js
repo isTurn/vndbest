@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 
 const messages = {
   zh: {
+    images: '图片', moreCovers: '加载更多封面',
     compare: '版本对比', choose: '选择 2–3 个版本', differences: '仅看差异', identical: '所选版本的这些资料相同',
     remove: '移除 {id}', cost: '费用', censorship: '画面修正', source: '来源', chinese: '只看中文',
     more: '加载更多版本', loaded: '已加载 {count} 个版本', failed: '版本加载失败，已保留之前的结果。',
@@ -13,6 +14,7 @@ const messages = {
     tags: '共同标签', creators: '共同主创', similar: '根据共同标签与主创推荐 · {count} 部'
   },
   en: {
+    images: 'Images', moreCovers: 'Load more covers',
     compare: 'Compare releases', choose: 'Select 2–3 releases', differences: 'Differences only', identical: 'All compared fields match',
     remove: 'Remove {id}', cost: 'Price', censorship: 'Censorship', source: 'Source', chinese: 'Chinese only',
     more: 'Load more releases', loaded: 'Releases loaded: {count}', failed: 'Could not load releases. Previous results are still available.',
@@ -23,6 +25,7 @@ const messages = {
     tags: 'Shared tags', creators: 'Shared creators', similar: 'Recommended by shared tags and creators · {count} titles'
   },
   ja: {
+    images: '画像', moreCovers: '表紙をさらに読み込む',
     compare: 'バージョン比較', choose: '2～3 件を選択', differences: '相違点のみ', identical: '比較項目に違いはありません',
     remove: '{id} を外す', cost: '料金', censorship: '画像の修正', source: '種別', chinese: '中国語のみ',
     more: 'さらにバージョンを読み込む', loaded: '{count} 件読み込み済み', failed: '読み込みに失敗しました。取得済みの結果は保持されています。',

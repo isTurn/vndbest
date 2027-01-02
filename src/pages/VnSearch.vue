@@ -237,6 +237,9 @@ const chips = computed(() => {
   return rows
 })
 
+const advancedFilterCount = computed(() => chips.value.length - Number(chineseOnly.value) - Number(hideCompleted.value) - Number(hideBlacklist.value)
+  + Number(Boolean(priority.value)) + Number(tagMode.value !== 'any') + Number(tagWeight.value > 0))
+
 const excludedProducers = computed(() => excludedProducersText.value.split(/[\s,，]+/).map(id => id.trim().toLowerCase()).filter(Boolean))
 
 const filters = computed(() => ({
@@ -472,6 +475,8 @@ onMounted(syncRouteQuery)
     icon="lucide:gamepad-2"
     :loading="isLoading"
     :filters="filters"
+    :primary-choice-count="2"
+    :advanced-count="advancedFilterCount"
     @search="handleSearch"
     @refresh="handleRefresh"
     :show-header="false"
@@ -492,20 +497,21 @@ onMounted(syncRouteQuery)
     <template #actions>
       <button @click="showTagModal = true"><Icon icon="lucide:tags" />{{ t('filter.tag_title') }} {{ selectedTags.length || '' }}</button>
     </template>
-    <template #filters="{ filters }">
-      <SearchTransfer :history="history" :filters="filters" :invalid="!!filterError" @apply="applyFilters($event); handleRefresh()" />
-      <label class="tools line">{{ w('已加载结果优先显示','Prioritize loaded results','読込済みの結果を優先') }}
+    <template #filters>
+      <div class="checks">
+        <label><input v-model="chineseOnly" type="checkbox" />{{ labels.chinese }}</label>
+        <label><input v-model="hideCompleted" type="checkbox" />{{ labels.completed }}</label>
+        <label><input v-model="hideBlacklist" type="checkbox" />{{ labels.blacklist }}</label>
+      </div>
+    </template>
+    <template #advanced-filters="{ filters }">
+      <label class="priority-field">{{ w('已加载结果优先显示','Prioritize loaded results','読込済みの結果を優先') }}
         <select v-model="priority">
           <option value="">{{ w('原排序','Default','標準') }}</option><option value="cn">{{ labels.chinese }}</option>
           <option value="new">{{ w('未收藏','Unsaved','未登録') }}</option><option value="unplayed">{{ w('未通关','Unfinished','未クリア') }}</option>
           <option value="studio">{{ w('关注的会社','Followed studios','フォロー中の会社') }}</option><option value="short">{{ w('短篇','Shorter','短編') }}</option>
         </select>
       </label>
-      <div class="checks">
-        <label><input v-model="chineseOnly" type="checkbox" />{{ labels.chinese }}</label>
-        <label><input v-model="hideCompleted" type="checkbox" />{{ labels.completed }}</label>
-        <label><input v-model="hideBlacklist" type="checkbox" />{{ labels.blacklist }}</label>
-      </div>
       <div class="limits">
         <section>
           <div class="flex justify-between gap-2">
@@ -555,6 +561,7 @@ onMounted(syncRouteQuery)
           </label>
         </div>
       </details>
+      <SearchTransfer :history="history" :filters="filters" :invalid="!!filterError" @apply="applyFilters($event); handleRefresh()" />
     </template>
 
     <VnList :empty-title="t('library.no_results')" :empty-desc="t('search.adjust')"
@@ -586,9 +593,11 @@ onMounted(syncRouteQuery)
 </template>
 
 <style scoped>
+.priority-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-size: .825rem; color: var(--muted); }
+.priority-field select { min-width: 0; max-width: 100%; min-height: 2.5rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .6rem; color: var(--ink); background: var(--surface); }
 .checks, .checks label { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; }
-.checks label { gap: .45rem; min-height: 2.1rem; cursor: pointer; }
-.checks input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.checks label { flex-wrap: nowrap; align-items: flex-start; gap: .45rem; min-height: 2.1rem; max-width: 100%; line-height: 1.5; cursor: pointer; }
+.checks input { flex: none; width: 1rem; height: 1rem; margin-top: .15rem; accent-color: var(--accent); }
 .checks, .limits, .other-fields, .languages { font-size: .825rem; color: var(--ink); }
 .limits, .other-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .65rem; }
 .limits section, .tag-choice { display: grid; gap: .45rem; min-width: 0; background: var(--canvas); border-radius: .85rem; padding: .7rem; }

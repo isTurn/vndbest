@@ -76,6 +76,48 @@ test('description only fades on overflow and responds to resize, expansion and t
   assert.doesNotMatch(await view.html(state), /description-expand/)
 })
 
+test('combined images keep independent sections, counts and cover pagination feedback', async () => {
+  const props = {
+    vn: { screenshots: [{ url: 's1' }] }, allReleasePages: { more: true, loading: false, error: null },
+    releases: [{ id: 'r1' }], allCovers: [{ url: 'c1' }, { url: 'c2' }], filteredCovers: [{ url: 'c1' }],
+    detailText: key => key, openLightbox: () => {}
+  }
+  const view = detailView('components/detail/MediaTab', props, {
+    defineEmits: () => {}, GalleryTab: () => 'covers', ScreenshotTab: () => 'screenshots'
+  })
+  const state = view.setup('kind')
+  let html = await view.html(state)
+  assert.match(html, /vn.tabs.covers<span>1<\/span>/)
+  assert.match(html, /vn.tabs.screenshots<span>1<\/span>/)
+  assert.match(html, /moreCovers/)
+  assert.match(html, /aria-label="vn.tabs.screenshots"[^>]*display:none;/)
+  state.kind.value = 'screenshots'
+  props.allReleasePages.error = new Error('offline')
+  html = await view.html(state)
+  assert.match(html, /aria-label="vn.tabs.covers"[^>]*display:none;/)
+  assert.match(html, /role="alert"[^>]*>failed/)
+  assert.match(html, /common.retry/)
+  props.allReleasePages.loading = true
+  html = await view.html(state)
+  assert.match(html, /disabled[^>]*>release.loading/)
+  props.allReleasePages.more = false
+  assert.doesNotMatch(await view.html(state), /media-pagination/)
+})
+
+test('combined images and cover gallery explain empty and privacy-filtered results', async () => {
+  const props = {
+    allReleasePages: { loading: false }, releases: [], allCovers: [], filteredCovers: [], openLightbox: () => {}
+  }
+  const view = detailView('components/detail/GalleryTab', props, { useSearchLabels: () => ({ masked: 'Hidden content' }) })
+  const state = view.setup('labels')
+  assert.match(await view.html(state), /vn.covers.empty/)
+  props.allCovers.push({ url: 'hidden' })
+  assert.match(await view.html(state), /Hidden content/)
+  assert.doesNotMatch(await view.html(state), /role="button"/)
+  const screenshots = detailView('components/detail/ScreenshotTab', { vn: {} })
+  assert.match(await screenshots.html({}), /vn.screenshots.empty/)
+})
+
 test('a character with only a voice credit shows the actor without an empty expansion', async () => {
   const characters = [{ id: 'c1', name: 'Hero', age: 0 }]
   const view = detailView('components/detail/CharacterTab', {

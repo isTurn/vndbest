@@ -35,7 +35,7 @@ function revealFocusedControl(event) {
 }
 </script>
 <template>
-  <section v-if="vn.description" class="novel-description panel">
+  <section v-if="vn.description" class="novel-description panel" :class="{ 'is-open': descriptionSectionOpen }">
     <button type="button" class="description-heading" :aria-expanded="descriptionSectionOpen" @click="descriptionSectionOpen = !descriptionSectionOpen">
       <Icon icon="lucide:file-text" /><span>{{ t('vn.description') }}</span><Icon :icon="descriptionSectionOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'" />
     </button>
@@ -52,6 +52,8 @@ function revealFocusedControl(event) {
   </section>
 </template>
 <style scoped>
+.novel-description.panel { padding: .15rem .75rem; }
+.novel-description.is-open { padding-bottom: .75rem; }
 .description-heading { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2.75rem; font-size: .9rem; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
 .description-heading svg { width: 1rem; height: 1rem; color: var(--accent-ink); }
 .description-heading svg:last-child { margin-left: auto; color: var(--muted); }

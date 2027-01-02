@@ -11,10 +11,9 @@ import EditionGroups from '@/components/detail/EditionGroups.vue'
 import CollectionStatus from '@/components/detail/CollectionStatus.vue'
 const TagTab = defineAsyncComponent(() => import('@/components/detail/TagTab.vue'))
 const SimilarTab = defineAsyncComponent(() => import('@/components/detail/SimilarTab.vue'))
-const ScreenshotTab = defineAsyncComponent(() => import('@/components/detail/ScreenshotTab.vue'))
 const QuoteTab = defineAsyncComponent(() => import('@/components/detail/QuoteTab.vue'))
 const PeopleTab = defineAsyncComponent(() => import('@/components/detail/PeopleTab.vue'))
-const GalleryTab = defineAsyncComponent(() => import('@/components/detail/GalleryTab.vue'))
+const MediaTab = defineAsyncComponent(() => import('@/components/detail/MediaTab.vue'))
 const CollectionForm = defineAsyncComponent(() => import('@/components/detail/CollectionForm.vue'))
 const CharacterTab = defineAsyncComponent(() => import('@/components/detail/CharacterTab.vue'))
 import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
@@ -586,8 +585,6 @@ const retryLoad = () => {
   if (id && requests.activeId() === id) loadVnDetail(id)
 }
 
-const activeReleasePage = computed(() => activeTab.value === 'covers' ? allReleasePages.value : releasePage.value)
-
 // —— 版本按语言分组（同语言放一类，可折叠）——
 // 一个版本可能带多种语言：
 //  - 若同行版本里带中文（zh-Hans / zh-Hant / zh），折叠栏优先按中文归类，
@@ -1082,15 +1079,14 @@ onUnmounted(stopAccountScope)
       <section ref="tabSection" class="tab-section min-w-0 space-y-2">
 
       <div class="detail-tabs">
-        <nav class="flex gap-1 overflow-x-auto no-scrollbar" aria-label="Tabs">
+        <nav :aria-label="t('library.vn')">
           <button
             v-for="tab in [
               { id: 'releases', name: t('vn.tabs.releases') },
               { id: 'characters', name: t('vn.tabs.characters') },
               { id: 'staff', name: t('vn.tabs.staff') },
               { id: 'tags', name: t('vn.tabs.tags') },
-              { id: 'covers', name: t('vn.tabs.covers') },
-              { id: 'screenshots', name: t('vn.tabs.screenshots') },
+              { id: 'images', name: detailText('images') },
               { id: 'quotes', name: t('vn.tabs.quotes') },
               { id: 'similar', name: t('vn.tabs.similar') },
               { id: 'stats', name: t('vn.tabs.stats') },
@@ -1098,7 +1094,7 @@ onUnmounted(stopAccountScope)
             :key="tab.id"
             @click="selectTab(tab.id)"
             :aria-pressed="activeTab === tab.id"
-            class="whitespace-nowrap rounded-xl px-3 text-sm transition-colors"
+            type="button"
           >
             {{ tab.name }}
           </button>
@@ -1115,10 +1111,10 @@ onUnmounted(stopAccountScope)
           :releaseGroups="releaseGroups" :toggleReleaseGroup="toggleReleaseGroup"
           :isReleaseGroupExpanded="isReleaseGroupExpanded" :getPlatformIcon="getPlatformIcon"
           :comparedIds="comparedIds" :openReleaseExtLink="openReleaseExtLink" v-model:compared="compared" />
-        <!-- 2. 封面画册 Tab (从各种 Release 汇总正面、背面、数字大图) -->
-        <GalleryTab v-else-if="activeTab === 'covers'"
+        <!-- 封面与截图合并，分别保留完整图片列表和灯箱。 -->
+        <MediaTab v-else-if="activeTab === 'images'" :vn="vn" :detailText="detailText"
           :allReleasePages="allReleasePages" :releases="releases" :allCovers="allCovers"
-          :filteredCovers="filteredCovers" :openLightbox="openLightbox" />
+          :filteredCovers="filteredCovers" :openLightbox="openLightbox" @load-more="loadMoreReleases(true)" />
         <!-- 3. 关联角色 Tab (展示更饱满的角色背景、属性三围，采用 Notion 网格卡片) -->
         <ErrorState v-else-if="activeTab === 'characters' && charactersError" compact :message="charactersError" @retry="loadCharacters(vn.id)" />
         <CharacterTab v-else-if="activeTab === 'characters'"
@@ -1137,9 +1133,6 @@ onUnmounted(stopAccountScope)
           :handleSelectSpoiler="handleSelectSpoiler" :spoilerLevel="spoilerLevel"
           :toggleTagCategory="toggleTagCategory" :activeTagCategories="activeTagCategories"
           :filteredTags="filteredTags" :translateTagName="translateTagName" v-model:tagSearchMode="tagSearchMode" />
-        <!-- 6. 截图 Tab -->
-        <ScreenshotTab v-else-if="activeTab === 'screenshots'"
-          :vn="vn" :openLightbox="openLightbox" />
         <!-- 7. 精选摘录 Tab (Quotes) -->
         <ErrorState v-else-if="activeTab === 'quotes' && quotesError" compact :message="quotesError" @retry="loadQuotes(vn.id)" />
         <QuoteTab v-else-if="activeTab === 'quotes'"
@@ -1162,11 +1155,11 @@ onUnmounted(stopAccountScope)
         </section>
         <VoteChart v-else-if="activeTab === 'stats'" :stats-data="statsData" :stats-loading="statsLoading"
           :stats-error="statsError" :collection-entry="collectionEntry" @reload="reloadStats" />
-        <div v-if="['releases', 'covers'].includes(activeTab) && activeReleasePage.more" class="text-center space-y-2 text-xs">
-          <p v-if="activeReleasePage.error" role="alert" class="text-rose-600 dark:text-rose-400">{{ detailText('failed') }}</p>
-          <button v-if="!activeReleasePage.loading || activeReleasePage.rows.length" type="button" :disabled="activeReleasePage.loading"
-            @click="loadMoreReleases(activeTab === 'covers')" class="rounded-lg border border-neutral-200 dark:border-neutral-700 px-4 py-2 disabled:opacity-60">
-            {{ activeReleasePage.loading ? t('release.loading') : activeReleasePage.error ? t('common.retry') : detailText('more') }}
+        <div v-if="activeTab === 'releases' && releasePage.more" class="text-center space-y-2 text-xs">
+          <p v-if="releasePage.error" role="alert" class="text-rose-600 dark:text-rose-400">{{ detailText('failed') }}</p>
+          <button v-if="!releasePage.loading || releasePage.rows.length" type="button" :disabled="releasePage.loading"
+            @click="loadMoreReleases()" class="rounded-lg border border-neutral-200 dark:border-neutral-700 px-4 py-2 disabled:opacity-60">
+            {{ releasePage.loading ? t('release.loading') : releasePage.error ? t('common.retry') : detailText('more') }}
           </button>
         </div>
 
@@ -1240,7 +1233,7 @@ onUnmounted(stopAccountScope)
 
 <style scoped>
 .novel-page { --page-width: 58rem; }
-.detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; --detail-tabs-height: 3rem; }
+.detail-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
 .novel-overview { container: overview / inline-size; }
 .novel-header {
   padding: calc(var(--card-pad) + .375rem);
@@ -1303,7 +1296,7 @@ onUnmounted(stopAccountScope)
   .novel-facts { grid-template-columns: repeat(2, var(--field-label) minmax(0, 1fr)); }
 }
 /* 异步模块载入期间也留出一屏高度，切换标签时滚动位置才不会被截短。 */
-.tab-section { min-height: calc(100dvh - 4rem - var(--safe-area-inset-top, 0px)); }
+.tab-section { container-type: inline-size; min-height: calc(100dvh - 4rem - var(--safe-area-inset-top, 0px)); }
 .detail-tabs {
   position: sticky;
   top: 0;
@@ -1313,15 +1306,20 @@ onUnmounted(stopAccountScope)
   border-radius: 1rem;
   box-shadow: inset 0 0 0 1px var(--line), var(--card-shadow);
 }
-.detail-tabs button { flex: 1 0 auto; height: calc(var(--detail-tabs-height) - .5rem); color: var(--muted); }
+.detail-tabs nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.detail-tabs button { min-width: 0; min-height: 2.75rem; padding: .5rem .25rem; border-radius: .75rem; font-size: .825rem; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; cursor: pointer; }
+@container (max-width: 18rem) {
+  .detail-tabs nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .detail-tabs button { padding-inline: 0; }
+}
+@container (min-width: 42rem) {
+  .detail-tabs nav { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
 .detail-tabs [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 @media (min-width: 64rem) and (orientation: landscape), (min-width: 75rem) {
   .novel-page { --page-width: 86rem; }
   .detail-columns { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
 }
-
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 /* 弹窗过渡动画 */
 .modal-enter-active,

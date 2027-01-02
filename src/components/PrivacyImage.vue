@@ -23,7 +23,7 @@ watch([url, () => JSON.stringify(props.image?.sexual), () => props.type, () => p
 <template>
   <span class="relative inline-flex items-center justify-center overflow-hidden bg-neutral-100 dark:bg-neutral-800">
     <template v-if="url && (action === 'show' || (revealed && action !== 'hide'))">
-      <img v-if="!failed" :key="url" :src="url" :alt="alt" class="h-full w-full object-cover" loading="lazy" @load="$event.target.classList.add('privacy-loaded')" @error="failed = true" />
+      <img v-if="!failed" :key="url" :src="url" :alt="alt" class="h-full w-full object-cover" :loading="context === 'detail' ? 'eager' : 'lazy'" decoding="async" @error="failed = true" />
       <button v-else type="button" class="grid size-full place-items-center text-neutral-500" :aria-label="$t('common.retry')" @click.stop="failed = false">
         <Icon icon="lucide:refresh-cw" class="size-5" />
       </button>

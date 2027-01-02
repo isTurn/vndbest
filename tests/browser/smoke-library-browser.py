@@ -71,6 +71,7 @@ with sync_playwright() as pw, smoke_browser(pw) as browser:
     page.wait_for_function("JSON.parse(localStorage.getItem('vndbest_translations:scope:production:device')).rules?.full")
     page.goto(BASE + '/#/browse/vn')
     page.locator('.filter-actions button[aria-expanded]').first.click()
+    page.locator('.advanced-filters > summary').click()
     page.get_by_text('Share and recent filters').click()
     page.get_by_text('Remember filters').click()
     page.wait_for_function("JSON.parse(localStorage.getItem('vndbest_filter_history:scope:production:device'))?.length === 1")

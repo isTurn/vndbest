@@ -9,7 +9,6 @@ import { preferredTitle } from '@/utils/storage/persistedSettings'
 import { useWords } from '@/composables/useWords'
 import { useFavorites } from '@/composables/useFavorites'
 import { picks, pick } from '@/utils/collection/picks'
-import { tracking, mark } from '@/utils/collection/tracker'
 import { useToast } from '@/composables/useToast'
 import { useClipboard } from '@/composables/useClipboard'
 import { shareCard } from '@/utils/shareCard'
@@ -23,7 +22,6 @@ const title = computed(() => props.displayTitle || preferredTitle(props.vn))
 const compared = computed(() => picks.value.compare.includes(props.vn.id))
 const liked = computed(() => picks.value.like.includes(props.vn.id))
 const skipped = computed(() => picks.value.skip.includes(props.vn.id))
-const tracked = computed(() => tracking.value.watch.includes(props.vn.id))
 const w = useWords()
 const router = useRouter()
 const busy = ref(false)
@@ -112,9 +110,6 @@ async function copyTitle() {
       <router-link v-if="quick" :to="'/vn/'+vn.id+'?cross=1'" @click.capture="followQuickLink($event, '/vn/'+vn.id+'?cross=1')">
         <Icon icon="lucide:search" />{{ w('跨站搜索','Site search','横断検索') }}
       </router-link>
-      <button :aria-pressed="tracked" :disabled="busy" @click="run(() => mark('watch',vn.id))">
-        <Icon icon="lucide:languages" />{{ tracked ? w('已追踪汉化','Tracking','追跡中') : w('追踪汉化','Track Chinese','中国語版を追跡') }}
-      </button>
       <button :aria-pressed="liked" :disabled="busy" @click="run(() => pick('like',vn.id,vn))">
         <Icon icon="lucide:heart" :class="{ 'fill-current': liked }" />{{ liked ? w('已喜欢','Liked','いいね済み') : w('喜欢','Like','好き') }}
       </button>
@@ -137,6 +132,7 @@ async function copyTitle() {
 .compare-toggle { background: var(--canvas); }
 .comparison-row a { color: var(--accent-ink); }
 .action-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding-top: .6rem; gap: .25rem; }
+.novel-actions:not(.compact) .action-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .comparison-row > :is(button,a), .action-grid > :is(button,a) {
   display: flex;
   justify-content: center;
